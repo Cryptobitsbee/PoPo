@@ -1,3 +1,27 @@
+> # SUPERSEDED (Session 66)
+>
+> This spec describes an architecture PoPo **does not have**. Read it as a
+> design record, not as requirements.
+>
+> - **RNNoise (`nnnoiseless`)** was implemented, tested in Session 26 and
+>   **removed** because it introduced audible artifacts. See the note at
+>   the top of `apps/desktop/src-tauri/src/audio/mod.rs`.
+> - **Silero VAD** was never implemented. Local voice detection is a
+>   simple RMS threshold (`VOICE_THRESHOLD = 0.06` in `hotkey/mod.rs`),
+>   used for the pill's active state and the toggle-mode silence auto-stop.
+> - **Every Chirp 3 feature in §2.3–§2.5** (spoken punctuation, spoken
+>   emojis, profanity filter, the cloud denoiser, multi-language
+>   switching) went with Chirp in Session 65. Gemini 3.5 Transcribe Live
+>   handles punctuation and formatting in `SMART` mode and code-switches
+>   natively with `languageCodes: []`.
+> - **Server-side VAD** exists on the new engine but is deliberately
+>   disabled: push-to-talk gives exact turn boundaries, and Google's own
+>   guidance is that silence-based turn detection splits utterances at
+>   natural pauses. See `docs/GEMINI_TRANSCRIBE_LIVE.md`.
+>
+> The "local, compulsory" labels below are historical and are NOT
+> requirements.
+
 # AUDIO_PIPELINE_V2.md — Enhanced audio + Chirp 3 features spec
 
 > Phase 6 implementation plan. Covers: local noise reduction (RNNoise),

@@ -31,6 +31,72 @@ Never start implementing in Plan Mode.
 Use for writing code, creating files, running commands.
 Always start Act Mode by confirming the current task from activeContext.md.
 
+## CURRENT STATE — overrides anything older in this file
+
+The session logs below are a historical record and are kept as written.
+Where they conflict with this block, THIS BLOCK WINS.
+
+- **Speech-to-text is Gemini 3.5 Transcribe Live**, not Chirp. Since
+  Session 65: `gcp/transcribe_live.rs`, model
+  `gemini-3.5-transcribe-live-preview` (the `-preview` suffix is mandatory
+  on Vertex), location `global` only, Vertex AI Live API WebSocket. Read
+  `docs/GEMINI_TRANSCRIBE_LIVE.md` before touching transcription.
+- **Gone, do not reintroduce:** `gcp/chirp.rs`, `gcp/client.rs`,
+  `gcp/streaming.rs`, `tonic`, `prost`, the Speech v2 proto crate,
+  `protoc`, PhraseSet boost, endpointing sensitivity, `roles/speech.client`,
+  and the batch `Recognize` fallback. Any instruction below that says to
+  build, fix or tune these is obsolete.
+- **Engine invariants:** await `setupComplete` before audio (buffer, never
+  drop); setup is immutable, so a socket is reused only when
+  `SessionConfig::fingerprint()` matches; manual VAD
+  (`automaticActivityDetection.disabled: true`) is deliberate for
+  push-to-talk; session resumption stays OFF for privacy; never apply
+  `gemini::normalize_vertex_location` to STT.
+- **Three tiers:** Auto-format off → VERBATIM; on + empty mode prompt →
+  SMART; on + prompt → VERBATIM then Flash-Lite. Gemini 3.5 Flash-Lite is
+  retained for polish; do not switch it to 3.8 Flash (no `minimal`
+  thinking level, reintroduces the Session 34 latency failure).
+- **Every new custom command** must be added to
+  `custom_command_allowed()` in `lib.rs` for each window that calls it,
+  with a test in `ipc_origin_tests`. A missing entry fails silently.
+- **Every new window capability** (drag, unlisten, emit) must be granted
+  in that window's `capabilities/*.json`. Missing grants also fail
+  silently; Sessions 41 and 66 both lost a day to this.
+- **Mode precedence:** forced (per-mode hotkey or Quick Switcher, one
+  dictation, consumed by `take()`) → app binding → default → legacy.
+  The switcher never writes `defaultModeId`.
+- **The capture ring is the last 3 minutes, not the recording.** Read new
+  samples by absolute position (`samples_written` +
+  `capture::new_samples_offset`), claim before sending
+  (`take_unsent_samples`), and take stored audio from the journal. Indexing
+  the ring by a count is the Session 66 truncation bug.
+- **Long dictations go through `gcp/relay.rs`.** Measured, not
+  documented: the server ends a turn by itself ~222 s in (wall clock)
+  and ignores the rest; audio faster than ~4x real time gets the socket
+  closed. The relay uses one socket + one turn per 150–195 s segment, cut
+  at pauses. Never stream a turn past ~200 s or replay faster than 3x.
+  Re-measure with `gcp/probe.rs` before changing `relay::Timing`.
+- **Dictations stop at 2 hours** (`MAX_DICTATION`, warning a minute
+  before). Timed stops use `release_if_current` so they can never end a
+  newer recording.
+- **A turn ends when the server says so** (`turnComplete` or
+  `generationComplete`), never on a quiet timer. SMART finals are
+  cumulative (replace); VERBATIM finals append. The reader must never
+  block (unbounded queue, interims dropped).
+- **Stored audio is Ogg Opus** (`opus-rs` + `ogg`, `{id}.opus`,
+  `audio/ogg`); `.wav` from older versions must keep working everywhere.
+  A format change updates both rule files, `cloudDeletion.ts` and
+  `PRIVACY.md` together.
+- **Firebase rules are tested in the emulator, not just compiled.** In
+  storage rules v2, `{name=**}` binds a path; calling `.matches()` on it
+  denied every upload until Session 66. Validate names in a
+  single-segment `{fileName}` match. Deploy:
+  `firebase deploy --project popo-flow --only firestore:rules,storage`.
+- **Shell:** this machine's agent shell may be bash rather than
+  PowerShell. Check before chaining with `;` vs `&&`, and use `git grep`
+  for repo-wide searches (recursive filesystem walks hit broken
+  `node_modules/.pnpm` links and report false zero hits).
+
 ## Learned Patterns (append discoveries here as work progresses):
 - POPO_BRIEF.md (project root) is the single source of truth — every design/tech
   question resolves to the brief first; deviation requires an explicit note here.
@@ -991,6 +1057,10 @@ The next session should start by reading (in order):
 
 Then say "Context loaded. Continuing from: <task>" per the rules.
 
+> **Superseded.** This Chirp gRPC plan was completed in later sessions and
+> then replaced entirely by Gemini 3.5 Transcribe Live in Session 65. Do
+> not follow it. See "CURRENT STATE" at the top of this file.
+
 **Recommended next task** (matches "Next task" in activeContext.md):
 Phase 2 [6] polish — swap `fake_transcribe` for real Chirp gRPC. This
 is the LAST fake piece blocking a real v0.1 ship. Steps:
@@ -1068,7 +1138,7 @@ Google.Protobuf` or similar. Document in README.
     no field-churn, no race with concurrent updates from other
     devices.
   - **Write-bypass actions** (`setAll`, `hydrateFromRemote`) exist
-    ONLY for sync hooks. Product code must never call them — types
+    ONLY for sync hooks. Product code must never call them ������� types
     carry a doc comment warning. If product code does call them,
     localStorage persists but Firestore is silently out of sync.
 - **Compile verification**:
@@ -2598,11 +2668,13 @@ are stale dead code — delete them. Same goes for
 2. **HIGH**: confirm 12s Gemini timeout + keep-warm log visibility.
 3. **HIGH**: v0.1 paste test matrix
    (`docs/PASTE_TEST_RESULTS.md`) — last gate to ship v0.1.
-4. **MED**: endpointing sensitivity wire-up (proto crate v0.34
-   only has Standard; UI shipped but inert).
+4. ~~**MED**: endpointing sensitivity wire-up~~ — obsolete since
+   Session 65. The proto crate is deleted and the Live API uses manual
+   VAD driven by the hotkey.
 5. **MED**: Tauri updater plugin for OTA updates.
 6. **LOW**: voice-pick inside Quick switcher; Hinglish/Tenglish
-   dedicated mode; per-phrase boost UI for dictionary.
+   dedicated mode. (~~per-phrase boost UI~~ — obsolete: boost was a
+   Chirp PhraseSet field and `customVocabulary` has no equivalent.)
 
 ## Session 58 — Reliability fixes after multi-device testing
 
@@ -2625,3 +2697,45 @@ are stale dead code — delete them. Same goes for
 - Gemini 3.5 Flash-Lite Vertex availability is `global`, `us`, and `eu` only.
   Default to `global` and normalize old single-region settings at hydration,
   IPC, and endpoint construction so stale values cannot keep causing 404s.
+
+### Session 65 (Chirp 3 → Gemini 3.5 Transcribe Live)
+- Vertex and AI Studio model IDs differ. Vertex needs
+  `gemini-3.5-transcribe-live-preview`; the unsuffixed AI Studio ID does
+  not resolve. Same bug class as Session 59's region 404.
+- The Live API's `setupComplete` is a hard gate. Audio sent before it
+  produces empty transcripts on short clips. This inverts Session 27,
+  which avoided awaiting stream open because Chirp blocked on headers.
+- Deleting a module can delete more than its name suggests. `chirp.rs`
+  also held the resampler and PCM-16 conversion used by the new engine;
+  they were rescued into `audio/pcm.rs` first.
+- A value consumed by two tokio tasks cannot use `&mut self`. The client
+  owns a writer task fed by `mpsc`; the forwarder gets a cloneable
+  `AudioSender` that cannot start or end a turn.
+- Any `close()` on the interactive path must be bounded
+  (`CLOSE_TIMEOUT = 750ms`). An unbounded await there is a freeze.
+- `firestore.rules` `validSession()` is a closed allowlist. Adding a
+  Session field without editing AND redeploying the rules rejects every
+  write. Prefer changes that need no schema edit.
+
+### Session 66 (UI correctness pass, switcher override, multi-monitor)
+- Firebase Storage sends no CORS header, so `fetch()` from the webview can
+  never read it, even though `<audio>` plays the same URL. Cloud bytes go
+  through Rust (`cmd_get_cloud_audio_peaks`), which must validate the URL
+  (https, exact host, `audio/` prefix) or it becomes an SSRF primitive.
+- "Loading" and "unavailable" must be different states. Collapsing both
+  into a nullable value produced a three-stage flicker.
+- framer-motion owns `transform`. A static `translate(-50%)` on an
+  animated element is silently overwritten. Centre on a wrapper, animate
+  the child.
+- Tooltips inside `overflow: hidden` ancestors get clipped. Portal them to
+  `document.body` with `position: fixed`.
+- WCAG 3:1 for small text is wrong: 3:1 applies only to large text. 10–11px
+  UI text needs 4.5:1. Compute ratios, never estimate them in comments.
+- Put the 3:1 control-boundary colour on focus/open, not at rest, or every
+  idle control grows a bright box.
+- Rust resolves app bindings case-insensitively; frontend lookups against
+  the same names must too. App icons in the store are RAW base64 and need
+  the `data:image/png;base64,` prefix.
+- The pill's proximity zone flips the whole transparent window
+  interactive. Every extra pixel of zone steals clicks from the app
+  underneath. Size it to the visible bar.

@@ -31,6 +31,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutEvent, ShortcutState};
 
+pub mod recover;
+
 use crate::audio::capture::SafeStream;
 use crate::audio::mic_error::{MicCaptureError, MicErrorKind};
 use crate::audio::{self, processor};
@@ -192,22 +194,6 @@ pub struct PopoState {
     /// via Web Audio API tones. Mutes everything when false.
     pub sound_effects: Mutex<bool>,
 
-    // ── Phase C: Chirp 3 feature flags ──────────────────────────
-    /// If true, pass `enable_spoken_punctuation=true` to Chirp 3 so
-    /// spoken "comma" / "period" / "question mark" become the
-    /// matching symbols in the transcript.
-    pub spoken_punctuation: Mutex<bool>,
-    /// If true, pass `enable_spoken_emojis=true` to Chirp 3.
-    pub spoken_emojis: Mutex<bool>,
-    /// If true, pass `profanity_filter=true` to Chirp 3 (masks
-    /// profanity with asterisks).
-    pub profanity_filter: Mutex<bool>,
-    /// If non-empty, pass this array as `language_codes` to Chirp 3 so
-    /// it code-switches between the given BCP-47 locales mid-sentence.
-    /// Empty + `config.language_code == "auto"` means auto-detect
-    /// across all Chirp-supported languages.
-    pub multi_language_codes: Mutex<Vec<String>>,
-
     // ── Phase D: Gemini Flash post-processing ────────────────────
     /// If true, run transcripts through Gemini Flash using
     /// `auto_format_prompt` before pasting. Guarded by the frontend's
@@ -225,15 +211,16 @@ pub struct PopoState {
     /// trigger words with their stored values.
     pub snippets: Mutex<Vec<SnippetEntry>>,
 
-    /// Phrase hints biased into Chirp 3 speech adaptation. Pushed
-    /// from the frontend via `cmd_set_dictionary`. Consumed by
-    /// `on_press` when building the StreamingRecognize request.
+    /// Phrase hints biased into `customVocabulary`. Pushed from the
+    /// frontend via `cmd_set_dictionary`. Consumed by `on_press` when
+    /// building the Live API setup message. Unlike the old PhraseSet
+    /// adaptation, this applies even with automatic language detection.
     pub dictionary: Mutex<Vec<String>>,
 
     // ── Per-mode app bindings + per-app paste overrides ─────────
     /// All modes + their per-app bindings. Pushed from the frontend
     /// via `cmd_set_mode_bindings` whenever modesStore changes. Used
-    /// by `on_press` to pick the active Chirp `custom_prompt` based
+    /// by `on_press` to pick the active mode prompt based
     /// on the foreground app:
     ///   1. First binding whose `apps` list contains the foreground
     ///      app's friendly name (case-insensitive) wins.
@@ -251,16 +238,6 @@ pub struct PopoState {
     /// list (case-insensitive, first-match-wins) and sends the
     /// configured keystroke instead of the default Ctrl+V.
     pub paste_overrides: Mutex<Vec<PasteOverride>>,
-
-    // ── Chirp 3 endpointing sensitivity ─────────────────────────
-    /// Controls how quickly Chirp 3 finalises a transcript after
-    /// the speaker pauses. Mirrors `Settings.endpointing` on the
-    /// frontend. Read at stream-open time in `gcp::streaming::start`
-    /// via `resolve_endpointing_sensitivity`.
-    ///
-    /// Stored as one of: "low" / "standard" / "high". Default
-    /// `"standard"` matches Google's recommended setting.
-    pub endpointing_sensitivity: Mutex<String>,
 
     // ── Per-mode dedicated hotkeys ────────────────────────────
     /// Dedicated shortcuts registered for individual modes. When a
@@ -298,7 +275,7 @@ pub struct PopoState {
     /// Google AI Studio API key for the Gemini Flash-Lite call.
     /// `None` when the user hasn't configured it. With
     /// `auto_format_enabled=true` AND a non-empty key, polish runs;
-    /// otherwise we skip polish (Chirp output passes through, with
+    /// otherwise we skip polish (the transcript passes through, with
     /// its own custom_prompt biasing if auto_format is on).
     pub gemini_api_key: Mutex<Option<String>>,
     /// Which Gemini provider to use: "aistudio" (default) or "vertex".
@@ -409,10 +386,6 @@ impl Default for PopoState {
             store_audio: Mutex::new(false),
             sound_effects: Mutex::new(true),
             // Phase C defaults.
-            spoken_punctuation: Mutex::new(false),
-            spoken_emojis: Mutex::new(false),
-            profanity_filter: Mutex::new(false),
-            multi_language_codes: Mutex::new(Vec::new()),
             // Phase D defaults. auto_format_enabled stays false until
             // the frontend pushes Settings → Auto-format toggle.
             auto_format_enabled: Mutex::new(false),
@@ -421,7 +394,6 @@ impl Default for PopoState {
             dictionary: Mutex::new(Vec::new()),
             mode_bindings: Mutex::new(Vec::new()),
             paste_overrides: Mutex::new(Vec::new()),
-            endpointing_sensitivity: Mutex::new("standard".to_string()),
             mode_hotkeys: Mutex::new(Vec::new()),
             pending_forced_mode_id: Mutex::new(None),
             switcher_caller_hwnd: Mutex::new(None),
@@ -464,12 +436,14 @@ pub struct RecordingSession {
     /// filtering / grouping sessions by app, and for an at-a-glance
     /// icon bubble on each SessionRow.
     app_icon_b64: Option<String>,
-    /// Handle to the active StreamingRecognize gRPC session. `Some` when
-    /// GCP is configured and the stream opened successfully at press time.
-    /// `None` means we fall back to batch `gcp::transcribe` on release.
-    streaming_handle: Option<gcp::streaming::LiveStreamHandle>,
-    /// JoinHandle for the chunk-forwarder task that sends audio to GCP
-    /// every ~100ms during recording. Aborted/joined on release.
+    /// The dictation's transcription relay (`gcp::relay`): a chain of
+    /// Live API sockets, one per ~3-minute segment, so a dictation can
+    /// run past the server's ~3:42 turn limit. `Some` once the first
+    /// socket cleared `setupComplete` after the press. `None` means it
+    /// never opened, which is a hard failure: there is no batch fallback.
+    relay: Option<gcp::relay::Relay>,
+    /// JoinHandle for the chunk-forwarder task that pumps audio into the
+    /// relay every ~100ms during recording. Aborted/joined on release.
     chunk_forwarder: Option<tokio::task::JoinHandle<()>>,
     /// How many samples have been forwarded to streaming so far.
     /// Used by the chunk-forwarder to only send NEW samples each tick.
@@ -482,6 +456,11 @@ pub struct RecordingSession {
     /// so the paste-success chime on release can look up the matched
     /// mode's `sound_preset` without re-running the resolver.
     matched_mode_id: Option<String>,
+    /// Crash-safe on-disk copy of this recording (ROADMAP #5). `None`
+    /// when GCP is not configured (there is nothing to retry against)
+    /// or the journal could not start. Every exit path of `on_release`
+    /// and `on_cancel` must hand it to `finish_journal`.
+    journal: Option<audio::recovery::JournalHandle>,
 }
 
 // ── Event payloads ──────────────────────────────────────────────────
@@ -760,6 +739,165 @@ impl ErrorPayload {
     }
 }
 
+/// Peak amplitude (post input boost) below which a recording is treated
+/// as silence and never sent to the paid API. Shared by `on_release`
+/// and crash recovery; the tuning rationale is at its use in
+/// `on_release`.
+const MIN_SPEECH_AMPLITUDE: f32 = 0.005;
+
+/// True when `transcript` looks like the model echoing its own prompt.
+///
+/// Heuristic: the transcript's first 30 lowercase characters appear
+/// inside the lowercase prompt. At least 12 characters are required so
+/// short real transcripts ("ok", "hello there") can't false-positive.
+fn is_prompt_echo(transcript: &str, prompt: &str) -> bool {
+    if prompt.is_empty() || transcript.trim().is_empty() {
+        return false;
+    }
+    let head: String = transcript.to_lowercase().chars().take(30).collect();
+    head.chars().count() >= 12 && prompt.to_lowercase().contains(&head)
+}
+
+/// Tier-3 formatting: run the transcript through Gemini 3.5 Flash-Lite
+/// with the resolved mode prompt. Returns `(text, polish_applied)`.
+///
+/// No-op `(transcript, false)` when Auto-format is off, the prompt or
+/// transcript is empty (tiers 1 and 2), or the selected provider has no
+/// usable credentials. Fail-open: any Gemini error returns the raw
+/// transcript so the user still gets their words. Shared by live
+/// dictation and recovery so both format identically.
+async fn apply_mode_polish(
+    app: &AppHandle,
+    sys_prompt: &str,
+    transcript: String,
+) -> (String, bool) {
+    let st = app.state::<PopoState>();
+    let auto_on = st
+        .inner()
+        .auto_format_enabled
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(false);
+
+    // Which provider? "aistudio" (default) or "vertex". Resolved here
+    // once, never auto-detected mid-paste.
+    let provider = st
+        .inner()
+        .gemini_provider
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "aistudio".to_string());
+
+    // Resolve owned credentials for the chosen provider. Snapshot
+    // everything out from under the mutexes BEFORE any await (minting a
+    // Vertex token is async), and never hold a guard across the network
+    // call.
+    enum OwnedCreds {
+        AiStudio(String),
+        Vertex {
+            token: String,
+            project: String,
+            location: String,
+        },
+    }
+
+    let creds: Option<OwnedCreds> = if !auto_on
+        || transcript.trim().is_empty()
+        || sys_prompt.trim().is_empty()
+    {
+        None
+    } else if provider == "vertex" {
+        // Vertex reuses the GCP service account already configured
+        // for transcription. Snapshot (config, auth) then mint a token.
+        let gcp_snap = st.inner().gcp.lock().ok().and_then(|g| g.clone());
+        let location = st
+            .inner()
+            .vertex_location
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "global".to_string());
+        match gcp_snap {
+            Some((config, auth)) if config.is_configured() => match auth.access_token().await {
+                Ok(token) => Some(OwnedCreds::Vertex {
+                    token,
+                    project: config.project_id.clone(),
+                    location,
+                }),
+                Err(e) => {
+                    tracing::warn!(
+                        "gemini(vertex): could not mint OAuth token ({e:#}); pasting raw"
+                    );
+                    None
+                }
+            },
+            _ => {
+                tracing::warn!("gemini(vertex): GCP service account not configured; pasting raw");
+                None
+            }
+        }
+    } else {
+        let key = st
+            .inner()
+            .gemini_api_key
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        if key.trim().is_empty() {
+            None
+        } else {
+            Some(OwnedCreds::AiStudio(key))
+        }
+    };
+
+    let Some(creds) = creds else {
+        return (transcript, false);
+    };
+
+    // Reinforce the output contract so Gemini never prepends "Here's the
+    // cleaned transcript:" or similar chatter.
+    let gemini_system = format!(
+        "{sys_prompt}\n\nOutput ONLY the cleaned transcript \
+         itself, as plain text. No preamble, no explanation, \
+         no quotes around the output."
+    );
+
+    let backend = match &creds {
+        OwnedCreds::AiStudio(key) => gcp::gemini::GeminiBackend::AiStudio { api_key: key },
+        OwnedCreds::Vertex {
+            token,
+            project,
+            location,
+        } => gcp::gemini::GeminiBackend::Vertex {
+            access_token: token,
+            project_id: project,
+            location,
+        },
+    };
+
+    match gcp::gemini::polish(backend, &gemini_system, &transcript).await {
+        Ok(polished) => {
+            tracing::info!("gemini: smart-cleanup applied");
+            (polished, true)
+        }
+        Err(_) => {
+            tracing::warn!("gemini: smart-cleanup failed; pasting the raw transcript");
+            (transcript, false)
+        }
+    }
+}
+
+/// Pill copy for a failed transcription. When the recording was saved
+/// the reassurance leads, because "your words are not lost" is the thing
+/// the user needs to read first in a 248 px tooltip.
+fn transcription_failure_message(detail: &str, saved: bool) -> String {
+    if saved {
+        format!("Recording saved. Transcribe it from History. {detail}")
+    } else {
+        detail.to_string()
+    }
+}
+
 /// Current wall-clock time as Unix milliseconds. Used to timestamp
 /// recording start + end for the session:created event.
 fn unix_now_ms() -> u64 {
@@ -771,7 +909,7 @@ fn unix_now_ms() -> u64 {
 
 /// Walk an anyhow error's `source` chain and join every message with
 /// ": ". This is crucial for pipeline errors where our top-level
-/// `.context("Speech-to-Text v2 Recognize call failed")` hides the
+/// `.context("transcription call failed")` hides the
 /// actual Google gRPC Status message underneath — the user needs to
 /// see BOTH layers to understand what's wrong.
 fn format_error_chain(err: &anyhow::Error) -> String {
@@ -855,6 +993,22 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
     let mut app_icon_b64: Option<String> = None;
     #[cfg(target_os = "windows")]
     let mut app_name: Option<String> = None;
+
+    // 1a-bis. Multi-monitor: put the pill on the screen the user is
+    //     actually looking at before it becomes visible.
+    //
+    //     Done here, in the synchronous claim phase, because the pill is
+    //     about to transition out of `sleep` and must already be on the
+    //     right monitor — moving it after it is visible would show a
+    //     jump across screens. It is a single SetWindowPos on an
+    //     already-created window, and it no-ops entirely when the pill is
+    //     already on the target monitor, so the Session 27 claim-before-
+    //     async budget is unaffected.
+    #[cfg(target_os = "windows")]
+    if let Some(hwnd) = foreground_hwnd {
+        crate::reposition_pill_for_hwnd(app, hwnd);
+    }
+
     #[cfg(target_os = "windows")]
     if let Some(hwnd) = foreground_hwnd {
         let icon = focus::app_icon::get_app_icon_base64(hwnd);
@@ -949,6 +1103,27 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
     // below can't read the foreground app's name.
     let app_name_for_gcp = app_name.clone();
 
+    let started_at_ms = unix_now_ms();
+
+    // 4b. Crash-safe journal (ROADMAP #5). Started BEFORE the claim so
+    //     it goes straight into the session: there is no later patch
+    //     step for a fast release to race. It spawns one thread and
+    //     does its file I/O there, so the sync phase only pays the
+    //     spawn. Only when GCP is configured: without credentials the
+    //     release path pastes the setup hint and nothing is worth
+    //     retrying.
+    let journal = start_journal(
+        app,
+        state.inner(),
+        started_at_ms,
+        app_name.clone(),
+        press_mode_for_ping.clone(),
+        &samples,
+        &capture_diag,
+        sample_rate,
+        &running,
+    );
+
     // 5. CLAIM THE SESSION SLOT IMMEDIATELY — this is the critical
     //    line for bug fixes 1 and 3. No await has happened yet; from
     //    here on, `recording.is_some()` observably == true.
@@ -962,6 +1137,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             // Another on_press won the race in the microsecond since
             // our debounce check. Abort + clean up.
             running.store(false, Ordering::Relaxed);
+            finish_journal(app, journal, audio::recovery::JournalOutcome::Discard);
             tracing::warn!("on_press lost claim race — aborting new session");
             return Ok(());
         }
@@ -970,17 +1146,18 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             samples: samples.clone(),
             sample_rate,
             capture_diag,
-            started_at_ms: unix_now_ms(),
+            started_at_ms,
             running: running.clone(),
             foreground_hwnd,
             prev_clipboard,
             app_name,
             app_icon_b64,
-            streaming_handle: None,
+            relay: None,
             chunk_forwarder: None,
             sent_count: sent_count.clone(),
             forced_mode_id: forced_mode_id.clone(),
             matched_mode_id: press_mode_for_ping.clone(),
+            journal,
         });
     }
 
@@ -1007,10 +1184,11 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
     };
 
     if let Some((config, auth)) = gcp_snapshot {
-        // Resolve features + language list from PopoState. These
-        // reflect the user's Settings at press time.
+        // Resolve the language list from PopoState. Empty = automatic
+        // language identification with native mid-utterance
+        // code-switching, which is why `multiLanguageCodes` no longer
+        // exists as a setting.
         let language_codes = resolve_language_codes(&config, state.inner());
-        let features = resolve_recognition_features(state.inner());
 
         // Resolve custom_prompt using the per-app mode binding resolver.
         // This picks the mode whose `apps` list matches `app_name`
@@ -1042,49 +1220,18 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             tracing::info!("on_press: custom_prompt empty (auto-format off or no match)");
         }
 
-        // Snapshot the dictionary phrase list for the streaming
-        // adaptation payload. Empty = no adaptation attached.
+        // Dictionary phrases for `custom_vocabulary` biasing.
         //
-        // IMPORTANT (Session 31 finding): Chirp 3's adaptation pipeline
-        // REQUIRES a specific language_code. When `language_codes` is
-        // `["auto"]`, the server rejects any phrase_set with
-        // NOT_FOUND / "Requested entity was not found" — there's no
-        // language context yet for the acoustic-model biasing to
-        // apply to. Empirically verified: same request succeeds on
-        // `["en-US"]`, fails on `["auto"]`. Every Google docs
-        // adaptation example uses a specific locale for this reason.
+        // Session 31's constraint is GONE. The old PhraseSet
+        // adaptation required a concrete language and returned NOT_FOUND
+        // against `["auto"]`, so popo silently dropped the whole
+        // Dictionary whenever Auto-detect was on. Gemini 3.5 Transcribe
+        // Live's `customVocabulary` works alongside automatic language
+        // identification, so the Dictionary now always applies.
         //
-        // If the user has Auto-detect language ON and the dictionary
-        // is populated, we silently drop the adaptation rather than
-        // force them to pick a language. DictionaryPage surfaces
-        // this constraint in the UI copy.
-        let language_is_auto = language_codes.is_empty()
-            || language_codes
-                .iter()
-                .any(|c| c.eq_ignore_ascii_case("auto"));
-        let adaptation_phrases: Vec<String> = if language_is_auto {
-            Vec::new()
-        } else {
-            state
-                .inner()
-                .dictionary
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or_default()
-        };
-        if language_is_auto {
-            let have_dict = state
-                .inner()
-                .dictionary
-                .lock()
-                .map(|g| !g.is_empty())
-                .unwrap_or(false);
-            if have_dict {
-                tracing::info!(
-                    "streaming: skipping adaptation (language is auto-detect; Chirp 3 needs a specific locale for phrase biasing)"
-                );
-            }
-        }
+        // Google accepts up to 1000 terms but reports best results
+        // under ~100, so we cap rather than send an unbounded list.
+        let custom_vocabulary = custom_vocabulary_snapshot(state.inner());
 
         // Identity tag for the patcher. The Arc we just stored in the
         // session + the one we move into the spawned task are
@@ -1099,22 +1246,44 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         let sent_count_fwd = sent_count.clone();
         let project_id = config.project_id.clone();
 
+        let transcribe_mode = select_transcribe_mode(state.inner(), &effective_prompt_owned);
+
+        let session_config = gcp::transcribe_live::SessionConfig {
+            mode: transcribe_mode,
+            language_codes: language_codes.clone(),
+            custom_vocabulary,
+        };
+
         tauri::async_runtime::spawn(async move {
-            let stream_open_start = std::time::Instant::now();
-            match gcp::streaming::start(
-                &auth,
+            let open_start = std::time::Instant::now();
+
+            // The Live API requires a Bearer token, minted before the
+            // socket opens. Never hold a MutexGuard across this await
+            // (Session 57 rule).
+            let token = match auth.access_token().await {
+                Ok(t) => t,
+                Err(e) => {
+                    tracing::error!("transcribe_live: could not mint OAuth token: {e:#}");
+                    return;
+                }
+            };
+
+            match gcp::transcribe_live::LiveSession::open(
+                &token,
                 &project_id,
-                &language_codes,
-                gcp::chirp::TARGET_SR as i32,
-                features,
-                &effective_prompt_owned,
-                &adaptation_phrases,
+                session_config.clone(),
             )
             .await
             {
-                Ok(handle) => {
-                    let open_ms = stream_open_start.elapsed().as_millis();
-                    tracing::info!("streaming: opened StreamingRecognize session in {open_ms}ms");
+                Ok(session) => {
+                    // `open()` has already awaited setupComplete, so the
+                    // relay may start the turn at once. Sending audio
+                    // before that gate clears yields empty transcripts on
+                    // short clips, which is exactly popo's workload.
+                    tracing::info!(
+                        "transcribe_live: session ready in {}ms",
+                        open_start.elapsed().as_millis()
+                    );
 
                     // Patch into the active session IFF identity matches.
                     let state = app_clone.state::<PopoState>();
@@ -1125,37 +1294,58 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
                         .expect("PopoState mutex poisoned");
 
                     match recording.as_mut() {
-                        Some(session) if Arc::ptr_eq(&session.running, &identity) => {
-                            let tx = handle.clone_tx();
+                        Some(rec) if Arc::ptr_eq(&rec.running, &identity) => {
+                            // Later segments open their own sockets with
+                            // the same setup. A fresh token each time:
+                            // `Authenticator` caches and refreshes it, so
+                            // a dictation can outlive one token.
+                            let opener: gcp::relay::Opener = Arc::new(move || {
+                                let auth = auth.clone();
+                                let project_id = project_id.clone();
+                                let config = session_config.clone();
+                                Box::pin(async move {
+                                    let token = auth.access_token().await?;
+                                    gcp::transcribe_live::LiveSession::open(
+                                        &token,
+                                        &project_id,
+                                        config,
+                                    )
+                                    .await
+                                })
+                            });
+                            let relay = gcp::relay::Relay::start(
+                                session,
+                                opener,
+                                gcp::relay::Timing::default(),
+                            );
                             let forwarder = spawn_chunk_forwarder(
-                                tx,
+                                relay.sender(),
                                 samples_fwd,
+                                rec.capture_diag.clone(),
                                 sample_rate,
                                 running_fwd,
                                 sent_count_fwd,
                             );
-                            session.streaming_handle = Some(handle);
-                            session.chunk_forwarder = Some(forwarder);
+                            rec.relay = Some(relay);
+                            rec.chunk_forwarder = Some(forwarder);
                             tracing::info!(
-                                "streaming: patched handle + forwarder into live session"
+                                "transcribe_live: patched relay + forwarder into live recording"
                             );
                         }
                         Some(_) => {
                             tracing::info!(
-                                "streaming: session identity changed (press/release/press race) — dropping handle"
+                                "transcribe_live: session identity changed (press/release/press race) — dropping socket"
                             );
                         }
                         None => {
                             tracing::info!(
-                                "streaming: session already ended before stream opened — dropping handle (batch fallback will handle)"
+                                "transcribe_live: recording already ended before the socket opened — dropping"
                             );
                         }
                     }
                 }
                 Err(e) => {
-                    tracing::warn!(
-                        "streaming: failed to open session, on_release will fall back to batch: {e:?}"
-                    );
+                    tracing::error!("transcribe_live: failed to open session: {e:#}");
                 }
             }
         });
@@ -1164,24 +1354,223 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
     Ok(())
 }
 
-/// Build the `language_codes` vector to send to Chirp 3.
+/// Tier selection (spec §3), shared by live dictation and recovery so
+/// the two can never disagree.
 ///
-/// Priority:
-///   1. If `multi_language_codes` in PopoState is non-empty, use that
-///      array (enables Chirp 3 code-switching between e.g. `hi-IN`
-///      and `en-US`).
-///   2. Otherwise, if `config.language_code` is empty or "auto",
-///      return `vec![]` — Chirp 3 auto-detects from 125+ languages.
-///   3. Otherwise, return `vec![config.language_code.clone()]`.
-fn resolve_language_codes(config: &GcpConfig, state: &PopoState) -> Vec<String> {
-    let multi = state
-        .multi_language_codes
+/// Auto-format off, or on with no mode prompt, both mean no Gemini hop;
+/// the difference is whether the model cleans up. A non-empty prompt
+/// means Flash-Lite owns formatting, so the wire mode must be VERBATIM.
+fn select_transcribe_mode(
+    state: &PopoState,
+    effective_prompt: &str,
+) -> gcp::transcribe_live::TranscribeMode {
+    use gcp::transcribe_live::TranscribeMode;
+    if !effective_prompt.trim().is_empty() {
+        return TranscribeMode::Verbatim;
+    }
+    let auto_on = state
+        .auto_format_enabled
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(false);
+    if auto_on {
+        TranscribeMode::Smart
+    } else {
+        TranscribeMode::Verbatim
+    }
+}
+
+/// Longest single dictation.
+///
+/// Transcription itself has no length limit: `gcp::relay` carries a
+/// dictation across as many Live API sockets as it needs, because the
+/// server ends a turn by itself after ~3:42 and a connection after 10
+/// minutes. The cap is a guard against a hotkey left on by mistake, and
+/// it keeps everything downstream inside known bounds: the journal
+/// (~230 MB), the stored Opus file (~22 MB, under the Storage Rules'
+/// 24 MiB), and the transcript (~120k characters, under the Firestore
+/// Rules' 300k).
+const MAX_DICTATION: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// How long before `MAX_DICTATION` the pill warns.
+const DICTATION_LIMIT_WARNING: Duration = Duration::from_secs(60);
+
+#[derive(Debug, PartialEq, Eq)]
+enum DictationLimit {
+    Within,
+    Warn,
+    Stop,
+}
+
+/// What the length limit asks for at `elapsed` into a recording.
+fn dictation_limit(elapsed: Duration) -> DictationLimit {
+    if elapsed >= MAX_DICTATION {
+        DictationLimit::Stop
+    } else if elapsed >= MAX_DICTATION - DICTATION_LIMIT_WARNING {
+        DictationLimit::Warn
+    } else {
+        DictationLimit::Within
+    }
+}
+
+/// Payload of `session:audio`: a saved session's recording is ready.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SessionAudioPayload {
+    id: String,
+    audio_storage_path: String,
+}
+
+/// Encode and store a session's recording off the dictation path, then
+/// emit `session:audio` so History and the cloud upload pick it up.
+///
+/// Source: the journal's complete 16 kHz copy, streamed from disk (a
+/// two-hour journal is ~230 MB). Falls back to the capture ring, which
+/// holds only the last three minutes, when there is no usable journal.
+/// Always consumes the journal.
+fn spawn_store_audio(
+    app: AppHandle,
+    session_id: String,
+    journal: Option<audio::recovery::JournalHandle>,
+    ring_snapshot: Vec<f32>,
+    ring_rate: u32,
+) {
+    tauri::async_runtime::spawn(async move {
+        let worker_app = app.clone();
+        let id = session_id.clone();
+        let stored = tokio::task::spawn_blocking(move || {
+            let from_journal = journal.map(|j| {
+                j.consume_file_blocking(|pcm| {
+                    crate::audio::storage::save_pcm16_file(&worker_app, &id, pcm)
+                })
+            });
+            match from_journal {
+                Some(Ok(path)) => Ok(path),
+                other => {
+                    if let Some(Err(e)) = other {
+                        tracing::warn!("storeAudio: journal unusable ({e:#}); using the ring");
+                    }
+                    crate::audio::storage::save_session_audio(
+                        &worker_app,
+                        &id,
+                        &ring_snapshot,
+                        ring_rate,
+                    )
+                }
+            }
+        })
+        .await;
+        match stored {
+            Ok(Ok(path)) => {
+                let _ = app.emit_to(
+                    "main",
+                    "session:audio",
+                    SessionAudioPayload {
+                        id: session_id,
+                        audio_storage_path: path,
+                    },
+                );
+            }
+            Ok(Err(e)) => tracing::error!("storeAudio write failed: {e:?}"),
+            Err(e) => tracing::error!("storeAudio task failed: {e}"),
+        }
+    });
+}
+
+/// Settings → Privacy → Store audio.
+fn store_audio_enabled(app: &AppHandle) -> bool {
+    app.state::<PopoState>()
+        .inner()
+        .store_audio
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(false)
+}
+
+/// Dictionary phrases for `customVocabulary`, capped at the API limit.
+fn custom_vocabulary_snapshot(state: &PopoState) -> Vec<String> {
+    let mut v: Vec<String> = state
+        .dictionary
         .lock()
         .map(|g| g.clone())
         .unwrap_or_default();
-    if !multi.is_empty() {
-        return multi;
-    }
+    v.truncate(gcp::transcribe_live::MAX_CUSTOM_VOCABULARY);
+    v
+}
+
+/// Start the crash-safe journal for a new recording. `None` when GCP is
+/// not configured or the journal could not start; neither ever blocks
+/// the dictation.
+#[allow(clippy::too_many_arguments)]
+fn start_journal(
+    app: &AppHandle,
+    state: &PopoState,
+    started_at_ms: u64,
+    app_name: Option<String>,
+    mode_id: Option<String>,
+    samples: &Arc<Mutex<VecDeque<f32>>>,
+    diag: &Arc<crate::audio::capture::CaptureDiagnostics>,
+    sample_rate: u32,
+    running: &Arc<AtomicBool>,
+) -> Option<audio::recovery::JournalHandle> {
+    let (language, language_codes) = {
+        let guard = state.gcp.lock().ok()?;
+        let (config, _) = guard.as_ref()?;
+        if !config.is_configured() {
+            return None;
+        }
+        (
+            config.language_code.clone(),
+            resolve_language_codes(config, state),
+        )
+    };
+    let dir = audio::recovery::recovery_dir(&app.path().app_data_dir().ok()?);
+    let meta = audio::recovery::JournalMeta::new(
+        uuid::Uuid::new_v4().to_string(),
+        started_at_ms,
+        app_name,
+        mode_id,
+        language,
+        language_codes,
+    );
+    audio::recovery::JournalHandle::start(
+        dir,
+        meta,
+        samples.clone(),
+        diag.clone(),
+        sample_rate,
+        running.clone(),
+    )
+}
+
+/// Hand a finished recording's journal its outcome without delaying the
+/// caller: the writer's final flush and the file work run in the
+/// background. When a journal is kept, the main window is told so an
+/// open History page can show it immediately.
+fn finish_journal(
+    app: &AppHandle,
+    journal: Option<audio::recovery::JournalHandle>,
+    outcome: audio::recovery::JournalOutcome,
+) {
+    let Some(journal) = journal else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let id = journal.id().to_string();
+        if journal.finish(outcome).await {
+            tracing::info!("recovery: kept journal {id} for retry from History");
+            let _ = app.emit_to("main", "recovery:available", ());
+        }
+    });
+}
+
+/// Build the `languageCodes` array for the Live API setup message.
+///
+/// Empty means automatic language identification, which Gemini 3.5
+/// Transcribe Live handles across 85+ languages including
+/// mid-utterance code-switching. That native behaviour is why
+/// `Settings.multiLanguageCodes` no longer exists: the old engine needed an
+/// explicit array to switch languages, this model does not.
+fn resolve_language_codes(config: &GcpConfig, _state: &PopoState) -> Vec<String> {
     let single = config.language_code.trim();
     if single.is_empty() || single.eq_ignore_ascii_case("auto") {
         return Vec::new();
@@ -1189,29 +1578,7 @@ fn resolve_language_codes(config: &GcpConfig, state: &PopoState) -> Vec<String> 
     vec![single.to_string()]
 }
 
-/// Build a `RecognitionFeatures` from current PopoState toggles.
-/// `enable_automatic_punctuation` is always on — Chirp 3 handles
-/// caps/periods natively and users expect the output to look like
-/// prose, not an LLM prompt.
-fn resolve_recognition_features(
-    state: &PopoState,
-) -> googleapis_tonic_google_cloud_speech_v2::google::cloud::speech::v2::RecognitionFeatures {
-    use googleapis_tonic_google_cloud_speech_v2::google::cloud::speech::v2::RecognitionFeatures;
-
-    let spoken_punc = state.spoken_punctuation.lock().map(|g| *g).unwrap_or(false);
-    let spoken_emo = state.spoken_emojis.lock().map(|g| *g).unwrap_or(false);
-    let profanity = state.profanity_filter.lock().map(|g| *g).unwrap_or(false);
-
-    RecognitionFeatures {
-        enable_automatic_punctuation: true,
-        enable_spoken_punctuation: spoken_punc,
-        enable_spoken_emojis: spoken_emo,
-        profanity_filter: profanity,
-        ..Default::default()
-    }
-}
-
-/// Resolve the effective Chirp `custom_prompt` for the upcoming
+/// Resolve the effective mode prompt for the upcoming
 /// dictation session.
 ///
 /// Priority:
@@ -1221,7 +1588,7 @@ fn resolve_recognition_features(
 ///      if the id doesn't exist in bindings.
 ///   2. `auto_format_enabled == false` → empty string (no prompt).
 ///      This is the master switch: Settings → Transcription →
-///      Auto-format. When off, Chirp runs naked.
+///      Auto-format. When off, transcription runs VERBATIM.
 ///   3. Walk `mode_bindings`. If any binding's `apps` list contains
 ///      the foreground app's friendly name (case-insensitive), use
 ///      that binding's `system_prompt`. First match wins (tracing
@@ -1242,7 +1609,7 @@ fn resolve_recognition_features(
 /// `BASELINE_CORRECTION`** so factual cleanups (self-corrections,
 /// stutter collapse, obvious mis-transcriptions, grammar) apply
 /// uniformly across all modes. Only when auto-format is OFF do we
-/// return empty — that path produces truly raw Chirp output for
+/// return empty — that path produces truly the raw transcript output for
 /// users who want unmodified text.
 #[cfg(test)]
 mod prompt_resolution_tests {
@@ -1284,6 +1651,149 @@ mod prompt_resolution_tests {
         assert!(prompt.starts_with(BASELINE_CORRECTION));
         assert!(prompt.ends_with("Rewrite as a concise note."));
         assert_eq!(matched, Some(("mode-test".into(), "Test mode".into())));
+    }
+
+    #[test]
+    fn tier_selection_follows_the_three_tier_rule() {
+        use gcp::transcribe_live::TranscribeMode;
+        let state = PopoState::default();
+
+        // Auto-format off: VERBATIM regardless of prompt.
+        assert_eq!(select_transcribe_mode(&state, ""), TranscribeMode::Verbatim);
+
+        *state.auto_format_enabled.lock().unwrap() = true;
+        // On + empty prompt (the Auto mode): SMART.
+        assert_eq!(select_transcribe_mode(&state, "   "), TranscribeMode::Smart);
+        // On + prompt: VERBATIM, because Flash-Lite owns formatting.
+        assert_eq!(
+            select_transcribe_mode(&state, "Format as an email."),
+            TranscribeMode::Verbatim
+        );
+    }
+
+    #[test]
+    fn recovery_resolution_falls_back_when_the_saved_mode_was_deleted() {
+        // Recovery passes the journal's mode id as a forced mode. If the
+        // user deleted that mode since, resolution must fall through to
+        // the app binding / default rather than dropping formatting.
+        let state = PopoState::default();
+        *state.auto_format_enabled.lock().unwrap() = true;
+        let mut default_mode = forced_binding();
+        default_mode.id = "mode-default".into();
+        default_mode.is_default = true;
+        state.mode_bindings.lock().unwrap().push(default_mode);
+
+        let (_, matched) = resolve_effective_prompt(&state, Some("Zed"), Some("mode-deleted"));
+        assert_eq!(matched.map(|(id, _)| id).as_deref(), Some("mode-default"));
+    }
+
+    #[test]
+    fn prompt_echo_needs_a_long_enough_overlap() {
+        let prompt = "Format the transcript as a professional email with a greeting.";
+        assert!(is_prompt_echo(
+            "Format the transcript as a professional email",
+            prompt
+        ));
+        // Short genuine speech that happens to appear in the prompt.
+        assert!(!is_prompt_echo("email", prompt));
+        assert!(!is_prompt_echo("Please send the report today", prompt));
+        assert!(!is_prompt_echo("anything at all here", ""));
+    }
+
+    #[test]
+    fn dictation_limit_warns_then_stops_at_two_hours() {
+        let s = |secs| Duration::from_secs(secs);
+        // Well past the old 9-minute cap and the server's 3:42 turn.
+        assert_eq!(dictation_limit(s(9 * 60)), DictationLimit::Within);
+        assert_eq!(dictation_limit(s(7_139)), DictationLimit::Within);
+        assert_eq!(dictation_limit(s(7_140)), DictationLimit::Warn);
+        assert_eq!(dictation_limit(s(7_199)), DictationLimit::Warn);
+        assert_eq!(dictation_limit(s(7_200)), DictationLimit::Stop);
+        // The journal must hold the whole of the longest dictation.
+        assert!(
+            MAX_DICTATION.as_secs() < audio::recovery::MAX_JOURNAL_SECONDS,
+            "a dictation could outlast its recovery copy"
+        );
+    }
+
+    /// Push `n` samples the way the audio callback does: ring and counter
+    /// updated under one lock, ring capped at `cap`. Each sample's value
+    /// is its absolute index, so readers can check order and coverage.
+    fn push_indexed(
+        ring: &Mutex<VecDeque<f32>>,
+        diag: &crate::audio::capture::CaptureDiagnostics,
+        n: usize,
+        cap: usize,
+    ) {
+        let mut g = ring.lock().unwrap();
+        let start = diag.samples_written.load(Ordering::Relaxed);
+        for i in 0..n as u64 {
+            if g.len() >= cap {
+                g.pop_front();
+            }
+            g.push_back((start + i) as f32);
+        }
+        diag.samples_written.fetch_add(n as u64, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn forwarder_and_tail_flush_read_a_long_stream_exactly_once() {
+        // Regression test for the 3-minute truncation. The ring holds 1 s
+        // of 48 kHz audio and is wrapped ~40 times; the old index-based
+        // reader stopped for good after the first wrap.
+        let ring = Mutex::new(VecDeque::new());
+        let diag = crate::audio::capture::CaptureDiagnostics::new();
+        let sent = std::sync::atomic::AtomicUsize::new(0);
+        let cap = 48_000;
+        let mut read: Vec<f32> = Vec::new();
+
+        // ~40 s in 480-frame callbacks, read every 100 ms like the
+        // forwarder, with odd-sized bursts so alignment is exercised.
+        for tick in 0..400u64 {
+            for _ in 0..10 {
+                push_indexed(&ring, &diag, 480 + (tick % 3) as usize, cap);
+            }
+            read.extend(take_unsent_samples(&ring, &diag, &sent, 48_000, true));
+        }
+        // Release: the unaligned tail flush takes whatever is left.
+        push_indexed(&ring, &diag, 7, cap);
+        read.extend(take_unsent_samples(&ring, &diag, &sent, 48_000, false));
+
+        let total = diag.samples_written.load(Ordering::Relaxed);
+        assert_eq!(read.len() as u64, total, "every sample read");
+        for (i, v) in read.iter().enumerate() {
+            assert_eq!(*v, i as f32, "sample {i} out of order or duplicated");
+        }
+        // Nothing left: a second flush must not resend anything.
+        assert!(take_unsent_samples(&ring, &diag, &sent, 48_000, false).is_empty());
+    }
+
+    #[test]
+    fn aligned_reads_hold_back_only_a_partial_resampler_block() {
+        let ring = Mutex::new(VecDeque::new());
+        let diag = crate::audio::capture::CaptureDiagnostics::new();
+        let sent = std::sync::atomic::AtomicUsize::new(0);
+        push_indexed(&ring, &diag, 100, 1_000);
+        // 48 kHz block is 3 samples: 99 now, the last 1 waits.
+        assert_eq!(
+            take_unsent_samples(&ring, &diag, &sent, 48_000, true).len(),
+            99
+        );
+        assert_eq!(
+            take_unsent_samples(&ring, &diag, &sent, 48_000, false).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn failure_copy_leads_with_reassurance_only_when_saved() {
+        let saved = transcription_failure_message("Network down.", true);
+        assert!(saved.starts_with("Recording saved."));
+        assert!(saved.ends_with("Network down."));
+        assert_eq!(
+            transcription_failure_message("Network down.", false),
+            "Network down."
+        );
     }
 }
 
@@ -1494,7 +2004,7 @@ pub(crate) fn unregister_cancel_hotkey(app: &AppHandle) {
 ///   - Skips the transcribe + paste pipeline entirely.
 ///   - Restores the user's original clipboard (nothing new to paste).
 ///   - Shows a brief "Cancelled" hint above the pill, then sleeps.
-///   - Aborts any in-flight gRPC stream to release Chirp billing slot.
+///   - Aborts the in-flight turn so Google stops billing.
 async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
     // Take the session. If there's nothing to cancel, just make sure
     // ESC is no longer registered and return.
@@ -1518,20 +2028,25 @@ async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
 
     // Destructure out just the fields we need to move/use. Doing this
     // in one shot avoids partial-move errors when we later access
-    // `prev_clipboard` after taking `streaming_handle` + `chunk_forwarder`.
+    // `prev_clipboard` after taking `relay` + `chunk_forwarder`.
     let RecordingSession {
-        streaming_handle,
+        relay,
         chunk_forwarder,
         prev_clipboard,
+        journal,
         ..
     } = session;
 
-    // Abort streaming + chunk forwarder to release GCP resources.
-    if let Some(handle) = streaming_handle {
-        handle.abort();
-    }
+    // An explicit cancel means "throw this away", not "save it for later".
+    finish_journal(app, journal, audio::recovery::JournalOutcome::Discard);
+
+    // Close every socket so Google stops billing for a dictation the
+    // user explicitly cancelled.
     if let Some(forwarder) = chunk_forwarder {
         forwarder.abort();
+    }
+    if let Some(relay) = relay {
+        relay.abort().await;
     }
 
     // Restore the user's original clipboard — we haven't written the
@@ -1553,38 +2068,6 @@ async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
     tokio::time::sleep(Duration::from_millis(700)).await;
     let _ = app.emit_to("pill", "pill:state:sleep", ());
     Ok(())
-}
-
-/// Map `Settings.endpointing` into the Chirp 3 enum value.
-///
-/// Used by `gcp::streaming::start` when constructing the streaming
-/// config.
-///
-/// **Status note (2026-05):** the `googleapis-tonic-google-cloud-speech-v2`
-/// crate v0.34 only exposes `Unspecified` and `Standard` on the
-/// `EndpointingSensitivity` enum. Google's Chirp 3 docs document LOW /
-/// HIGH values, but they aren't in the proto crate yet. Until the
-/// crate ships those variants, this resolver maps ALL user choices
-/// ("low" / "standard" / "high") to `Standard` and logs an info line
-/// when a non-standard value was requested. The frontend plumbing +
-/// PopoState field stay in place so re-enabling is a one-line flip
-/// when the proto updates.
-///
-/// Returns the raw i32 the proto expects.
-pub fn resolve_endpointing_sensitivity(state: &PopoState) -> i32 {
-    use googleapis_tonic_google_cloud_speech_v2::google::cloud::speech::v2::streaming_recognition_features::EndpointingSensitivity;
-    let v = state
-        .endpointing_sensitivity
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_else(|_| "standard".to_string());
-    let want = v.to_lowercase();
-    if want != "standard" {
-        tracing::info!(
-            "endpointing: requested {want:?} but proto crate only supports Standard; using Standard"
-        );
-    }
-    EndpointingSensitivity::Standard as i32
 }
 
 /// Spawn a background task that reads NEW samples from the ring buffer every
@@ -1770,71 +2253,77 @@ fn propagate_case(source: &str, target: &str) -> String {
     }
 }
 
-// ── Dictionary / speech adaptation ─────────────────────────────────
-//
-// Build a Chirp 3 `SpeechAdaptation` payload from the user's
-// dictionary phrases. Returns `None` when the list is empty so the
-// caller can skip the field entirely (Chirp errors if `adaptation`
-// is Some-but-empty).
-//
-// WIRE SHAPE MATTERS (Session 31 fix):
-//   Google's official Chirp 3 adaptation example in the Python docs
-//   sets boost ONLY at the per-phrase level (or omits it entirely),
-//   NEVER at the PhraseSet level. Proto3 omits default-value fields
-//   from the wire, so `PhraseSet.boost = 0.0` is effectively
-//   "unset" and matches the working Python request shape.
-//
-//   When we originally sent `PhraseSet.boost = 10.0` + per-phrase
-//   `boost = 0.0`, the per-phrase boost was omitted (default) but
-//   the PhraseSet-level boost stayed on the wire. Google's server
-//   returned NOT_FOUND / "Requested entity was not found" on every
-//   call (both EU and US regions) because that particular shape
-//   isn't recognized by Chirp 3's adaptation validator.
-//
-//   Fix: boost lives on each Phrase; PhraseSet.boost is left at 0.0
-//   (proto3 omits it). 10.0 is Google's recommended starting point.
+// ── Streaming audio to the engine ───────────────────────────────────
 
-use googleapis_tonic_google_cloud_speech_v2::google::cloud::speech::v2::{
-    phrase_set::Phrase, speech_adaptation::adaptation_phrase_set::Value as PhraseSetValue,
-    speech_adaptation::AdaptationPhraseSet, PhraseSet, SpeechAdaptation,
-};
-
-pub fn build_speech_adaptation(phrases: &[String]) -> Option<SpeechAdaptation> {
-    if phrases.is_empty() {
-        return None;
+/// Take the captured audio the engine has not been sent yet, and mark it
+/// as taken.
+///
+/// `sent` counts input samples since the recording began: an ABSOLUTE
+/// position, translated into the ring through
+/// `audio::capture::new_samples_offset`. It used to be an index into the
+/// ring, compared against the ring's length. The ring stops growing once
+/// it holds three minutes, so that comparison went permanently false and
+/// every dictation longer than ~3:00 was silently cut off there, with the
+/// turn still "succeeding". See ROADMAP / activeContext Session 66.
+///
+/// Claim-before-send: `sent` advances under the buffer lock, before the
+/// caller sends anything. The forwarder and the release-time tail flush
+/// both read through here, so they can never take the same samples. If a
+/// send then fails, those samples are lost to the live turn, which fails
+/// anyway, and the recovery journal still has them.
+///
+/// `align` cuts the chunk on a resampler block boundary (see
+/// `aligned_input_len`) so consecutive chunks resample seamlessly. The
+/// final flush passes `false` to take everything.
+fn take_unsent_samples(
+    samples: &Mutex<VecDeque<f32>>,
+    diag: &crate::audio::capture::CaptureDiagnostics,
+    sent: &std::sync::atomic::AtomicUsize,
+    input_sample_rate: u32,
+    align: bool,
+) -> Vec<f32> {
+    let Ok(ring) = samples.lock() else {
+        return Vec::new();
+    };
+    // Read under the lock: the audio callback updates the ring and this
+    // counter while holding it, so the two are always consistent.
+    let total = diag.samples_written.load(Ordering::Relaxed);
+    let consumed = sent.load(Ordering::Relaxed) as u64;
+    if total <= consumed {
+        return Vec::new();
     }
-    let phrase_entries: Vec<Phrase> = phrases
-        .iter()
-        .map(|p| Phrase {
-            value: p.clone(),
-            boost: 10.0, // per-phrase biasing; Google-recommended mid-range
-        })
-        .collect();
-    Some(SpeechAdaptation {
-        phrase_sets: vec![AdaptationPhraseSet {
-            value: Some(PhraseSetValue::InlinePhraseSet(PhraseSet {
-                phrases: phrase_entries,
-                // Keep at 0.0 so proto3 omits this field — matches
-                // Google's working Python example exactly.
-                boost: 0.0,
-                ..Default::default()
-            })),
-        }],
-        custom_classes: vec![],
-    })
+    let (offset, lost) = crate::audio::capture::new_samples_offset(consumed, total, ring.len());
+    if lost > 0 {
+        // Only possible if this reader stalled for longer than the whole
+        // ring (minutes). Say so rather than silently skipping.
+        tracing::warn!("streaming: {lost} samples dropped by the ring before they were sent");
+    }
+    let available = ring.len().saturating_sub(offset);
+    let take = if align {
+        crate::audio::pcm::aligned_input_len(available, input_sample_rate)
+    } else {
+        available
+    };
+    sent.store((consumed + lost + take as u64) as usize, Ordering::Relaxed);
+    ring.iter().skip(offset).take(take).copied().collect()
 }
 
+/// Largest audio frame sent in one message: 800 ms of 16 kHz PCM-16.
+/// Keeps a large first tick of buffered audio from becoming one oversized
+/// frame that stalls the socket.
+const MAX_CHUNK_BYTES: usize = 25_600;
+
+/// Spawn the task that streams audio to the Live API turn every ~100 ms
+/// until `running` goes false (release, cancel, or an auto-stop).
 fn spawn_chunk_forwarder(
-    tx: tokio::sync::mpsc::Sender<googleapis_tonic_google_cloud_speech_v2::google::cloud::speech::v2::StreamingRecognizeRequest>,
+    tx: crate::gcp::relay::RelaySender,
     samples: Arc<Mutex<VecDeque<f32>>>,
+    diag: Arc<crate::audio::capture::CaptureDiagnostics>,
     input_sample_rate: u32,
     running: Arc<AtomicBool>,
     sent_count: Arc<std::sync::atomic::AtomicUsize>,
 ) -> tokio::task::JoinHandle<()> {
-    use crate::gcp::chirp::{f32_to_pcm16_bytes, resample_to_16k, TARGET_SR};
-    use googleapis_tonic_google_cloud_speech_v2::google::cloud::speech::v2::{
-        streaming_recognize_request, StreamingRecognizeRequest,
-    };
+    use crate::audio::pcm::{f32_to_pcm16_bytes, resample_to_16k, TARGET_SR};
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_millis(100));
@@ -1846,77 +2335,43 @@ fn spawn_chunk_forwarder(
         while running.load(Ordering::Relaxed) {
             ticker.tick().await;
 
-            // Read all samples currently in the buffer.
-            let (new_samples, total_len) = {
-                let guard = match samples.lock() {
-                    Ok(g) => g,
-                    Err(_) => continue,
-                };
-                let total = guard.len();
-                let already_sent = sent_count.load(Ordering::Relaxed);
-                if total <= already_sent {
-                    continue;
-                }
-                // Extract only the NEW samples (from `already_sent` to current end).
-                let new: Vec<f32> = guard.iter().skip(already_sent).copied().collect();
-                (new, total)
-            };
-
+            let new_samples =
+                take_unsent_samples(&samples, &diag, &sent_count, input_sample_rate, true);
             if new_samples.is_empty() {
                 continue;
             }
 
-            // Resample to 16 kHz if needed.
             let resampled = if input_sample_rate as usize == TARGET_SR {
                 new_samples
             } else {
                 resample_to_16k(&new_samples, input_sample_rate as usize)
             };
-
-            // Convert to PCM16 bytes.
             let pcm_bytes = f32_to_pcm16_bytes(&resampled);
-
             if pcm_bytes.is_empty() {
                 continue;
             }
 
-            // Google caps streaming audio chunks at 25600 bytes per message.
-            // On the first tick after session setup (~800ms of buffered audio),
-            // the accumulated PCM can exceed this. Split into multiple sends.
-            const MAX_CHUNK_BYTES: usize = 25_600;
-
-            let chunks: Vec<&[u8]> = pcm_bytes.chunks(MAX_CHUNK_BYTES).collect();
-            let num_sub_chunks = chunks.len();
-            let total_bytes = pcm_bytes.len();
             let mut send_failed = false;
-
-            for sub_chunk in chunks {
-                let msg = StreamingRecognizeRequest {
-                    recognizer: String::new(),
-                    streaming_request: Some(streaming_recognize_request::StreamingRequest::Audio(
-                        sub_chunk.to_vec().into(),
-                    )),
-                };
-
-                if tx.send(msg).await.is_err() {
-                    tracing::warn!("streaming: chunk forwarder channel closed, stopping");
+            let mut num_sub_chunks = 0;
+            for sub_chunk in pcm_bytes.chunks(MAX_CHUNK_BYTES) {
+                num_sub_chunks += 1;
+                if tx.send_audio(sub_chunk.to_vec()).await.is_err() {
+                    tracing::warn!("transcribe_live: forwarder queue closed, stopping");
                     send_failed = true;
                     break;
                 }
             }
-
             if send_failed {
                 break;
             }
 
             chunk_count += 1;
             if chunk_count == 1 {
-                // Log the first chunk prominently — this is the
-                // visible "real-time streaming is active" signal.
+                // The visible "real-time streaming is active" signal.
                 tracing::info!(
                     "streaming: first chunk sent at +{}ms ({} bytes, {} sub-chunks)",
                     start.elapsed().as_millis(),
-                    total_bytes,
+                    pcm_bytes.len(),
                     num_sub_chunks
                 );
             } else if chunk_count % 10 == 0 {
@@ -1925,9 +2380,6 @@ fn spawn_chunk_forwarder(
                     start.elapsed().as_millis()
                 );
             }
-
-            // Mark these samples as sent.
-            sent_count.store(total_len, Ordering::Relaxed);
         }
 
         tracing::info!(
@@ -1984,8 +2436,65 @@ fn spawn_waveform_task(
         let mut last_voice_at = std::time::Instant::now();
         let mut auto_stop_fired = false;
 
+        // Long-dictation limit (see MAX_DICTATION). Measured from when
+        // this task started, which is within a few ms of the press.
+        let recording_started = std::time::Instant::now();
+        let mut limit_warned = false;
+        let mut last_limit_check = recording_started;
+
         while running.load(Ordering::Relaxed) {
             ticker.tick().await;
+
+            // Length limit, checked once a second; nothing about it is
+            // time-critical to the 40 ms frame.
+            if !auto_stop_fired && last_limit_check.elapsed() >= Duration::from_secs(1) {
+                last_limit_check = std::time::Instant::now();
+                match dictation_limit(recording_started.elapsed()) {
+                    DictationLimit::Within => {}
+                    DictationLimit::Warn => {
+                        if !limit_warned {
+                            limit_warned = true;
+                            let _ = app.emit_to(
+                                "pill",
+                                "pill:state:error",
+                                ErrorPayload::info(
+                                    "dictation_limit_soon",
+                                    "1 minute left. This dictation will stop and paste at 2 hours.",
+                                ),
+                            );
+                        }
+                    }
+                    DictationLimit::Stop => {
+                        auto_stop_fired = true;
+                        tracing::info!(
+                            "long-dictation limit: stopping at {}s",
+                            recording_started.elapsed().as_secs()
+                        );
+                        let app2 = app.clone();
+                        let identity = running.clone();
+                        tauri::async_runtime::spawn(async move {
+                            match release_if_current(&app2, &identity).await {
+                                Ok(true) => {
+                                    // After the paste, so the hint is the
+                                    // last thing on screen. Info severity
+                                    // leaves the pill in its sleep state.
+                                    let _ = app2.emit_to(
+                                        "pill",
+                                        "pill:state:error",
+                                        ErrorPayload::info(
+                                            "dictation_limit_reached",
+                                            "Stopped at 2 hours, the longest single dictation. Press the hotkey to keep going.",
+                                        ),
+                                    );
+                                }
+                                Ok(false) => {}
+                                Err(e) => tracing::error!("long-dictation stop failed: {e:?}"),
+                            }
+                        });
+                        continue;
+                    }
+                }
+            }
             // Session 56: switched from compute_bars (which split a
             // single 40ms window into 16 adjacent chunks — all bars
             // looked the same) to BarHistory.tick() which keeps a
@@ -2042,8 +2551,11 @@ fn spawn_waveform_task(
                         auto_stop_fired = true;
                         tracing::info!("silence auto-stop: {silence_secs}s elapsed in toggle mode");
                         let app2 = app.clone();
+                        let identity = running.clone();
                         tauri::async_runtime::spawn(async move {
-                            if let Err(e) = on_release(&app2).await {
+                            // Identity-checked: never stop a newer
+                            // recording the user started in the meantime.
+                            if let Err(e) = release_if_current(&app2, &identity).await {
                                 tracing::error!("silence auto-stop release failed: {e:?}");
                             }
                         });
@@ -2057,6 +2569,26 @@ fn spawn_waveform_task(
 // ── Release ──────────────────────────────────────────────────────────
 
 async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
+    release_session(app, None).await.map(|_| ())
+}
+
+/// Release the recording, but only if it is still the one identified by
+/// `running` (its `RecordingSession::running` Arc).
+///
+/// Used by the auto-stops in the waveform task (silence, and the
+/// long-dictation limit). They fire from a task that belongs to ONE
+/// recording; if the user released and pressed again in between, a plain
+/// `on_release` would stop the NEW recording. Returns whether it released.
+async fn release_if_current(app: &AppHandle, running: &Arc<AtomicBool>) -> anyhow::Result<bool> {
+    release_session(app, Some(running)).await
+}
+
+/// Shared body of `on_release` and `release_if_current`. Returns whether a
+/// recording was taken and released.
+async fn release_session(
+    app: &AppHandle,
+    identity: Option<&Arc<AtomicBool>>,
+) -> anyhow::Result<bool> {
     // Take the session out of the Mutex ASAP so we don't hold the lock
     // across the awaits below. Extract only the Send-safe fields we need
     // for the rest of the flow — this keeps the spawned future Send
@@ -2068,7 +2600,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
         foreground_hwnd,
         prev_clipboard,
         pcm_snapshot,
-        streaming_handle,
+        relay,
         chunk_forwarder,
         sent_count,
         app_name,
@@ -2076,6 +2608,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
         forced_mode_id,
         matched_mode_id,
         capture_diag,
+        journal,
     ) = {
         let session_opt = {
             let state = app.state::<PopoState>();
@@ -2084,13 +2617,24 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
                 .recording
                 .lock()
                 .expect("PopoState mutex poisoned");
+            // An identity-checked release (auto-stop) takes the session
+            // only if it is still the recording that asked. The check and
+            // the take happen under one lock, so a new press cannot slip
+            // in between them.
+            if let Some(id) = identity {
+                if !g.as_ref().is_some_and(|rec| Arc::ptr_eq(&rec.running, id)) {
+                    // A different recording owns the slot now. Leave it,
+                    // and leave its ESC hotkey registered.
+                    return Ok(false);
+                }
+            }
             g.take()
         };
         let Some(session) = session_opt else {
             // Stray release (no matching press). ESC might still be
             // registered from a previous race; clear it defensively.
             unregister_cancel_hotkey(app);
-            return Ok(());
+            return Ok(false);
         };
 
         // Stop the waveform task first so we don't emit bars during processing.
@@ -2115,7 +2659,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
             session.foreground_hwnd,
             session.prev_clipboard,
             pcm_snapshot,
-            session.streaming_handle,
+            session.relay,
             session.chunk_forwarder,
             session.sent_count,
             session.app_name,
@@ -2123,6 +2667,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
             session.forced_mode_id,
             session.matched_mode_id,
             session.capture_diag,
+            session.journal,
         )
     };
 
@@ -2133,7 +2678,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
 
     // ── Pre-API guards ──────────────────────────────────────────────────
     //
-    // Three protections run BEFORE any paid Chirp 3 API activity:
+    // Three protections run BEFORE any paid transcription API activity:
     //
     //   1. Minimum recording duration (400 ms). Accidental hotkey taps
     //      never reach the API.
@@ -2145,17 +2690,21 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
     //      the response collector so we don't wait on a transcript we
     //      don't want.
     //
-    // These guards ALSO prevent a known Chirp 3 misbehavior: when
+    // These guards ALSO prevent a known model misbehavior: when
     // audio is mostly silence AND custom_prompt_config is set, the
     // model can hallucinate the prompt text itself as the returned
     // transcript (the prompt-echo bug). We double-guard against that
     // below with a post-transcript check, but skipping the API call
     // entirely is the cleanest fix for the common case.
     let duration_ms = unix_now_ms().saturating_sub(started_at_ms);
+    // Peak over the WHOLE recording. `pcm_snapshot` is only what the ring
+    // still holds (the last three minutes), so on its own it would reject
+    // a long dictation that happened to end in a quiet stretch. The
+    // capture diagnostics track the boosted peak of every callback.
     let max_amp: f32 = pcm_snapshot
         .iter()
         .copied()
-        .fold(0.0f32, |a, s| a.max(s.abs()));
+        .fold(capture_diag.peak_post_agc(), |a, s| a.max(s.abs()));
     const MIN_DURATION_MS: u64 = 400;
     // Session 48 — retuned for the 8× fixed input boost added to
     // `audio::capture`. Real signals are now post-boost, so the
@@ -2168,7 +2717,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
     // 0.005 (~-46 dBFS post-boost) is comfortably above the noise
     // floor for muted-mic / hotkey-on-desk cases while still
     // accepting the realistic dictation envelope.
-    const MIN_AMPLITUDE: f32 = 0.005;
+    const MIN_AMPLITUDE: f32 = MIN_SPEECH_AMPLITUDE;
     let too_short = duration_ms < MIN_DURATION_MS;
     let too_quiet = max_amp < MIN_AMPLITUDE;
 
@@ -2194,13 +2743,16 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
             peak_post,
             stream_error_kind
         );
-        // Kill streaming cleanly so GCP releases the recognizer slot.
-        if let Some(handle) = streaming_handle {
-            handle.abort();
-        }
+        // Close the turn cleanly so Google stops billing, without
+        // waiting for a transcript we already know we don't want.
         if let Some(forwarder) = chunk_forwarder {
             forwarder.abort();
         }
+        if let Some(relay) = relay {
+            relay.abort().await;
+        }
+        // Too short or silent: retrying later would fail the same way.
+        finish_journal(app, journal, audio::recovery::JournalOutcome::Discard);
 
         let payload = if let Some(kind) = stream_error_kind {
             ErrorPayload::microphone(kind)
@@ -2217,7 +2769,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
         let _ = app.emit_to("pill", "pill:state:error", payload);
         tokio::time::sleep(Duration::from_millis(900)).await;
         let _ = app.emit_to("pill", "pill:state:sleep", ());
-        return Ok(());
+        return Ok(true);
     }
 
     // Resolve the custom_prompt once so we can use it for the
@@ -2233,562 +2785,221 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
         resolve_effective_prompt(st.inner(), app_name.as_deref(), forced_mode_id.as_deref()).0
     };
 
-    // Dictionary phrases for any batch-transcribe fallback below.
-    // The streaming path already baked them in at on_press time via
-    // `adaptation_phrases`; this snapshot covers PATH B (no streaming)
-    // and PATH A's error-retry branches.
-    //
-    // Same auto-detect guard as the streaming path: Chirp 3 rejects
-    // adaptation + `["auto"]` with NOT_FOUND. Resolve the effective
-    // language here (same logic as resolve_language_codes would
-    // apply during the batch call) and short-circuit to empty
-    // phrases when auto is active.
-    let adaptation_phrases_batch: Vec<String> = {
-        let st = app.state::<PopoState>();
-        // Peek at the current language to decide whether to attach
-        // phrases at all. If GCP config isn't present yet, the batch
-        // path won't run anyway; falling through with empty phrases
-        // is correct for that edge case too.
-        let auto_detect = {
-            let guard = st.inner().gcp.lock().ok();
-            let lang = guard
-                .as_ref()
-                .and_then(|g| g.as_ref())
-                .map(|(c, _)| c.language_code.clone())
-                .unwrap_or_default();
-            lang.trim().is_empty() || lang.eq_ignore_ascii_case("auto")
-        };
-        if auto_detect {
-            Vec::new()
-        } else {
-            st.inner()
-                .dictionary
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or_default()
-        }
-    };
-
     // Pill: processing
     let _ = app.emit_to("pill", "pill:state:processing", ());
 
     // ── Transcribe ───────────────────────────────────────────────────────
     //
-    // Three paths:
-    //   A) Streaming was active → stop forwarder, send remaining samples,
-    //      call handle.finish() to get transcript (~200-500ms).
-    //   B) GCP configured but streaming failed at start → batch fallback
-    //      via gcp::transcribe (old path, slow but reliable).
-    //   C) GCP not configured → fake_transcribe (setup hint).
+    // Two paths, and no batch fallback (Session 65):
+    //   A) A Live API socket is attached → stop the forwarder, flush the
+    //      tail, send activityEnd, collect the final transcript.
+    //   B) No socket. GCP not configured → paste the setup hint. GCP
+    //      configured → the socket failed to open; fail closed.
+    //
+    // A failure on either real path KEEPS the recovery journal so the
+    // recording can be transcribed later from History (ROADMAP #5).
+    // Every other outcome discards it.
 
-    let (transcript, used_fake) = if let Some(handle) = streaming_handle {
-        // PATH A: Streaming was active. Fast finish.
-        let finish_start = std::time::Instant::now();
-        tracing::info!("streaming: finishing session (fast path)");
+    // The journal, kept after a successful transcription when Store audio
+    // is on: it is the only complete copy of a long recording, and it is
+    // encoded to Opus after the paste. Every exit path that does not
+    // store it must hand it to `finish_journal`.
+    let mut stored_journal: Option<audio::recovery::JournalHandle> = None;
 
-        // 1. Wait for the chunk forwarder to stop (it checks `running`).
-        //    Timeout tightened from 500 → 150 ms: the forwarder
-        //    ticks at 100 ms intervals, so worst-case it sees
-        //    `running=false` within ~100 ms plus one final send.
-        //    500 ms was leaving 300-400 ms of dead time on every
-        //    release — the visible "streaming is slow" symptom
-        //    in activeContext.md bug 2.
-        if let Some(forwarder) = chunk_forwarder {
-            let join_start = std::time::Instant::now();
-            let joined = tokio::time::timeout(Duration::from_millis(150), forwarder).await;
-            tracing::info!(
-                "streaming: forwarder joined in {}ms (ok={})",
-                join_start.elapsed().as_millis(),
-                joined.is_ok()
-            );
-        }
+    let (transcript, used_fake) = match relay {
+        Some(relay) => {
+            // Live API path. There is no second transport: the old batch
+            // `Recognize` fallback is gone, so a failure here fails
+            // closed with a real message rather than silently degrading.
+            let finish_start = std::time::Instant::now();
 
-        // 2. Send any remaining un-forwarded samples as a final chunk.
-        {
-            let already_sent = sent_count.load(Ordering::Relaxed);
-            let remaining: Vec<f32> = {
-                match samples.lock() {
-                    Ok(g) => g.iter().skip(already_sent).copied().collect(),
-                    Err(_) => Vec::new(),
+            // 1. Let the chunk forwarder observe `running == false` and
+            //    stop. It ticks at 100ms, so 150ms covers worst case
+            //    plus one final send. Session 27 tightened this from
+            //    500ms, which was adding 300-400ms of dead time to
+            //    every release.
+            if let Some(mut forwarder) = chunk_forwarder {
+                let join_start = std::time::Instant::now();
+                let joined = tokio::time::timeout(Duration::from_millis(150), &mut forwarder).await;
+                if joined.is_err() {
+                    // Never leave it running into the tail flush below.
+                    // Samples it already claimed are not re-sent (see
+                    // take_unsent_samples), so aborting cannot duplicate
+                    // audio; at worst it drops one in-flight chunk.
+                    forwarder.abort();
                 }
-            };
-            if !remaining.is_empty() {
-                let resampled = if sample_rate as usize == gcp::chirp::TARGET_SR {
-                    remaining
-                } else {
-                    gcp::chirp::resample_to_16k(&remaining, sample_rate as usize)
-                };
-                let pcm_bytes = gcp::chirp::f32_to_pcm16_bytes(&resampled);
-                if !pcm_bytes.is_empty() {
-                    if let Err(e) = handle.send_audio(pcm_bytes).await {
-                        tracing::warn!("streaming: failed to send final chunk: {e:?}");
-                    }
-                }
-            }
-        }
-
-        // 3. Half-close and collect the final transcript.
-        match handle.finish().await {
-            Ok(t) => {
                 tracing::info!(
-                    "streaming: finish() returned transcript in {}ms total",
-                    finish_start.elapsed().as_millis()
+                    "transcribe_live: forwarder joined in {}ms (ok={})",
+                    join_start.elapsed().as_millis(),
+                    joined.is_ok()
                 );
-                (t, false)
             }
-            Err(e) => {
-                let full = format_error_chain(&e);
-                tracing::error!("streaming finish failed; attempting batch fallback");
-                // Fall back to batch transcribe as a last resort.
-                //
-                // If the streaming failure mentions "not found" AND we had
-                // a non-empty dictionary, Chirp 3 rejected speech-adaptation
-                // for this request. Docs claim adaptation is GA in both
-                // `us` and `eu` but Google's own examples only ever show
-                // the `us` region; in practice EU returns NOT_FOUND for
-                // inline phrase sets on some projects. Drop the adaptation
-                // on the retry so the user still gets their transcript.
-                let streaming_was_not_found = full.to_lowercase().contains("not found")
-                    || full.to_lowercase().contains("requested entity");
-                let batch_adaptation_for_this_attempt: Vec<String> = if streaming_was_not_found
-                    && !adaptation_phrases_batch.is_empty()
-                {
-                    tracing::warn!(
-                            "streaming failure is NotFound — retrying batch without {} adaptation phrase(s)",
-                            adaptation_phrases_batch.len()
-                        );
-                    Vec::new()
-                } else {
-                    adaptation_phrases_batch.clone()
-                };
-                tracing::info!("streaming: falling back to batch transcribe");
-                let gcp_snapshot: Option<(GcpConfig, Authenticator)> = {
-                    let state = app.state::<PopoState>();
-                    let guard = state
-                        .inner()
-                        .gcp
-                        .lock()
-                        .expect("PopoState gcp mutex poisoned");
-                    guard.as_ref().cloned()
-                };
-                match gcp_snapshot {
-                    Some((ref config, ref auth)) => {
-                        let language_codes =
-                            resolve_language_codes(config, app.state::<PopoState>().inner());
-                        let features =
-                            resolve_recognition_features(app.state::<PopoState>().inner());
-                        // Same per-app resolver as on_press.
-                        let effective_prompt = resolve_effective_prompt(
-                            app.state::<PopoState>().inner(),
-                            app_name.as_deref(),
-                            forced_mode_id.as_deref(),
-                        )
-                        .0;
-                        let features_clone = features.clone();
-                        match gcp::transcribe(
-                            auth,
-                            config,
-                            &samples,
-                            sample_rate,
-                            &language_codes,
-                            features,
-                            &effective_prompt,
-                            &batch_adaptation_for_this_attempt,
-                        )
-                        .await
-                        {
-                            Ok(t) => (t, false),
-                            Err(e2) => {
-                                let full2 = format_error_chain(&e2);
-                                // If "invalid argument" and we had a custom prompt,
-                                // retry without prompt (multi-lang + prompt incompatibility)
-                                if full2.to_lowercase().contains("invalid argument")
-                                    && !effective_prompt.is_empty()
-                                {
-                                    tracing::warn!("batch fallback: retrying without custom_prompt (multi-language + prompt may be incompatible)");
-                                    match gcp::transcribe(
-                                        auth,
-                                        config,
-                                        &samples,
-                                        sample_rate,
-                                        &language_codes,
-                                        features_clone,
-                                        "",
-                                        &batch_adaptation_for_this_attempt,
-                                    )
-                                    .await
-                                    {
-                                        Ok(t) => (t, false),
-                                        Err(e3) => {
-                                            let full3 = format_error_chain(&e3);
-                                            tracing::error!(
-                                                "batch fallback without prompt also failed"
-                                            );
-                                            let _ = app.emit_to(
-                                                "pill",
-                                                "pill:state:error",
-                                                ErrorPayload::error("transcribe_failed", full3),
-                                            );
-                                            tokio::time::sleep(Duration::from_millis(2000)).await;
-                                            let _ = app.emit_to("pill", "pill:state:sleep", ());
-                                            return Ok(());
-                                        }
-                                    }
-                                } else {
-                                    tracing::error!("batch fallback also failed");
-                                    let _ = app.emit_to(
-                                        "pill",
-                                        "pill:state:error",
-                                        ErrorPayload::error("transcribe_failed", full2),
-                                    );
-                                    tokio::time::sleep(Duration::from_millis(2000)).await;
-                                    let _ = app.emit_to("pill", "pill:state:sleep", ());
-                                    return Ok(());
-                                }
-                            }
-                        }
+
+            // 2. Flush whatever the forwarder didn't get to. Through the
+            //    same absolute-position reader as the forwarder, so this
+            //    is correct however long the recording was.
+            {
+                let remaining =
+                    take_unsent_samples(&samples, &capture_diag, &sent_count, sample_rate, false);
+                if !remaining.is_empty() {
+                    let resampled = if sample_rate as usize == crate::audio::pcm::TARGET_SR {
+                        remaining
+                    } else {
+                        crate::audio::pcm::resample_to_16k(&remaining, sample_rate as usize)
+                    };
+                    let pcm_bytes = crate::audio::pcm::f32_to_pcm16_bytes(&resampled);
+                    // The relay chunks and paces it like everything else.
+                    if let Err(e) = relay.send_audio(pcm_bytes).await {
+                        tracing::warn!("transcribe_live: final chunk not sent: {e:#}");
                     }
-                    None => {
-                        // GCP config vanished between press and release — shouldn't
-                        // happen, but surface the streaming error.
-                        let _ = app.emit_to(
-                            "pill",
-                            "pill:state:error",
-                            ErrorPayload::error("transcribe_failed", full),
-                        );
-                        tokio::time::sleep(Duration::from_millis(2000)).await;
-                        let _ = app.emit_to("pill", "pill:state:sleep", ());
-                        return Ok(());
+                }
+            }
+
+            // 3. Finish the last segment and join every segment's text.
+            let outcome = relay.finish().await.map(|t| {
+                tracing::info!(
+                    "transcribe_live: {} segment(s), {} words",
+                    t.segments,
+                    t.text.split_whitespace().count()
+                );
+                t.text
+            });
+
+            match outcome {
+                Ok(t) => {
+                    tracing::info!(
+                        "transcribe_live: transcript returned in {}ms total",
+                        finish_start.elapsed().as_millis()
+                    );
+                    // Transcription succeeded, so there is nothing left to
+                    // recover. Everything after this (polish, snippets,
+                    // paste) works on the transcript, not the audio.
+                    //
+                    // Except Store audio: it wants the WHOLE recording, and
+                    // the capture ring only holds the last three minutes.
+                    // The journal is the complete copy, so it is kept and
+                    // encoded after the paste.
+                    if store_audio_enabled(app) {
+                        stored_journal = journal;
+                    } else {
+                        finish_journal(app, journal, audio::recovery::JournalOutcome::Discard);
                     }
+                    (t, false)
+                }
+                Err(e) => {
+                    let full = format_error_chain(&e);
+                    tracing::error!("transcribe_live: turn failed: {full}");
+                    let saved = journal.is_some();
+                    finish_journal(
+                        app,
+                        journal,
+                        audio::recovery::JournalOutcome::Keep {
+                            failure: "Transcription failed".into(),
+                        },
+                    );
+                    let _ = app.emit_to(
+                        "pill",
+                        "pill:state:error",
+                        ErrorPayload::error(
+                            "transcribe_failed",
+                            transcription_failure_message(&full, saved),
+                        ),
+                    );
+                    tokio::time::sleep(Duration::from_millis(2000)).await;
+                    let _ = app.emit_to("pill", "pill:state:sleep", ());
+                    return Ok(true);
                 }
             }
         }
-    } else {
-        // PATH B or C: No streaming handle. Use batch or fake.
-        let gcp_snapshot: Option<(GcpConfig, Authenticator)> = {
-            let state = app.state::<PopoState>();
-            let guard = state
-                .inner()
-                .gcp
-                .lock()
-                .expect("PopoState gcp mutex poisoned");
-            guard.as_ref().cloned()
-        };
+        None => {
+            if let Some(forwarder) = chunk_forwarder {
+                forwarder.abort();
+            }
 
-        match gcp_snapshot {
-            Some((ref config, ref auth)) => {
-                // PATH B: batch transcribe fallback.
-                let language_codes =
-                    resolve_language_codes(config, app.state::<PopoState>().inner());
-                let features = resolve_recognition_features(app.state::<PopoState>().inner());
-                // Same per-app resolver as on_press.
-                let effective_prompt = resolve_effective_prompt(
-                    app.state::<PopoState>().inner(),
-                    app_name.as_deref(),
-                    forced_mode_id.as_deref(),
-                )
-                .0;
-                let features_clone = features.clone();
-                let features_for_retry = features_clone.clone();
-                match gcp::transcribe(
-                    auth,
-                    config,
-                    &samples,
-                    sample_rate,
-                    &language_codes,
-                    features,
-                    &effective_prompt,
-                    &adaptation_phrases_batch,
-                )
-                .await
-                {
-                    Ok(t) => (t, false),
-                    Err(e) => {
-                        let full = format_error_chain(&e);
-                        // If the failure looks like speech-adaptation was
-                        // rejected (NOT_FOUND / "Requested entity was not
-                        // found") AND we actually had a dictionary, retry
-                        // without adaptation. See the streaming-error
-                        // branch above for why this happens on EU region.
-                        if (full.to_lowercase().contains("not found")
-                            || full.to_lowercase().contains("requested entity"))
-                            && !adaptation_phrases_batch.is_empty()
-                        {
-                            tracing::warn!(
-                                "batch: NotFound error with {} adaptation phrases — retrying without adaptation",
-                                adaptation_phrases_batch.len()
-                            );
-                            match gcp::transcribe(
-                                auth,
-                                config,
-                                &samples,
-                                sample_rate,
-                                &language_codes,
-                                features_for_retry,
-                                &effective_prompt,
-                                &[],
-                            )
-                            .await
-                            {
-                                Ok(t) => (t, false),
-                                Err(e_noadapt) => {
-                                    let full_noadapt = format_error_chain(&e_noadapt);
-                                    tracing::error!(
-                                        "batch fallback without adaptation also failed"
-                                    );
-                                    let _ = app.emit_to(
-                                        "pill",
-                                        "pill:state:error",
-                                        ErrorPayload::error("transcribe_failed", full_noadapt),
-                                    );
-                                    tokio::time::sleep(Duration::from_millis(2000)).await;
-                                    let _ = app.emit_to("pill", "pill:state:sleep", ());
-                                    return Ok(());
-                                }
-                            }
-                        }
-                        // If "invalid argument" and we had a custom prompt,
-                        // retry without prompt (multi-lang + prompt incompatibility)
-                        else if full.to_lowercase().contains("invalid argument")
-                            && !effective_prompt.is_empty()
-                        {
-                            tracing::warn!("batch: retrying without custom_prompt (multi-language + prompt may be incompatible)");
-                            match gcp::transcribe(
-                                auth,
-                                config,
-                                &samples,
-                                sample_rate,
-                                &language_codes,
-                                features_clone,
-                                "",
-                                &adaptation_phrases_batch,
-                            )
-                            .await
-                            {
-                                Ok(t) => (t, false),
-                                Err(e2) => {
-                                    let full2 = format_error_chain(&e2);
-                                    tracing::error!("batch fallback without prompt also failed");
-                                    let _ = app.emit_to(
-                                        "pill",
-                                        "pill:state:error",
-                                        ErrorPayload::error("transcribe_failed", full2),
-                                    );
-                                    tokio::time::sleep(Duration::from_millis(2000)).await;
-                                    let _ = app.emit_to("pill", "pill:state:sleep", ());
-                                    return Ok(());
-                                }
-                            }
-                        } else {
-                            tracing::error!("GCP transcription failed");
-                            let _ = app.emit_to(
-                                "pill",
-                                "pill:state:error",
-                                ErrorPayload::error("transcribe_failed", full),
-                            );
-                            tokio::time::sleep(Duration::from_millis(2000)).await;
-                            let _ = app.emit_to("pill", "pill:state:sleep", ());
-                            return Ok(());
-                        }
-                    }
-                }
+            // No socket at release. Either GCP was never configured (in
+            // which case the setup hint is the correct, self-teaching
+            // output), or the socket failed to open, which is a real
+            // error the user needs to see.
+            let configured = {
+                let st = app.state::<PopoState>();
+                let guard = st.inner().gcp.lock().ok();
+                guard
+                    .as_ref()
+                    .and_then(|g| g.as_ref())
+                    .map(|(c, _)| c.is_configured())
+                    .unwrap_or(false)
+            };
+
+            if configured {
+                tracing::error!("transcribe_live: no live session available at release");
+                let saved = journal.is_some();
+                finish_journal(
+                    app,
+                    journal,
+                    audio::recovery::JournalOutcome::Keep {
+                        failure: "Couldn't reach the transcription service".into(),
+                    },
+                );
+                let _ = app.emit_to(
+                    "pill",
+                    "pill:state:error",
+                    ErrorPayload::error(
+                        "transcribe_failed",
+                        transcription_failure_message(
+                            "Couldn't reach the transcription service. Check your connection, and that the Vertex AI API is enabled with roles/aiplatform.user granted.",
+                            saved,
+                        ),
+                    ),
+                );
+                tokio::time::sleep(Duration::from_millis(2000)).await;
+                let _ = app.emit_to("pill", "pill:state:sleep", ());
+                return Ok(true);
             }
-            None => {
-                // PATH C: no GCP config.
-                tracing::info!("no GCP config yet — using fake transcribe");
-                (gcp::fake_transcribe(&samples).await, true)
-            }
+
+            // Not configured: the setup hint is pasted, and there is no
+            // engine to retry against later.
+            finish_journal(app, journal, audio::recovery::JournalOutcome::Discard);
+            tracing::info!("no GCP config yet — using fake transcribe");
+            (gcp::fake_transcribe(&samples).await, true)
         }
     };
 
-    // Chirp 3's `CustomPromptConfig.custom_prompt` (Session 29) now
-    // handles mode-aware formatting during transcription. No separate
-    // post-processing round-trip is needed — the transcript arriving
-    // from Chirp is already formatted when Settings → Auto-format is
-    // enabled.
-
-    // ── Prompt-echo guard ───────────────────────────────────────────────────────────
+    // ── Prompt-echo guard ───────────────────────────────────────────
     //
-    // Second layer of defence against Chirp 3's prompt-echo
-    // hallucination: even after the duration + amplitude guards above,
-    // edge cases (e.g. half a second of a voiced consonant that didn't
-    // quite parse) can still trigger the model to echo the prompt.
-    //
-    // Heuristic: take the transcript's first 30 lowercase chars and
-    // see whether that substring appears anywhere inside the lowercase
-    // custom_prompt. If it does, Chirp is echoing the prompt and we
-    // discard the transcript rather than pasting it.
-    //
-    // This only runs when auto-format is on (non-empty prompt) and
-    // when we actually hit GCP (not the fake path).
-    if !effective_prompt_for_guard.is_empty() && !used_fake && !transcript.trim().is_empty() {
-        let t_norm = transcript.to_lowercase();
-        let p_norm = effective_prompt_for_guard.to_lowercase();
-        let t_head: String = t_norm.chars().take(30).collect();
-        // Require at least 12 chars to avoid false positives on short
-        // real transcripts like "ok" or "hello there".
-        if t_head.chars().count() >= 12 && p_norm.contains(&t_head) {
-            tracing::warn!("prompt-echo detected; discarding transcript");
-            let _ = app.emit_to(
-                "pill",
-                "pill:state:error",
-                ErrorPayload::info("no_speech", "No speech detected"),
-            );
-            tokio::time::sleep(Duration::from_millis(900)).await;
-            let _ = app.emit_to("pill", "pill:state:sleep", ());
-            return Ok(());
-        }
+    // Second layer of defence against prompt-echo hallucination: even
+    // after the duration + amplitude guards above, edge cases (half a
+    // second of a voiced consonant that didn't quite parse) can make the
+    // model echo the prompt. Only meaningful on the real engine path.
+    if !used_fake && is_prompt_echo(&transcript, &effective_prompt_for_guard) {
+        tracing::warn!("prompt-echo detected; discarding transcript");
+        // Nothing worth storing or recovering.
+        finish_journal(
+            app,
+            stored_journal.take(),
+            audio::recovery::JournalOutcome::Discard,
+        );
+        let _ = app.emit_to(
+            "pill",
+            "pill:state:error",
+            ErrorPayload::info("no_speech", "No speech detected"),
+        );
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let _ = app.emit_to("pill", "pill:state:sleep", ());
+        return Ok(true);
     }
 
-    // Phase 2 [7]: execute the canonical paste sequence.
-    // Per docs/PASTE_MECHANICS.md §1, this handles:
-    //   clipboard write → SetForegroundWindow → 50 ms dwell →
-    //   enigo Ctrl+V → 100 ms dwell → restore clipboard,
-    // with WM_PASTE fallback if the primary doesn't verify.
+    // The STT transcript before any LLM pass. Kept so the cost estimate
+    // bills the speech-to-text call on what the STT model actually
+    // emitted, not on Flash-Lite's (often much shorter) rewrite.
+    let raw_stt_transcript = transcript.clone();
 
-    // ── Gemini smart-cleanup (Session 34) ────────────────────────
-    //
-    // Chirp's custom_prompt is a STYLE biasing layer — it handles
-    // tone / domain vocabulary / punctuation density but cannot do
-    // semantic rewrites like "the speaker said sorry + re-stated,
-    // keep only the correction". For that we need an LLM pass.
-    //
-    // When the user has `Settings.autoFormat = true` AND configured
-    // a Gemini API key (free from ai.dev), we call Gemini 2.5
-    // Flash-Lite with BASELINE_CORRECTION + the mode prompt as
-    // system instruction, and the Chirp transcript as the user turn.
-    // Gemini returns a polished transcript that Chirp's acoustic
-    // layer alone couldn't produce.
-    //
-    // Fail-open: any Gemini error (timeout, network, blocked
-    // content, API quota) falls back to the raw Chirp transcript
-    // so the user still gets a paste. Logged for diagnosis.
-    let transcript = {
-        let st = app.state::<PopoState>();
-        // Session 35: gate Gemini polish on auto_format_enabled
-        // directly (not a separate smart_cleanup flag).
-        let auto_on = st
-            .inner()
-            .auto_format_enabled
-            .lock()
-            .map(|g| *g)
-            .unwrap_or(false);
-        let sys_prompt = effective_prompt_for_guard.clone();
-
-        // Which provider? "aistudio" (default) or "vertex". Resolved
-        // here once — never auto-detected mid-paste.
-        let provider = st
-            .inner()
-            .gemini_provider
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_else(|_| "aistudio".to_string());
-
-        // Resolve owned credentials for the chosen provider. Snapshot
-        // everything out from under the mutexes BEFORE any await
-        // (minting a Vertex token is async), and never hold a guard
-        // across the network call.
-        enum OwnedCreds {
-            AiStudio(String),
-            Vertex {
-                token: String,
-                project: String,
-                location: String,
-            },
-        }
-
-        let creds: Option<OwnedCreds> = if !auto_on
-            || used_fake
-            || transcript.trim().is_empty()
-            || sys_prompt.trim().is_empty()
-        {
-            None
-        } else if provider == "vertex" {
-            // Vertex reuses the GCP service account already configured
-            // for Chirp. Snapshot (config, auth) then mint a token.
-            let gcp_snap = st.inner().gcp.lock().ok().and_then(|g| g.clone());
-            let location = st
-                .inner()
-                .vertex_location
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or_else(|_| "global".to_string());
-            match gcp_snap {
-                Some((config, auth)) if config.is_configured() => match auth.access_token().await {
-                    Ok(token) => Some(OwnedCreds::Vertex {
-                        token,
-                        project: config.project_id.clone(),
-                        location,
-                    }),
-                    Err(e) => {
-                        tracing::warn!(
-                            "gemini(vertex): could not mint OAuth token ({e:#}); pasting raw"
-                        );
-                        None
-                    }
-                },
-                _ => {
-                    tracing::warn!(
-                        "gemini(vertex): GCP service account not configured; pasting raw"
-                    );
-                    None
-                }
-            }
-        } else {
-            // AI Studio path.
-            let key = st
-                .inner()
-                .gemini_api_key
-                .lock()
-                .ok()
-                .and_then(|g| g.clone())
-                .unwrap_or_default();
-            if key.trim().is_empty() {
-                None
-            } else {
-                Some(OwnedCreds::AiStudio(key))
-            }
-        };
-
-        if let Some(creds) = creds {
-            // Reinforce the output contract so Gemini never prepends
-            // "Here's the cleaned transcript:" or similar chatter.
-            let gemini_system = format!(
-                "{sys_prompt}\n\nOutput ONLY the cleaned transcript \
-                 itself, as plain text. No preamble, no explanation, \
-                 no quotes around the output."
-            );
-
-            let backend = match &creds {
-                OwnedCreds::AiStudio(key) => gcp::gemini::GeminiBackend::AiStudio { api_key: key },
-                OwnedCreds::Vertex {
-                    token,
-                    project,
-                    location,
-                } => gcp::gemini::GeminiBackend::Vertex {
-                    access_token: token,
-                    project_id: project,
-                    location,
-                },
-            };
-
-            match gcp::gemini::polish(backend, &gemini_system, &transcript).await {
-                Ok(polished) => {
-                    tracing::info!("gemini: smart-cleanup applied");
-                    polished
-                }
-                Err(_) => {
-                    tracing::warn!("gemini: smart-cleanup failed; pasting Chirp output raw");
-                    transcript
-                }
-            }
-        } else {
-            // Smart cleanup not applicable — either the toggle is off,
-            // the provider's credentials aren't set, we're on the
-            // fake-transcribe path, or there's no prompt / transcript.
-            // Skip silently.
-            transcript
-        }
+    // Tier 3 only: Gemini 3.5 Flash-Lite applies the mode prompt. Tiers
+    // 1 and 2 return the transcript unchanged. Never on the setup-hint
+    // path, which is not a transcript.
+    let (transcript, polish_applied) = if used_fake {
+        (transcript, false)
+    } else {
+        apply_mode_polish(app, &effective_prompt_for_guard, transcript).await
     };
 
     // Snippet expansion: replace any trigger words with their values
@@ -2855,7 +3066,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
     })
     .await;
 
-    match outcome {
+    let paste_failure = match outcome {
         focus::paste::PasteOutcome::Ok { method } => {
             tracing::info!("paste succeeded via {method:?}");
 
@@ -2880,91 +3091,101 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
                     serde_json::json!({ "kind": "paste", "preset": preset }),
                 );
             }
+            None
+        }
+        focus::paste::PasteOutcome::Failed { reason } => {
+            tracing::warn!("paste failed, transcript stays on clipboard: {reason}");
+            Some(reason)
+        }
+    };
 
-            // Compute session metadata.
-            let now_ms = unix_now_ms();
-            let duration_ms = now_ms.saturating_sub(started_at_ms);
-            let word_count = transcript.split_whitespace().count();
-            // Chirp 3 pricing: $0.004 per 15-second increment (rounded up).
-            // Matches the formula in the frontend's stats-compute.ts.
-            let billed_increments = ((duration_ms as f64 / 15_000.0).ceil()) as u64;
-            let cost = (billed_increments as f64 * 0.004 * 10000.0).round() / 10000.0;
-            let lang = {
-                let state = app.state::<PopoState>();
-                let guard = state.inner().gcp.lock().ok();
-                guard
-                    .as_ref()
-                    .and_then(|g| g.as_ref())
-                    .map(|(c, _)| c.language_code.clone())
-                    .unwrap_or_else(|| "en-US".into())
-            };
+    // The session goes to History whether or not the paste landed. Before
+    // Session 66 a failed paste left the text only on the clipboard, which
+    // after a long dictation (focus has often moved by then) could lose
+    // an hour of work to the next copy.
+    let now_ms = unix_now_ms();
+    let duration_ms = now_ms.saturating_sub(started_at_ms);
+    let word_count = transcript.split_whitespace().count();
+    // Spend estimate. Gemini 3.5 Transcribe Live bills tokens, not
+    // 15-second wall-clock increments, and tier 3 also pays for the
+    // Flash-Lite polish call — which the previous code never counted at
+    // all. See gcp/cost.rs.
+    let cost = gcp::cost::session_cost_usd(
+        duration_ms,
+        &transcript,
+        if polish_applied {
+            Some(gcp::cost::PolishUsage {
+                system_prompt: &effective_prompt_for_guard,
+                raw_transcript: &raw_stt_transcript,
+                polished: &transcript,
+            })
+        } else {
+            None
+        },
+    );
+    let lang = {
+        let state = app.state::<PopoState>();
+        let guard = state.inner().gcp.lock().ok();
+        guard
+            .as_ref()
+            .and_then(|g| g.as_ref())
+            .map(|(c, _)| c.language_code.clone())
+            .unwrap_or_else(|| "en-US".into())
+    };
+    let session_id = uuid::Uuid::new_v4().to_string();
 
-            let session_id = uuid::Uuid::new_v4().to_string();
+    // Emitted now, without audio, so the transcript is in History at
+    // once. The recording follows in `session:audio` when it is encoded.
+    let _ = app.emit_to(
+        "main",
+        "session:created",
+        SessionPayload {
+            id: session_id.clone(),
+            created_at: started_at_ms,
+            duration_ms,
+            word_count,
+            language: if lang.is_empty() {
+                "en-US".into()
+            } else {
+                lang
+            },
+            raw_transcript: transcript.clone(),
+            gcp_cost_estimate: (cost * 10000.0).round() / 10000.0,
+            audio_storage_path: None,
+            app_name: app_name.clone(),
+            app_icon: app_icon_b64.clone(),
+            expanded_snippets: expansion_instances.clone(),
+        },
+    );
 
-            // Optional raw-PCM retention — Settings → Privacy →
-            // Store audio. On failure we log and carry on; the
-            // session still gets created with no audio path.
-            let audio_path: Option<String> = {
-                let store = app
-                    .state::<PopoState>()
-                    .inner()
-                    .store_audio
-                    .lock()
-                    .map(|g| *g)
-                    .unwrap_or(false);
-                if store {
-                    match crate::audio::storage::save_session_wav(
-                        app,
-                        &session_id,
-                        &pcm_snapshot, // use the pre-captured snapshot
-                        sample_rate,
-                    ) {
-                        Ok(p) => Some(p),
-                        Err(e) => {
-                            tracing::error!("storeAudio write failed: {e:?}");
-                            None
-                        }
-                    }
-                } else {
-                    None
-                }
-            };
+    // Optional audio retention (Settings → Privacy → Store audio), in the
+    // background. Encoding is not on the dictation path: in a debug build
+    // an 8-minute recording took ~50 s, and the pill stayed busy for all
+    // of it after the text had already been pasted.
+    if stored_journal.is_some() || store_audio_enabled(app) {
+        spawn_store_audio(
+            app.clone(),
+            session_id,
+            stored_journal.take(),
+            pcm_snapshot,
+            sample_rate,
+        );
+    }
 
-            let _ = app.emit_to(
-                "main",
-                "session:created",
-                SessionPayload {
-                    id: session_id,
-                    created_at: started_at_ms,
-                    duration_ms,
-                    word_count,
-                    language: if lang.is_empty() {
-                        "en-US".into()
-                    } else {
-                        lang
-                    },
-                    raw_transcript: transcript.clone(),
-                    gcp_cost_estimate: (cost * 10000.0).round() / 10000.0,
-                    audio_storage_path: audio_path,
-                    app_name: app_name.clone(),
-                    app_icon: app_icon_b64.clone(),
-                    expanded_snippets: expansion_instances.clone(),
-                },
-            );
-
+    match paste_failure {
+        None => {
             // Pill: success flash (brief §2: 300ms hold).
             let _ = app.emit_to("pill", "pill:state:success", ());
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        focus::paste::PasteOutcome::Failed { reason } => {
-            tracing::warn!("paste failed, transcript stays on clipboard: {reason}");
+        Some(reason) => {
             // Pill: error state (brief §2: 2s hold, border --accent-error).
             let _ = app.emit_to(
                 "pill",
                 "pill:state:error",
                 ErrorPayload::error(
                     "paste_failed",
-                    format!("Couldn't paste — Ctrl+V to try. {reason}"),
+                    format!("Couldn't paste. Press Ctrl+V, or copy it from History. {reason}"),
                 ),
             );
             tokio::time::sleep(Duration::from_millis(2000)).await;
@@ -2988,7 +3209,7 @@ async fn on_release(app: &AppHandle) -> anyhow::Result<()> {
         );
     }
 
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

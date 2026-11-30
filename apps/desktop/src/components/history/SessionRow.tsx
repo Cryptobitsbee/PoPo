@@ -9,8 +9,12 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import type { Session, Mode } from "@popo/shared-types";
-import { invoke } from "@tauri-apps/api/core";
 import { resolveCloudAudioUrl } from "../../lib/cloudAudio";
+import {
+  audioFormatOfPath,
+  audioMimeType,
+  readLocalAudio,
+} from "../../lib/audio-format";
 import Chip from "../shared/Chip";
 import ConfirmDialog from "../shared/ConfirmDialog";
 import SessionDetail from "./SessionDetail";
@@ -106,12 +110,10 @@ export default function SessionRow({
       }
       if (!sourceResolved && session.audioStoragePath) {
         try {
-          const bytes = await invoke<number[]>("cmd_read_audio_bytes", {
-            path: session.audioStoragePath,
-          });
-          if (bytes && bytes.length > 0) {
-            const blob = new Blob([new Uint8Array(bytes)], {
-              type: "audio/wav",
+          const bytes = await readLocalAudio(session.audioStoragePath);
+          if (bytes.length > 0) {
+            const blob = new Blob([bytes], {
+              type: audioMimeType(audioFormatOfPath(session.audioStoragePath)),
             });
             const url = URL.createObjectURL(blob);
             setInlineAudioSrc(url);

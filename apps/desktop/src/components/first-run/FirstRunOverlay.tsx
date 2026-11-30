@@ -151,10 +151,17 @@ export default function FirstRunOverlay({
         aria-hidden
       />
 
-      {/* Skip — top-right corner. Hidden on the last step (whose
-          primary "Get started" button already dismisses). Sits above
-          the drag strip so it stays clickable. Data-tauri-drag-region
-          is OFF on this button so it's a real click target. */}
+      {/* Skip — top-right, just left of the window controls. Hidden on
+          the last step (whose primary "Get started" button already
+          dismisses). Sits above the drag strip so it stays clickable.
+          Data-tauri-drag-region is OFF on this button so it's a real
+          click target.
+
+          Session 66: was at `right: 16`, directly underneath the
+          minimize / maximize / close buttons (WindowControls: top 8,
+          right 12, three 24 px buttons, 76 px wide), so the two drew on
+          top of each other. `right: 100` clears them by 12 px; `top: 8`
+          and `height: 24` line it up with them. */}
       {!isLast && (
         <button
           type="button"
@@ -162,12 +169,15 @@ export default function FirstRunOverlay({
           aria-label="Skip onboarding"
           style={{
             position: "absolute",
-            top: 12,
-            right: 16,
+            top: 8,
+            right: 100,
+            height: 24,
+            display: "inline-flex",
+            alignItems: "center",
             zIndex: 210,
             background: "transparent",
             border: "none",
-            padding: "6px 10px",
+            padding: "0 10px",
             color: "var(--text-ghost)",
             fontFamily: "var(--font-pixel-line)",
             fontSize: 12,

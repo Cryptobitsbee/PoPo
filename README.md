@@ -1,454 +1,316 @@
-# popo
-
-> **Windows system-level AI voice dictation.** Invisible in the tray,
-> ambient at the bottom of your screen, auto-pastes at your cursor in
-> any app. One hotkey. No manual copy-paste. No window switching.
-
----
-
-## What you get
-
-- 🎙️ **Hold `Ctrl+Shift+Space`, speak, release** — your words appear
-  at your cursor in whatever app was focused.
-- 🫥 **Lives in the tray** — there's no main window demanding your
-  attention. A barely-visible pill at the bottom of the screen is
-  the only ambient UI.
-- 🌍 **Real Google Chirp 3 transcription** — supports English, Hindi,
-  Telugu, Tamil, Bengali, Marathi, Spanish, French, German, Japanese
-  and more, with `auto` language detection.
-- 🎛️ **Modes** — reusable AI post-processing prompts (Casual,
-  Professional, Email, Code, and any you write).
-- ☁️ **Optional cloud sync** — sign in with Google and your history,
-  settings, and modes follow you to every machine you install popo
-  on. Skip it if you don't want Firebase in the mix; popo works just
-  as well signed out.
-- 🔒 **Privacy-respecting** — the microphone opens only for an active
-  dictation/test. Speech audio goes directly to the Google Cloud project
-  you configure. Raw WAV retention is off by default; WAVs sync to Firebase
-  only when you enable Store audio and sign in. Signed-out sessions are not
-  uploaded to Firebase.
-
-## Status
-
-**Pre-release.** Core dictation, STT, Gemini, sync, audio, and Quick
-Switcher behavior is implemented. Public distribution remains gated on the
-security/privacy/signing checklist and the paste compatibility matrix. See
-[`docs/RELEASE_SECURITY_CHECKLIST.md`](docs/RELEASE_SECURITY_CHECKLIST.md)
-and `memory-bank/progress.md`.
-
----
-
-## Install
-
-### Download
-
-When a signed public release is published, obtain it only from the
-[official Releases page](https://github.com/Cryptobitsbee/PoPo/releases)
-or the verified Microsoft Store listing. Verify the publisher/signature and
-published SHA-256 hash before running a direct-download installer. The
-installer:
-
-- Walks you through a branded wizard (150 × 57 header tile, 164 × 314
-  sidebar, both dark).
-- Installs to `%LOCALAPPDATA%\popo` (no admin rights required).
-- Registers popo to auto-start with Windows.
-- Drops `uninstall.exe` next to the binary for clean removal via
-  **Start Menu → right-click popo → Uninstall**.
-
-### System requirements
-
-- Windows 10 21H2+ or Windows 11
-- WebView2 Runtime (installed by default on Windows 11; the installer
-  fetches it for you on Windows 10)
-- Microphone + internet connection
-- A Google Cloud account (free tier works for casual use)
-
----
-
-## First-run setup
-
-After install, popo opens a 3-phase welcome experience in the main
-window:
-
-1. **Brand reveal** — logo fades in (the warm-white waveform tile is
-   the canonical popo mark; same glyph in taskbar, tray, splash).
-2. **Hotkey demo** — an animated walkthrough showing
-   `⎈ + ⇧ + ␣` being held, the pill expanding with a pumping
-   waveform, and sample text typing into a mock input field.
-3. **Welcome** — "Make popo yours." Sign in with Google (syncs across
-   machines) or click **Maybe later** to continue without an account.
-
-After dismissal, you land on the **History** page of the main window.
-
-### Connect Google Cloud Speech-to-Text
-
-popo needs your own GCP credentials to transcribe. This keeps costs
-transparent (billed to you, not us) and privacy clean (audio goes
-directly from your machine to Google, never through a middleman).
-
-1. In popo, go to **Settings → GCP Setup → Run setup wizard**. The
-   wizard opens a modal with 5 steps; each has a direct link that
-   opens your browser to the right GCP Console page.
-2. **Step 1 · Create project** — spin up a new Google Cloud project
-   (or pick an existing one).
-3. **Step 2 · Enable Speech-to-Text v2** — one click on the enable
-   button in the Console.
-4. **Step 3 · Create service account** — name it `popo-stt`, grant it
-   the `roles/speech.client` role, and generate a JSON key.
-5. **Step 4 · Point popo at your key** — use the **Browse…** button to
-   select the JSON file you downloaded. popo stores only that file's
-   path in `%APPDATA%\ai.popo.desktop\gcp.json`; it does not copy the
-   key. Keep the original JSON in place for Speech-to-Text and Vertex
-   AI to remain available. Enter your project ID.
-6. **Step 5 · Test** — popo validates the path + project ID format
-   and confirms reachability.
-
-The wizard closes and real Chirp 3 dictation is live.
-
-> **If you skip GCP setup and press the hotkey anyway:** popo pastes
-> a branded reminder (`[popo] Add your Google Cloud credentials in
-> Settings → GCP Setup to enable real dictation.`) at your cursor and
-> shows a matching tooltip above the pill for 10 seconds. No silent
-> failure, no confusing fake output.
-
-### Your first dictation
-
-1. Click into any text field anywhere in Windows — Gmail compose,
-   VS Code, Slack, Notepad, doesn't matter.
-2. Hold `Ctrl+Shift+Space` and speak one sentence.
-3. Release.
-4. ~500–1200 ms later, your words appear right where your cursor was.
-
-The pill at the bottom of the screen morphs through its states:
-**sleep → ready → active (waveform pumping) → processing (dot-matrix
-loader) → success (check flash) → sleep**. Always one component,
-always the same motion.div. Never unmounts.
-
----
-
-## Core reference
-
-### Hotkey
-
-Default: `Ctrl+Shift+Space`. Change it in **Settings → Recording →
-Hotkey**. Click the chip, press your new combination, release. Escape
-cancels the capture.
-
-### Recording modes
-
-- **Push-to-talk** (default) — hold the hotkey to record, release to
-  stop.
-- **Toggle** — press once to start, press again to stop. Pairs with
-  the optional silence auto-stop (Settings → Recording → Auto-stop
-  after N seconds of silence).
-
-### Pill states
-
-| State        | Visual                                               | Triggered by                              |
-| ------------ | ---------------------------------------------------- | ----------------------------------------- |
-| `sleep`      | Near-invisible bar at screen bottom. Click-through.  | Idle, or 4s after last session            |
-| `ready`      | Expanded pill, bars flat, clearly listening          | Hotkey press, mic stream opened           |
-| `active`     | Bars pump with your voice                            | PCM amplitude above silence threshold     |
-| `processing` | Dot-matrix loader                                    | Hotkey released, awaiting Chirp response  |
-| `success`    | Check icon, 300 ms hold                              | Paste succeeded                           |
-| `error`      | Warning icon, red border, 2 s hold + 10 s tooltip    | Any step in the pipeline failed           |
-
-### Main window
-
-Click the tray icon (or right-click → Open popo) to show the main
-window. Sidebar nav:
-
-- **History** — every past dictation. Copy, delete, play the audio
-  (if Store audio was on). Search the transcripts.
-- **Modes** — 2-column grid of AI post-processing prompts. Create,
-  edit, duplicate, delete. One can be marked default.
-- **Test** — live dictation practice. Pick a mic, hold the big
-  button, see the transcript appear to the right.
-- **Stats** — 4-metric grid (words / sessions / dictated time / est.
-  GCP cost), language breakdown bars, 7-day heatmap.
-- **Settings** — grouped rows for every preference (see below).
-- **Account** — sign in / out, sync log, raw Firestore test button.
-
-### Settings groups
-
-- **Recording** — hotkey, push-to-talk vs toggle, mic selection,
-  silence auto-stop seconds.
-- **Transcription** — language, default mode, optional Gemini
-  auto-format.
-- **Paste** — restore clipboard after paste (default on).
-- **Privacy** — store raw audio (off by default; warns about cloud
-  upload when signed in), privacy mode (skip Firestore sync for
-  sessions while keeping settings + modes synced).
-- **Sound** — soft ping on record start, chime on paste.
-- **System** — start at login, check for updates.
-- **GCP Setup** — service account JSON path, project ID, Test
-  Connection, Run setup wizard.
-- **Account** — live auth row mirroring the Account page.
-
-Cloud-dependent toggles (Store audio, Privacy mode) show a small
-inline hint (`☁✓` when signed in, `☁✗` when signed out) so you
-always know exactly what each switch will do in your current state.
-
----
-
-## Troubleshooting
-
-### "The paste didn't land at my cursor"
-
-1. The transcript is still on your clipboard. Press `Ctrl+V` to
-   paste manually.
-2. Check `%APPDATA%\popo\popo.log` for the latest `paste` result. If
-   the final outcome is successful, the target app may have redirected the
-   keystroke (rare).
-3. Known limitations (see `docs/PASTE_TEST_RESULTS.md`):
-   - **UAC prompts** — Windows blocks cross-integrity input. Can't
-     work.
-   - **DirectX fullscreen games** — DirectInput doesn't accept
-     `SendInput`. Can't work.
-   - **Windows Terminal** — you may need to enable "Paste with
-     Ctrl+V" in wt's own Settings → Actions.
-
-### "My transcript is nonsense / wrong language"
-
-- Settings → Transcription → Language. Change from `auto` to the
-  specific language you're speaking. Chirp's auto-detection is very
-  good but not perfect.
-- If logs say `locale auto ... is no longer generally available`, you
-  are running a build that still targets Google's preview Mumbai Speech
-  endpoint. Current popo uses the documented GA `eu` multi-region, where
-  Chirp 3 language-agnostic transcription remains available.
-- Check that your mic is correct in Settings → Recording →
-  Microphone. The test page is a good way to verify.
-- Silence can look like a cough — the silence-threshold is tuned
-  around voice. Very quiet speech may not trigger the active state.
-
-### "Vertex AI returns HTTP 404"
-
-Gemini 3.5 Flash-Lite is available on Vertex at `global`, `us`, and
-`eu`, not single regions such as `us-central1`. Choose **global** in
-Settings → Transcription → Vertex AI. Current popo automatically migrates
-older unsupported region settings to `global`.
-
-### "Dictation is fake — it's pasting a message about GCP"
-
-You haven't run the GCP Setup wizard yet. That fallback paste is
-popo's way of telling you exactly what's needed. Go to Settings →
-GCP Setup and run the wizard.
-
-### "popo opens twice when my laptop wakes from sleep"
-
-It shouldn't — the single-instance plugin guards against this. If it
-happens, check Task Manager and kill both `popo.exe` processes, then
-relaunch from the Start Menu. Open an issue with the log from
-`%APPDATA%\popo\popo.log` so we can look at the sequence of
-events around the wake.
-
-### "The pill is invisible / stuck on top of my Start Menu"
-
-The pill is always at bottom-center, always 260 × 110 with most of
-that area transparent and click-through. If it gets in the way:
-
-- Right-click the tray icon → Quit, then re-open popo from the Start
-  Menu. This repositions the pill to bottom-center.
-- Pill position persistence lands in v0.2.
-
-### "Audio playback in History doesn't work"
-
-You need Settings → Privacy → Store audio enabled for popo to keep
-the raw WAV. Audio files live at
-`%APPDATA%\ai.popo.desktop\audio\{sessionId}.wav` (16 kHz PCM-16
-mono, ~320 KB per 10 s). If you're signed in, they also upload to
-your configured Firebase Storage.
-
----
-
-## Privacy & data
-
-PoPo is designed to minimize trust and defaults raw-audio retention off.
-See the full [privacy notice](PRIVACY.md), [security policy](SECURITY.md),
-and [source-build configuration guide](docs/OPEN_SOURCE_CONFIGURATION.md).
-
-### Stays on your machine
-
-- Preferences, modes, snippets, dictionary phrases, app icons, and
-  onboarding state in WebView local storage. The Gemini key is excluded.
-- Optional local WAV files under `%APPDATA%\ai.popo.desktop\audio\`.
-- Your GCP service-account JSON at the path you selected. PoPo stores only
-  its path, project ID, and language in
-  `%APPDATA%\ai.popo.desktop\gcp.json`; moving/deleting the original
-  disables Speech-to-Text and Vertex AI.
-- An AI Studio key, when configured, encrypted for the current Windows
-  user in `gemini-api-key.dpapi` through DPAPI.
-- Bounded operational logs under `%APPDATA%\popo\`. They are designed not
-  to contain transcript/prompt text or credential material; redact before
-  sharing.
-
-Signed-out session records are not uploaded and currently remain in memory
-for the running app rather than a local SQLite history database.
-
-### Goes to your Google services
-
-- During dictation/test, audio and recognition context go directly to
-  Speech-to-Text in your configured Google Cloud project.
-- If AI formatting is enabled, the transcript and selected prompt go to
-  AI Studio or Vertex AI.
-- If you sign in, Firebase can store your profile, session transcripts,
-  modes/prompts, settings (never GCP credentials), snippets, dictionary,
-  app icons, and diagnostics under `users/{yourUid}`.
-- WAVs go to `audio/{yourUid}/{sessionId}.wav` only when Store audio is on.
-
-Firestore/Storage Rules enforce authenticated UID ownership, bounded
-schemas/object paths, and default deny. Production quotas, API restrictions,
-and monitoring are still required.
-
-### Never happens
-
-- No screenshots. `docs/PRODUCT_CONTEXT.md` prohibits them.
-- No product analytics, advertising SDK, third-party crash reporter, or
-  PoPo-operated transcription server.
-- No idle microphone capture. The mic opens only for an active dictation or
-  test.
-
----
-
-## Uninstall
-
-**From Windows Start Menu:** Type `popo`, right-click → **Uninstall**.
-Windows may route you through Settings → Installed Apps → Uninstall
-on Windows 10 builds (OS behavior we can't override); on Windows 11
-with the new Start Menu it typically launches popo's uninstaller
-directly.
-
-**Directly:** Run `%LOCALAPPDATA%\popo\uninstall.exe`.
-
-Either path launches our NSIS uninstaller, which:
-- Shows a warm popo "Sorry to see you go" prompt first.
-- Asks whether to also delete local app data (preferences, optional WAVs,
-  GCP path/project metadata, the DPAPI Gemini key, and diagnostics). The
-  external service-account JSON is never deleted.
-- Removes popo.exe, the pill webview, tray integration, autostart registry
-  entry, and—if selected—the local app-data directories.
-- **Does not touch cloud data.** Use **Settings → Account → Delete all my
-  data** before uninstalling if you also want Firebase records, cloud WAVs,
-  and the Firebase Auth user removed.
-
----
-
-## For developers
-
-### Toolchain
-
-- [Node.js](https://nodejs.org/) 20 LTS
-- [pnpm](https://pnpm.io/) 9.x — `npm i -g pnpm`
-- [Rust](https://rustup.rs/) 1.80+ stable (Tauri v2 requires 1.77)
-- Microsoft Visual Studio Build Tools 2022 (C++ workload, Windows
-  10/11 SDK)
-- WebView2 Runtime (usually pre-installed on Windows 11)
-
-### Clone + run
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png">
+  <img src="docs/assets/logo-light.png" alt="PoPo" width="260">
+</picture>
+
+### Speak. It types. In any app.
+
+Voice dictation for Windows. Hold a hotkey, talk, let go,<br>
+and your words appear at the cursor, in whatever app you were using.
+
+[![CI](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml)
+[![Security audit](https://github.com/Cryptobitsbee/PoPo/actions/workflows/audit.yml/badge.svg?branch=main)](https://github.com/Cryptobitsbee/PoPo/actions/workflows/audit.yml)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0d0d0d?logo=windows&logoColor=edebe6)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-0d0d0d?logo=tauri&logoColor=edebe6)
+![Rust](https://img.shields.io/badge/Rust-1.85%2B-0d0d0d?logo=rust&logoColor=edebe6)
+![Status: pre-release](https://img.shields.io/badge/status-pre--release-9a978c)
+
+[Features](#features) · [How it works](#how-it-works) · [Get started](#get-started) · [Privacy](#privacy) · [Development](#development) · [Contributing](#contributing)
+
+<br>
+
+<img src="docs/assets/hero.png" alt="The PoPo main window, showing the Modes page" width="900">
+
+</div>
+
+<br>
+
+## Why PoPo
+
+Typing is the slow part of most writing. PoPo lets you talk instead, anywhere
+in Windows: an email, a code comment, a chat, a document. There is no window
+to switch to and nothing to copy. A small pill at the bottom of the screen
+shows that it is listening, and the text lands where your cursor already is.
+
+It runs on **Gemini 3.5 Transcribe Live** in your own Google Cloud project,
+so you pay Google directly (about **$0.009 per minute** of speech), your
+audio never passes through a PoPo server, and nothing is tied to a
+subscription.
+
+## Features
+
+|  |  |
+|---|---|
+| ⌨️ **Works in any app** | Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, speak, release. Push-to-talk or toggle, with per-app paste shortcuts for editors that need <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>. |
+| 🌍 **86 languages** | Automatic detection that follows you when you switch language mid-sentence. 29 are rated Supported by Google, 57 Experimental. |
+| ⏱️ **Long dictations** | Up to two hours in one go, with the text pasted about a second after you let go. See [how](#long-dictations). |
+| ✨ **Modes** | *Auto* cleans up filler words, self-corrections, punctuation and lists while it transcribes. *Casual*, *Professional*, *Email*, *Code* and your own prompts reformat with Gemini 3.5 Flash-Lite. Bind a mode to an app or give it its own hotkey. |
+| 📖 **Dictionary that learns** | Teach it names and jargon (up to 1,000 terms). Correct the same word in three different sessions and PoPo offers to add it for you. |
+| 🔁 **Snippets** | Say a trigger phrase, get your saved text: an address, a sign-off, a code block. |
+| 🗂️ **History** | Search, edit and copy past dictations. Optionally keep the recordings (compact Ogg Opus) and play them back. |
+| 🛟 **Nothing gets lost** | If PoPo closes or transcription fails mid-dictation, the recording is saved and can be transcribed later from History. If a paste fails, the text is still in History and on the clipboard. |
+| ☁️ **Optional sync** | Sign in with Google to sync history, modes, snippets and settings across machines. Everything works signed out. |
+| 🔒 **Private by design** | No analytics, ads or crash reporters. The microphone is open only while you dictate. Keeping recordings is off by default. |
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/welcome.png" alt="First-run welcome screen"></td>
+    <td width="50%"><img src="docs/assets/screenshots/settings.png" alt="Settings page"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>First run</sub></td>
+    <td align="center"><sub>Settings</sub></td>
+  </tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Hold the hotkey"] --> B["Microphone<br>16 kHz audio"]
+    B --> C["Segment relay"]
+    C -->|"WebSocket, live"| D["Gemini 3.5 Transcribe Live<br>Vertex AI, your project"]
+    D --> E{"Mode"}
+    E -->|"Auto"| G["Paste at the cursor"]
+    E -->|"Prompted mode"| F["Gemini 3.5 Flash-Lite"]
+    F --> G
+    B -.->|"crash-safe copy"| H["Recovery journal"]
+```
+
+Audio streams to Google while you speak, so most of the work is done by the
+time you let go. Releasing the hotkey sends one last signal, the final text
+comes back, and PoPo pastes it through the clipboard into the window that
+had focus when you started.
+
+### Long dictations
+
+Google's live model ends a single turn on its own about 3 minutes 42 seconds
+in, which isn't documented anywhere. PoPo measured that against the real
+service and works around it with a **segment relay**: the dictation is split
+into segments of about 2½ to 3 minutes, each on its own connection, with
+every cut placed in a natural pause. The next connection is opened a few
+seconds early, and each segment's audio is kept until its text is confirmed,
+so a dropped connection costs nothing. Only silence is ever shared between
+two segments, so no word is lost or doubled.
+
+On a real 10-minute dictation: 5 segments, all cut at pauses of 340 to
+520 ms, and the full transcript pasted **0.84 s** after release. The
+measurements are in [`docs/GEMINI_TRANSCRIBE_LIVE.md`](docs/GEMINI_TRANSCRIBE_LIVE.md#45-measured-behaviour-of-long-turns-and-the-segment-relay-session-66).
+
+## Get started
+
+> [!NOTE]
+> PoPo is **pre-release**. There is no signed installer yet, so for now you
+> build it from source (below). When a release is published it will appear
+> only on the [Releases page](https://github.com/Cryptobitsbee/PoPo/releases)
+> or a verified Microsoft Store listing.
+
+**You need:** Windows 10 21H2+ or Windows 11, a microphone, and a Google
+Cloud account with billing enabled.
+
+### 1. Build and run
 
 ```sh
-git clone <this-repo> popo
-cd popo
+git clone https://github.com/Cryptobitsbee/PoPo.git
+cd PoPo
 pnpm install
-pnpm tauri dev
+pnpm dev
 ```
 
-First run takes 3–5 minutes (Rust dependency compilation). Subsequent
-runs are near-instant.
+The first build compiles the Rust side and takes a few minutes. See
+[Development](#development) for the toolchain.
 
-### Common commands
+### 2. Connect Google Cloud
+
+PoPo uses your own Google Cloud project. Costs are billed to you, and audio
+goes straight from your machine to Google.
+
+1. In PoPo, open **Settings → GCP Setup → Run setup wizard**. Each step links
+   to the right page of the Google Cloud console.
+2. Create a project, or pick an existing one.
+3. Enable the **Vertex AI API** (`aiplatform.googleapis.com`). It covers both
+   transcription and formatting.
+4. Create a service account, grant it **Vertex AI User**
+   (`roles/aiplatform.user`), and download a JSON key.
+5. Point PoPo at the key file and enter your project ID. PoPo stores only the
+   file's *path*; keep the key where it is.
+
+Until this is done, the hotkey pastes a short reminder of where to set it up
+instead of failing silently.
+
+### 3. Dictate
+
+Click into any text field, hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> +
+<kbd>Space</kbd>, say a sentence, and let go.
+
+<details>
+<summary><b>Using PoPo</b>: hotkeys, the pill, and the main window</summary>
+
+<br>
+
+**Hotkey.** <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> by default;
+change it in **Settings → Recording**. <kbd>Esc</kbd> cancels a dictation in
+progress.
+
+**Recording modes.** *Push to talk* records while you hold the hotkey.
+*Toggle* starts on one press and stops on the next, or after a stretch of
+silence you choose.
+
+**The pill** sits at the bottom of the screen on the monitor you're working
+on, and you can drag it.
+
+| State | What you see | When |
+|---|---|---|
+| Sleep | A faint bar, click-through | Idle |
+| Ready | The pill opens | Hotkey pressed |
+| Active | The waveform follows your voice | You're speaking |
+| Processing | A dot-matrix loader | Hotkey released |
+| Success | A check, briefly | Text pasted |
+| Error | A message above the pill | Something failed, with what to do next |
+
+**Main window** (click the tray icon): History, Modes, Snippets, Dictionary,
+Test (try a microphone), Stats (words, time and estimated cost), Settings and
+Account.
+
+**Limits.** A single dictation stops at 2 hours, with a warning a minute
+before. Paste can't reach windows running as administrator (Windows blocks
+it) or fullscreen DirectX games.
+
+</details>
+
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+<br>
+
+**The text didn't land at my cursor.** It is still on the clipboard and in
+History; press <kbd>Ctrl</kbd>+<kbd>V</kbd>. Windows Terminal needs "Paste
+with Ctrl+V" enabled in its own settings. Some editors want
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>: add them under **Settings →
+Paste → App-specific shortcuts**.
+
+**Wrong language or nonsense.** Pick your language in **Settings →
+Transcription** instead of Auto-detect. Experimental languages are less
+accurate than Supported ones. Check the microphone on the **Test** page.
+
+**A permissions error.** The service account needs the Vertex AI API enabled
+and the `roles/aiplatform.user` role. Keys created for older PoPo versions
+may only have `roles/speech.client`.
+
+**Vertex AI returns HTTP 404.** Gemini 3.5 Flash-Lite is served from
+`global`, `us` and `eu`. Choose `global` in **Settings → Transcription**.
+
+**Recordings never appear on another device.** Deploy the Storage Rules in
+this repository (`firebase deploy --only storage`); uploads the rules reject
+fail quietly and the local copy stays.
+
+**Logs.** `%APPDATA%\popo\popo.log`. They are designed to contain no
+transcripts or credentials, but review them before sharing.
+
+</details>
+
+## Privacy
+
+PoPo has no analytics, advertising SDK, third-party crash reporter or
+PoPo-operated server.
+
+- **On your machine:** preferences, modes, snippets, dictionary, the path to
+  your service-account key, an optional AI Studio key (encrypted with
+  Windows DPAPI), optional recordings, and bounded logs.
+- **To your Google Cloud project:** audio while you dictate, and the
+  transcript plus the mode's prompt when a prompted mode is used.
+- **To Firebase, only if you sign in:** your history, modes, snippets,
+  dictionary and settings, and recordings only if you turn on Store audio.
+  Privacy mode keeps new sessions and their recordings off Firebase.
+- **Never:** idle microphone use, screen capture, or your credentials in
+  Firestore.
+
+**Settings → Account → Delete all my data** removes everything in Firebase
+and on the machine. Full details: [`PRIVACY.md`](PRIVACY.md) and
+[`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md).
+
+## Development
+
+| Layer | Stack |
+|---|---|
+| Desktop shell | [Tauri 2](https://tauri.app/) |
+| Core | Rust: `cpal` audio capture, WebSocket client for the Live API, Win32 focus and paste, pure-Rust Opus encoding |
+| Interface | React 18, TypeScript, Vite, Zustand, Framer Motion |
+| Speech to text | Gemini 3.5 Transcribe Live on the Vertex AI Live API |
+| Formatting | Gemini 3.5 Flash-Lite (Vertex AI or AI Studio) |
+| Sync | Firebase Auth, Firestore, Storage, with security rules in this repo |
+
+**Toolchain:** [Node.js](https://nodejs.org/) 20+, [pnpm](https://pnpm.io/)
+9, [Rust](https://rustup.rs/) 1.85+, Visual Studio Build Tools 2022 with the
+C++ workload, and the WebView2 runtime.
 
 ```sh
-# Type-check only
-pnpm --filter desktop typecheck
+pnpm dev                                   # run the app with hot reload
+pnpm --filter desktop typecheck            # TypeScript
+pnpm --filter desktop build                # frontend production build
+pnpm build                                 # installers (NSIS + MSI)
 
-# Frontend production build (no Rust)
-pnpm --filter desktop build
-
-# Full release bundle (MSI + NSIS installers)
-pnpm --filter desktop tauri build
-
-# Rust-only check (faster than pnpm tauri build)
-cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
-
-# Regenerate icons from the canonical SVG
-node scripts/gen-icons-from-svg.mjs
-
-# Regenerate installer BMPs (warm-white tile on dark backgrounds)
-node scripts/gen-installer-images.mjs
-
-# Deploy Firestore + Storage rules
-firebase deploy --project popo-flow --only firestore:rules
-firebase deploy --project popo-flow --only storage
+cd apps/desktop/src-tauri
+cargo test --lib                           # Rust tests
+cargo fmt -- --check
 ```
 
-### Project layout
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
-popo/
-├── POPO_BRIEF.md              # Single source of truth for product + design
-├── .clinerules                # Cline Memory Bank rules
-├── memory-bank/               # Session-start context (read these first)
-├── docs/                      # Phase 1 specs + live tracking docs
-│   ├── COMPETITIVE_ANALYSIS.md
-│   ├── TECHNICAL_SPEC.md
-│   ├── DESIGN_SYSTEM.md
-│   ├── PASTE_MECHANICS.md
-│   └── PASTE_TEST_RESULTS.md  # Live matrix — populated during Phase 5 [16]
-├── apps/desktop/              # The Tauri app
-│   ├── src/                   # React 18 + TS 5 frontend
-│   │   ├── components/        # Pill, layout, shared, first-run, settings, etc.
-│   │   ├── hooks/             # useAuth, usePillEvents, useSessionSave, …
-│   │   ├── store/             # Zustand stores (pill / auth / history / modes / …)
-│   │   ├── lib/               # firestore, firebase, stats-compute, time-format
-│   │   └── pages/             # History / Modes / Test / Stats / Settings / …
-│   └── src-tauri/             # Rust daemon
-│       ├── src/
-│       │   ├── lib.rs         # Tauri setup, tray, hotkey, first-run detection
-│       │   ├── hotkey/        # Global shortcut + state machine
-│       │   ├── audio/         # cpal capture, resample, WAV storage
-│       │   ├── gcp/           # Chirp 3 gRPC + auth + fake_transcribe stub
-│       │   ├── focus/         # Win32 HWND + clipboard + paste orchestrator
-│       │   └── commands/      # Tauri invoke handlers (settings, gcp, system, …)
-│       └── assets/installer/  # NSIS hooks.nsh + English.nsh + BMPs
-├── packages/shared-types/     # Types shared between Rust bindings and React
-├── scripts/                   # Build helpers (icons, installer images, proto)
-└── pnpm-workspace.yaml
+PoPo/
+├── apps/desktop/
+│   ├── src/                 React UI: pages, components, hooks, stores
+│   └── src-tauri/src/
+│       ├── hotkey/          the dictation state machine, press to paste
+│       ├── audio/           capture, resampling, Opus, recovery journal
+│       ├── gcp/             Live API client, segment relay, Gemini, cost
+│       ├── focus/           Win32 focus, clipboard, paste
+│       └── commands/        Tauri commands called by the UI
+├── packages/shared-types/   types shared by the UI and Rust payloads
+├── docs/                    specifications and measurements
+├── firestore.rules          Firebase security rules
+├── storage.rules
+└── memory-bank/             running design notes
 ```
 
-### Contributing
+</details>
 
-1. Read every file in `memory-bank/` — enforced by `.clinerules`.
-   The latest active task lives in `memory-bank/activeContext.md`.
-2. Follow the Phase 11 Agent Execution Order in
-   [`POPO_BRIEF.md`](./POPO_BRIEF.md). Don't skip ahead.
-3. Before touching UI code, read `docs/DESIGN_SYSTEM.md §12` (skill
-   application matrix). Before touching the paste pipeline, read
-   `docs/PASTE_MECHANICS.md` end-to-end.
-4. Every commit that touches the paste pipeline must also update
-   `docs/PASTE_TEST_RESULTS.md` with the rows retested.
-5. No hex colors outside `apps/desktop/src/styles/globals.css` — use
-   `var(--token-name)` or Tailwind arbitrary-value syntax.
+**Documentation:** [technical spec](docs/TECHNICAL_SPEC.md) ·
+[speech engine](docs/GEMINI_TRANSCRIBE_LIVE.md) ·
+[design system](docs/DESIGN_SYSTEM.md) ·
+[paste mechanics](docs/PASTE_MECHANICS.md) ·
+[roadmap](docs/ROADMAP.md) ·
+[configuring your own Firebase](docs/OPEN_SOURCE_CONFIGURATION.md) ·
+[release checklist](docs/RELEASE_SECURITY_CHECKLIST.md)
 
-### Reporting bugs
+## Contributing
 
-Include:
+Bug reports and pull requests are welcome. Please read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md) first. Commits follow
+[Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`,
+`docs`, `deps`, `chore`).
 
-- Windows version (`winver`).
-- popo version (bottom of sidebar, e.g. `v0.1`).
-- Whether you're signed in.
-- Last 50 lines of `%APPDATA%\popo\popo.log`, after reviewing and
-  redacting usernames, paths, app/mode identifiers, or other private data.
-  Logs should not contain transcripts or credentials; if one does, do not
-  post it publicly—report that through `SECURITY.md`.
-- Steps to reproduce, including which target app + text field.
+When reporting a bug, include your Windows version (`winver`), the PoPo
+version (bottom of the sidebar), the target app, and the last lines of
+`%APPDATA%\popo\popo.log` after removing anything private.
 
----
+**Security issues:** please don't open a public issue. See
+[`SECURITY.md`](SECURITY.md).
 
 ## License
 
-No license has been selected yet. Until an OSI-approved `LICENSE` is added,
-this repository is source-visible but does not grant open-source reuse rights.
-License selection is a public-release blocker in
-[`docs/RELEASE_SECURITY_CHECKLIST.md`](docs/RELEASE_SECURITY_CHECKLIST.md).
+A license has not been chosen yet. Until a `LICENSE` file is added, the code
+is visible but not licensed for reuse.
+
+## Acknowledgements
+
+Built with [Tauri](https://tauri.app/) and Google's
+[Gemini 3.5 Transcribe](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-transcribe).
+The interface is set in [Geist Pixel](https://vercel.com/font) by Vercel,
+with icons from [Phosphor](https://phosphoricons.com/). Opus encoding uses
+[`opus-rs`](https://crates.io/crates/opus-rs).

@@ -1,6 +1,6 @@
 # Open-source configuration
 
-PoPo can run completely signed out. Firebase is required only for Google sign-in and cloud sync. Speech-to-Text/Gemini use credentials selected by each user at runtime and are separate from the build-time Firebase client configuration.
+PoPo can run completely signed out. Firebase is required only for Google sign-in and cloud sync. Transcription (Vertex AI) and Gemini formatting use credentials selected by each user at runtime and are separate from the build-time Firebase client configuration.
 
 ## Non-negotiable environment separation
 
@@ -93,7 +93,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
 
 ## 4. Deploy and test rules before enabling users
 
-The checked-in rules provide UID ownership, schema/size bounds, owner-scoped audio paths, WAV MIME/size checks, and default deny. Rules must be deployed explicitly; changing repository files does not change Firebase.
+The checked-in rules provide UID ownership, schema/size bounds, owner-scoped audio paths, audio format checks (`.opus` with `audio/ogg`, or `.wav` with `audio/wav` for older recordings, at most 10 MiB), and default deny. Rules must be deployed explicitly; changing repository files does not change Firebase. Rules from before Session 66 rejected every audio upload (see SECURITY_AUDIT_REPORT.md), so redeploy `storage.rules` if your project still runs them.
 
 Whenever a user subcollection is added, update these together:
 
@@ -122,11 +122,11 @@ Desktop Firebase App Check is not equivalent to web/mobile built-in attestation.
 
 ## 6. Runtime GCP and Gemini credentials
 
-Speech-to-Text/Vertex setup happens inside Settings:
+Vertex AI setup happens inside Settings:
 
 - PoPo stores only the selected service-account source **path**, project ID, and language in `%APPDATA%\ai.popo.desktop\gcp.json`.
 - The external JSON remains authoritative and is never copied or deleted by PoPo.
-- Grant the service account only required roles (normally Speech client; add Vertex AI user only when Vertex is used). Avoid Owner/Editor.
+- Grant the service account only `roles/aiplatform.user` (Vertex AI User), with the Vertex AI API (`aiplatform.googleapis.com`) enabled. Since Session 65 this one role covers transcription and, when the Vertex provider is chosen, formatting too; `roles/speech.client` is no longer used. Avoid Owner/Editor.
 - Prefer a dedicated project/service account, budgets, restricted quotas, key rotation, and immediate revocation after suspected exposure.
 - The AI Studio key is persisted only in `%APPDATA%\ai.popo.desktop\gemini-api-key.dpapi`, encrypted to the current Windows user through DPAPI. It is never placed in local storage, Firestore, or build variables.
 

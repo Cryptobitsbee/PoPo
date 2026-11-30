@@ -1,7 +1,10 @@
 # Generated at build time
 /target/
 /gen/
-Cargo.lock
+
+# Cargo.lock is committed on purpose: this is an application, so builds
+# must be reproducible, CI's `--locked` steps need it, and the RustSec
+# audit job reads it.
 
 # IDE
 .vscode/

@@ -44,6 +44,14 @@ jobs:
           rustup default stable
       - name: Check formatting
         run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+      - name: Placeholder frontend for generate_context!
+        # tauri::generate_context!() embeds frontendDist (../dist) at compile
+        # time and fails if it is missing. The Rust tests never load it, and
+        # the frontend job builds the real one, so an empty page is enough.
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force apps/desktop/dist | Out-Null
+          Set-Content -Path apps/desktop/dist/index.html -Value '<!doctype html><title>PoPo</title>'
       - name: Run library tests
         run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
       - name: Check release profile

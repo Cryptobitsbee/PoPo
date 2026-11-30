@@ -18,7 +18,11 @@ The AI dictation market in late 2025 is split into three clusters:
 3. **Web / niche** — Aqua Voice (live floating text box), Typeless (web app),
    the in-OS built-ins (Windows Voice Access, macOS Dictation, iOS keyboard).
 
-**popo is in cluster 1.5.** Cloud-accurate (GCP Chirp 3) with cluster-2
+> **Session 66 note:** written when popo used Chirp 3. Product claims below
+> are updated for Gemini 3.5 Transcribe Live (Session 65); competitor
+> research and its sources are left as originally gathered.
+
+**popo is in cluster 1.5.** Cloud-accurate (Gemini 3.5 Transcribe Live on Vertex AI) with cluster-2
 behavior: no visible UI chrome, an ambient pill, aggressive auto-paste at
 cursor, native Rust latency budget. It is the one app in the set that is
 **Windows-first** rather than Mac-first.
@@ -70,7 +74,9 @@ Sources for the above (non-exhaustive):
 expectation.
 
 **What popo rejects**: the "LLM in every request" latency tax. popo defaults
-to **raw Chirp output**, with Gemini Flash polish behind a toggle per mode.
+to **a single transcription hop**: the Auto mode uses the transcription
+model's own SMART formatting, and a separate Gemini Flash-Lite polish runs
+only for modes with a prompt.
 For a 3-word Slack message, the user gets paste in ~500–800ms total (no LLM
 step). For a rambling email, they opt into polish and pay ~1000–1500ms.
 
@@ -98,8 +104,9 @@ step). For a rambling email, they opt into polish and pay ~1000–1500ms.
 Professional / Email / Code + user-defined), the context-aware defaulting
 idea (v0.3, UIAutomation-only).
 
-**What popo rejects**: local-only processing. Chirp 3's multilingual
-performance (100+ languages incl. low-resource) is not matchable by a 1GB
+**What popo rejects**: local-only processing. Cloud multilingual
+performance (86 languages in the current engine, with native mid-sentence
+code-switching) is not matchable by a 1GB
 local Whisper model on a random Windows laptop. We explicitly choose cloud
 STT for quality, with an eventual local-Whisper offline fallback in v1.0.
 
@@ -137,11 +144,12 @@ identifiers (`my_variable_name`, `HttpClient`) and common syntax tokens
 3. **Latency-aware AI polish.** Default-off Gemini Flash polish instead of
    Wispr's always-on LLM. Users who want speed get speed; users who want
    polish opt in per mode.
-4. **Multilingual for real Indic languages.** Chirp 3 explicitly markets 100+
-   languages with strong accent handling. Local Whisper in popo's competitors
-   does Hindi/Telugu/Tamil/Bengali poorly at the model sizes they actually
-   ship. popo supports these out of the box with cloud accuracy, and
-   code-switching ("Hinglish") via Chirp's auto-language detection.
+4. **Multilingual for real Indic languages.** Local Whisper in popo's
+   competitors does Indic languages poorly at the model sizes they actually
+   ship. popo supports Hindi as a Supported language and Telugu, Bengali,
+   Marathi and others as Experimental, with cloud accuracy and native
+   code-switching ("Hinglish") via auto-detect. **Tamil is not supported by
+   the current engine** (it was under Chirp 3). Do not claim it.
 5. **Privacy knobs, not privacy-zealotry.** popo is cloud-STT by default
    (because that's the accuracy source of truth) but exposes: Store Audio
    toggle (default off), Privacy Mode (default off; skips all logging to
@@ -166,8 +174,10 @@ identifiers (`my_variable_name`, `HttpClient`) and common syntax tokens
 ## Pricing & positioning (proposed, to refine in v0.3+)
 
 - **Free tier** — unlimited dictation on user-provided GCP credentials. popo
-  itself is free; the user pays GCP per 15-second increment ($0.016/min on
-  Chirp standard tier) directly to Google. No middleman markup.
+  itself is free; the user pays Google directly for tokens, roughly
+  $0.009/min blended for transcription (25 audio tokens/sec at $3.50/1M
+  plus text output at $21/1M), plus Flash-Lite only for prompted modes.
+  No middleman markup. (Was $0.016/min on Chirp 3.)
 - **Pro tier (future)** — optional managed Firebase sync, Gemini Flash
   polish via popo's billing relationship, priority GCP routing. Target
   $5–8/mo to undercut Wispr Flow and match regional price sensitivity.
@@ -184,7 +194,7 @@ that makes it effortless.
 | Windows latency end-to-end        | Wispr Flow (~500ms+LLM) | ≤1200ms target incl. paste, ≤800ms without polish              |
 | RAM idle                          | Wispr Flow (~800MB)   | ≤50MB                                                           |
 | Ambient UI (disappears when idle) | none                  | 48×6 sleep pill                                                 |
-| Multilingual (Hindi/Telugu etc.)  | Wispr Flow            | Match via Chirp 3 with auto-language detection                  |
+| Multilingual (Hindi/Telugu etc.)  | Wispr Flow            | Match via Gemini 3.5 Transcribe Live auto-detect + code-switching |
 | Auto-paste reliability on Windows | Wispr Flow            | Beat via 4-method fallback chain (enigo → WM_PASTE → UIA → ATI) |
 | Privacy knobs                     | SuperWhisper / Voibe  | Match via Privacy Mode + Store Audio toggle + v1.0 offline WHISP|
 | Aesthetic / feel                  | none truly            | Obsidian Instrument — Raycast/Linear-tier                       |

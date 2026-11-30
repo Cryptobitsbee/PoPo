@@ -437,8 +437,10 @@ Things **none** of the four pages talk about. These are popo's openings.
    port."* — or similar.
 3. **Transparent per-use cost**.
    Nobody shows the math. Willow is $15/mo, Superwhisper is $8.49/mo,
-   VoiceType is ~$13/mo. Popo's Chirp cost is literally ~$0.016/min.
-   A typical heavy user at 30 min/day = $14/mo to Google, $0 to popo.
+   VoiceType is ~$13/mo. Popo's transcription cost is roughly ~$0.009/min
+   (Gemini 3.5 Transcribe Live; was ~$0.016/min on Chirp 3). A typical
+   heavy user at 30 min/day = about $8–9/mo to Google, $0 to popo. Verify
+   against a real bill before publishing a figure.
    **"We don't mark up your transcription. Your first 60 min/month
    are free from Google."** This is a genuine differentiator — nobody
    in the category competes on cost transparency.
@@ -517,9 +519,11 @@ Each section is one "scroll-stop" unit.
    instead computes "what you'd pay on each tool for your usage" would
    be cheeky and on-brand. Only tool where heavy usage = same cost per
    minute; light usage = $0.
-10. **Trust / privacy line** — short: "Audio: local only. Transcript:
-    Google Chirp (your credentials). Optional sync: your Firebase
-    project. No popo-owned server ever sees your data."
+10. **Trust / privacy line** — short: "Audio: sent only to your own Google
+    Cloud project (Vertex AI) to transcribe. Optional sync: your Firebase
+    project. No popo-owned server ever sees your data." (The earlier draft
+    said "Audio: local only", which was never true: transcription has
+    always been cloud-side.)
 11. **Testimonials** — will need to seed with early users / friendly
     founders. Target the Windows power-user audience specifically since
     everyone else targets Mac creators.
@@ -602,8 +606,8 @@ differentiators, but needs to be tested as copy.
   It's known to be the other main Windows-friendly competitor and
   should be folded into §1 and §4.
 - **Pricing page mock**: popo's pricing story deserves its own page
-  (linked from the landing nav). A cost calculator with real Chirp
-  numbers is the move.
+  (linked from the landing nav). A cost calculator with real
+  transcription numbers (the formula in `gcp/cost.rs`) is the move.
 - **Paste matrix page**: a public grid of tested apps with ✓/✗ /
   "works with fallback" — category-first reliability flex; zero
   competitor does this.

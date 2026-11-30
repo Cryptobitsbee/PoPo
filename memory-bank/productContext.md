@@ -91,10 +91,11 @@ Pages, in sidebar order:
 
 - Signed-out use is first-class; Firebase sign-in is optional and source builds
   without complete Firebase config must fail closed to local-only behavior.
-- Privacy copy must distinguish active Speech-to-Text audio transfer from
-  optional raw-WAV retention/upload. Never imply all dictation is local.
+- Privacy copy must distinguish active speech-to-text audio transfer from
+  optional audio retention/upload (Store audio). Never imply all dictation
+  is local.
 - Account deletion is retryable/idempotent and must delete known Firestore
-  subcollections, profile, Storage audio, Firebase Auth, local WAVs/browser
+  subcollections, profile, Storage audio, Firebase Auth, local recordings/browser
   state/GCP metadata/DPAPI key, and next-launch diagnostics without recreating
   cloud defaults. It never deletes the user's external service-account JSON.
 - Authentication callback UI may say only that a response was received until

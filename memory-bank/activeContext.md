@@ -4,6 +4,432 @@
 
 ## Current phase
 
+**SESSION 66 — UI correctness pass, Quick Switcher override, multi-monitor pill, documentation reconciliation; then #5 recovery, #10 vocabulary learning, the long-dictation fix, Opus storage, and a storage-rules fix.**
+
+Everything after `947407f` is uncommitted.
+
+Everything up to multi-monitor was committed as `947407f` ("Test update")
+on `feature/better-mic-errors` and pushed. That commit and branch name do
+not describe their contents (it contains the whole Session 65 engine
+migration); rename before merging.
+
+### Shipped this session
+
+- **Waveforms for cloud-only recordings.** Firebase Storage sends no CORS
+  header, so `fetch()` from the webview can never read it, while `<audio>`
+  plays it (media elements are CORS-exempt). New
+  `cmd_get_cloud_audio_peaks` downloads in Rust and returns only the peak
+  array. Hardened as an SSRF surface: https, exact host, Firebase object
+  path shape with an `audio/` object prefix checked on the path only,
+  redirects disabled, 10 s/30 s timeouts, 12 MiB cap enforced while
+  streaming. 10 tests.
+- **Waveform UX.** A `PeaksState` of `loading | ready | unavailable`
+  replaced a nullable array that caused a three-stage flicker. One SVG for
+  every state: a flat line that rises into the real waveform. Per-session
+  peaks cache. The "Loading recording" row and the "unavailable" label are
+  gone.
+- **Missing capability grants.** `default.json` lacked
+  `core:event:allow-unlisten` (every listener teardown failed and leaked —
+  a plausible freeze contributor). `pill.json` lacked
+  `core:window:allow-start-dragging` (pill drag silently broken since the
+  Session 61 capability split).
+- **Pill proximity zone** shrunk from 84 px to ~34 px tall. Entering it
+  flips the whole transparent window interactive, so the old zone was
+  stealing clicks from apps underneath.
+- **Contrast, computed not estimated.** `--text-secondary #9a978c` (6.6:1),
+  `--text-ghost #807e75` (4.8:1). The old values were 4.39:1 and 3.49:1 on
+  10–11 px text, which needs 4.5:1. `--border-control #62605a` (3.09:1)
+  applied on focus/open only. `--border-faint #232320`. `--accent-focus`
+  moved from blue `#6c8fff` to warm grey `#9a978c`.
+- **Tooltip and InfoHint** portalled to `document.body` with
+  `position: fixed`. Tooltip centring moved to a wrapper because
+  framer-motion overwrote the static `translate(-50%)`.
+- **`PageShell`** gives every page a fixed header and its own scroll body,
+  with a scroll-gated top fade and a scrollbar gutter. Account's profile
+  card lives in the header.
+- **Quick Switcher.** Rows show bound app icons (raw base64 needs the
+  `data:` prefix; lookup is case-insensitive like Rust's). A pick now calls
+  `cmd_set_pending_forced_mode`: a one-dictation override that beats app
+  bindings, consumed by `take()` in `on_press`. The switcher no longer
+  writes `defaultModeId`. Added to the switcher's origin allowlist with a
+  test; without that entry the call failed silently.
+- **Multi-monitor pill** (POPO_BRIEF §8 v0.3). `reposition_pill_for_hwnd()`
+  in `on_press`'s synchronous phase moves the pill to the bottom-centre of
+  the target window's monitor work area, only when it is on a different
+  monitor, so drags are respected. 6 geometry tests including negative
+  coordinates and side taskbars.
+- **VAD researched and deliberately left disabled.** Google's capabilities
+  guide: server VAD defaults on with ~800 ms silence and splits utterances
+  at natural pauses, lowering quality. Push-to-talk gives exact boundaries.
+  Both documented manual-VAD failure modes (front truncation, audio after
+  `activityEnd`) are already prevented.
+- **Docs reconciled.** README setup steps, `POPO_BRIEF.md` (with explicit
+  deviation notes), `.clinerules` (new CURRENT STATE block that overrides
+  older logs), `AUDIO_PIPELINE_V2.md` and `REALTIME_ANALYSIS.md` marked
+  superseded, Store guide (removed false "Tamil" and "100+ languages"
+  claims; 86 is correct), release checklist (Preview-stage disclosure and
+  new smoke items), security report addendum, competitive and landing
+  research (cost, Tamil, and a false "audio: local only" draft line).
+- **Backlog index** at the top of `docs/ROADMAP.md`. Obsolete items struck
+  from `progress.md` with reasons.
+
+Verified after the docs pass: `cargo test --lib` 85 passed / 0 failed.
+
+### Not yet verified on a real machine
+
+Multi-monitor placement, the switcher override in a bound app, `goAway`
+reconnect after 10+ minutes idle, warm-socket reuse, and the cost estimate
+against a real bill.
+
+### #5 Audio recovery after crash — shipped (not yet tested on a real machine)
+
+- `audio/recovery.rs` (14 tests): crash-safe journal. A dedicated thread
+  appends 16 kHz PCM-16 to `recovery/<uuid>.pcm` roughly every second
+  with `fsync`, next to an atomically written `<uuid>.json` sidecar.
+  Raw PCM because a WAV header goes stale when a write is interrupted.
+  Positions are tracked against `CaptureDiagnostics::samples_written`, so
+  it keeps every sample past the ring's 3-minute cap (journal cap 15 min).
+  Flushes are aligned to the resampler block, so sample counts are exact.
+- Every exit of `on_release`/`on_cancel` hands the journal to
+  `finish_journal`: Discard on success, silence, cancel, or no GCP; Keep
+  on a real transcription failure. **Failed transcription is now
+  recoverable too**, not just crashes; the pill says "Recording saved.
+  Transcribe it from History."
+- `hotkey/recover.rs` (5 tests) replays a journal through
+  `gcp::transcribe_pcm16` and formats it with the live path's own
+  helpers, extracted for the purpose: `select_transcribe_mode`,
+  `apply_mode_polish`, `is_prompt_echo`, `custom_vocabulary_snapshot`,
+  `MIN_SPEECH_AMPLITUDE`. No paste; the session lands in History with
+  its original start time (`appendSessions` now sorts by `createdAt`).
+- Burst replay uses `replay_timeouts`: 15 s + half the audio length
+  (cap 120 s) and a 1.5 s settle, because the live 15 s/300 ms assumes
+  real-time streaming. The Test page now uses it too. Unmeasured
+  against the real service.
+- Three main-only commands with an origin test; ids must be canonical
+  UUIDs; active and in-flight sets prevent races and double billing.
+- Startup purge: older than 7 days or under 400 ms. Account deletion
+  removes journals. Disclosed in PRIVACY.md (which also had three
+  Session 65 find-and-replace garbles, fixed).
+- UI: `RecoveryBanner` in History's header, renders nothing when empty,
+  DotMatrix while transcribing, confirm before discard, errors in
+  `--text-secondary` because `--accent-error` is ~2:1 on surfaces.
+
+### Long dictations — fixed (pre-existing bug, found during #5)
+
+**The bug:** the chunk forwarder indexed the ring buffer with
+`sent_count`. Once the ring held 3 minutes its length stopped growing,
+`total <= already_sent` stayed true, and nothing more was sent.
+Dictations over ~3:00 were silently truncated, and because the turn then
+"succeeded" the recovery journal was discarded. Stored audio kept only
+the last 3 minutes too.
+
+**The fix:**
+
+- Every incremental ring reader tracks an **absolute** position against
+  `CaptureDiagnostics::samples_written` via `capture::new_samples_offset`
+  (5 tests, including a simulated 10-minute dictation through a wrapping
+  ring). The forwarder and the journal both use it.
+- `take_unsent_samples` **claims** samples before they are sent, under
+  one lock, so the forwarder and the release-time tail flush can never
+  send the same audio twice or skip any. Chunks are capped at
+  `MAX_CHUNK_BYTES` (25,600 bytes, 800 ms of 16 kHz PCM-16).
+- Store audio is saved from the journal's complete 16 kHz copy
+  (`journal_audio`, `pcm16_bytes_to_f32`), falling back to the ring only
+  if there is no journal.
+- The silence check combines the ring snapshot with
+  `capture_diag.peak_post_agc()`, the whole recording's peak, so loud
+  speech that has scrolled out of the ring still counts.
+- ~~9-minute cap~~ — superseded the same session by the segment relay
+  below; the cap is now 2 hours.
+- Auto-stops go through `release_if_current`, which checks the
+  recording's `running` Arc identity, so a stop scheduled for one
+  dictation can never end a newer one.
+
+~~Test page over 3 minutes~~ — fixed later in Session 66: a collector
+thread copies the ring by absolute position into a 16 kHz buffer (cap
+15 min), and `gcp::transcribe` sends it through the relay.
+
+### Long dictations, part 2 — segment relay (verified against the real service)
+
+The user then dictated an 8:26 YouTube video and got text only to 3:41,
+pasted in ~1 s, with the pill busy for another ~54 s.
+
+**Measured with `gcp/probe.rs`** (an `#[ignore]` test that streams a
+recording to the real Vertex endpoint with the user's own `gcp.json`;
+about $0.0055 per minute of audio; nine runs this session, ~52 minutes
+of audio in total, roughly $0.30):
+
+- The server ends a turn by itself ~222 s after `activityStart`
+  (wall clock), SMART and VERBATIM, sends the text so far with
+  `generationComplete`, and ignores the rest. **That was the 3:41.**
+  Undocumented; Google only says sessions stream "up to 10 minutes".
+- `activityEnd` after that is never answered; ~60 s later the socket is
+  closed ("session idle timeout reached").
+- 2x and 4x real time accepted; 10x and 50x closed with "Client overran
+  StreamHandler internal queue size". The old recovery and Test page
+  sent recordings at full speed and would have failed on long ones.
+- A 150 s turn completes ~2 s after `activityEnd`; ~1 interim/s.
+
+**Client fixes in `gcp/transcribe_live.rs`:** the reader never blocks
+(unbounded queue, interims dropped; it used to stall on a 64-slot
+channel nothing drained); `end_utterance` waits for `turnComplete` /
+`generationComplete` and returns `Turn { text, complete }` (it returned
+300 ms after the first final); SMART finals replace, VERBATIM append;
+`server_ended_turn()`, `is_closed()`, `age()`. 4 mock-server tests.
+
+**`gcp/relay.rs`:** one socket + one turn per segment; seek a pause from
+150 s, forced cut at 195 s; 1 s holdback near a cut so it can land in
+it; shared silence at a pause, never shared speech; standby socket 5 s
+ahead, replaced after 40 s idle; each segment's audio kept until its
+text is confirmed; lost socket → re-send the segment from its start;
+incomplete turn at the end → replay at 3x. `transcribe_recording` plans
+the whole recording and replays segments at 3x, two at a time; recovery
+and the Test page use it via `gcp::transcribe_pcm16`. 14 mock tests,
+including a server that ends a turn early; 8 repeated runs, no flakes.
+
+**Live result, 8:27 recording, real time, production timing:** 4
+segments (153/144/169/42 s), 1,261 words (full), 951 ms from release to
+text. Offline: 3 segments, 1,272 words, 125 s. No word lost or repeated
+at a seam; one seam inside a list made SMART start a new sentence.
+
+**Downstream, all sized for a 2-hour cap (`MAX_DICTATION`, warn 60 s
+before):** journal cap 15 min → 2 h 5 min; Store audio streams the
+journal from disk (`storage::save_pcm16_file`, `OggOpusEncoder`) instead
+of loading ~1 GB; Opus decoder honours end trimming and reads 2 h 5 min;
+Storage Rules 24 MiB; Firestore transcripts 200k chars; cloud peaks
+26 MiB; `cmd_read_audio_bytes` returns raw bytes; Flash-Lite polish
+scales `maxOutputTokens`/timeout and rejects `MAX_TOKENS` (a cut-off
+polish used to be pasted); `opus-rs`/`ogg` built at opt-level 3 in dev.
+
+**The ~54 s busy pill** was the Opus encode (debug build: 49.6 s for
+507 s; release 6.0 s) running before the pill's success/sleep.
+Now `session:created` goes out without audio, the pill sleeps, and
+`spawn_store_audio` emits `session:audio` when the file is ready
+(`useSessionSave` updates History, `useAudioUpload` uploads on it). The
+session is also saved when the paste fails.
+
+**Also fixed:** `useAudioUpload` uploaded recordings in Privacy mode.
+
+Rules re-verified in the emulators: 15/15 (both new limits and +1
+denials). `cargo test --lib` 157 passed, 2 ignored (the probes).
+
+### Opus storage — shipped (not yet tested on a real machine)
+
+- `audio/opus.rs` (8 tests): `encode_ogg_opus` writes Ogg Opus at 16 kHz
+  mono, 24 kb/s, `Application::Voip`, complexity 10, `Signal::Voice`,
+  20 ms frames, a page every 50 packets, pre-skip = 3 × encoder lookahead
+  (48 kHz units), and an end-trimming final granule. OpusTags carries
+  only a vendor string. `decode_envelope` decodes for waveform peaks;
+  `looks_like_ogg` detects the format by content.
+- Crates: `opus-rs = "=0.1.42"` (pure Rust, `forbid(unsafe_code)`,
+  BSD-3) and `ogg = "0.9.2"`. `rust-version` 1.80 → 1.85 (edition 2024).
+  Rejected `audiopus_sys` (CMake + C) and `rusty-opus` (unsafe SIMD fork).
+- `audio/storage.rs`: `save_session_audio` resamples to 16 kHz with
+  `resample_to_16k` first. This also fixed a WAV-era bug: 44.1 kHz input
+  was box-averaged by a rounded integer ratio of 3 (14.7 kHz of samples)
+  but labelled 16 kHz, so it played ~9% fast and high.
+- `commands/audio.rs`: local commands accept `.opus` or `.wav`;
+  `cmd_get_audio_peaks` is now async with `spawn_blocking`;
+  `peaks_from_audio_bytes` picks the decoder by content for local and
+  cloud peaks.
+- Frontend: `lib/audio-format.ts` maps extension → `audio/ogg` or
+  `audio/wav` for Blob types and uploads; cloud deletion tries both
+  formats with `Promise.allSettled`.
+- WebView2 check (headless Edge over CDP): `canPlayType` "probably",
+  decoded 3.000 s, `<audio>` duration 3.006 s, tone/silence/tone levels
+  intact. A 3 s file is 5,928 bytes.
+
+### Storage rules — fixed (pre-existing bug, found while testing Opus)
+
+`storage.rules` matched `{fileName=**}` and called `fileName.matches()`.
+Under rules v2 a recursive wildcard binds a path, so evaluation failed
+(`Function not found error: Name: [matches]`) and **every upload was
+denied**, valid WAVs included. Uploads fail quietly in the client, so
+nobody noticed. Fixed by splitting the match: recursive
+`{allPaths=**}` for owner read/list/delete, single-segment `{fileName}`
+for create/update. Both rule files accept `.opus`+`audio/ogg` or
+`.wav`+`audio/wav`. Emulator run: 31/31 cases pass (method and setup in
+`SECURITY_AUDIT_REPORT.md`). **The owner must deploy both rule files
+before an Opus client ships:**
+`firebase deploy --project popo-flow --only firestore:rules,storage`.
+
+Verified at the end of the session: `cargo test --lib` 133 passed;
+`cargo check --locked --release` 0 warnings; `cargo fmt --check` clean;
+`pnpm typecheck` and `pnpm build` (5081 modules) pass;
+`git diff --check` clean.
+
+~~Found, not fixed~~ — fixed later in Session 66 (`Cargo.lock` committed;
+`cargo update` of 10 crates and the `undici`/`@grpc/grpc-js` overrides;
+both audits pass locally). Was: `Cargo.lock` is
+gitignored, so CI's `--locked` steps have no committed lockfile and the
+scheduled RustSec job fails with "Couldn't load Cargo.lock". A local
+`cargo audit` lists 17 advisories in transitive TLS/QUIC/HTTP crates.
+
+### #10 Smart vocabulary auto-learning — shipped (not yet tested in the app)
+
+- `lib/vocab-learning.ts`: LCS word diff over case- and
+  punctuation-insensitive keys, so pure case/punctuation fixes vanish
+  before they are considered. Pairs 1:1, n:n (≤3), and merges/splits
+  ("cube cuttle" → "kubectl"). Filters: corrected word ≥3 chars, starts
+  with a letter, not a common English word, ≥50% Levenshtein similarity.
+- `store/vocabularyCandidatesStore.ts`: localStorage `popo:vocab-candidates`,
+  counts DISTINCT sessions (threshold 3), bounded (300 candidates, 20
+  sessions, 5 misspellings). Dismissed never returns; already-in-Dictionary
+  terms are ignored. Reset by Delete all my data.
+- UI: inline suggestion under the session after Done, plus a persistent
+  "Suggested from your corrections" section on the Dictionary page.
+- Verified with throwaway Node scripts outside the repo (no frontend test
+  runner exists and none was added): 12 diff cases and 8 store
+  behaviours, all passing.
+- Also fixed in passing: stale Chirp `phrase_sets` / boost docs on
+  `dictionaryStore` and `DictionaryEntry.boost` (now marked ignored), and
+  literal `` `n `` escapes in a DictionaryPage comment left by an earlier
+  PowerShell edit.
+
+### Next
+
+1. Owner: deploy `firestore.rules` and `storage.rules`.
+2. Real-machine pass in the app (the relay was verified only through the
+   probe): a 10- and a 30-minute dictation, a network drop mid-dictation,
+   #5 recovery of a long journal, #10 suggestions, Opus playback/upload,
+   multi-monitor, switcher override.
+3. Choose a LICENSE (owner decision; the README says none yet).
+4. Upload `docs/assets/social-preview.png` in GitHub Settings → Social preview.
+
+---
+
+**SESSION 65 — Replaced Google Chirp 3 with Gemini 3.5 Transcribe Live on the Vertex AI Live API.**
+
+Speech-to-text now runs on `gemini-3.5-transcribe-live-preview` over a
+`BidiGenerateContent` WebSocket. Chirp 3 / Speech-to-Text v2 and the whole
+tonic gRPC stack are deleted. Gemini 3.5 Flash-Lite is RETAINED for
+mode-prompt polish. Full spec and engine reference:
+`docs/GEMINI_TRANSCRIBE_LIVE.md`.
+
+Verified: `cargo test --lib` 69 passed / 0 failed; `cargo check` zero
+errors and zero warnings; `cargo fmt` clean; `pnpm typecheck` pass;
+`pnpm build` pass (5072 modules). A real dictation against live Vertex
+credentials is NOT yet done and is the only thing that proves the model
+ID and `global` location actually serve.
+
+### The three-tier routing rule (spec §3)
+
+Auto-format remains the strict master switch and now also selects the
+transcription tier. No new `Mode` field and no ID special-casing:
+
+| `auto_format_enabled` | resolved prompt | wire `mode` | Flash-Lite |
+| --- | --- | --- | --- |
+| off | (returns empty early) | `VERBATIM` | no |
+| on | empty | `SMART` | no |
+| on | non-empty | `VERBATIM` | yes |
+
+`mode-auto`'s `systemPrompt` is now `""`, so it reaches tier 2
+structurally. That also gives correct behaviour if a user deletes the Auto
+mode or creates a custom mode with a blank prompt: both land on SMART.
+
+### Findings that changed the design
+
+- **Vertex model IDs differ from AI Studio.** Vertex needs the
+  `-preview` suffix. Same class of bug as Session 59's `us-central1` 404.
+- **Location is `global` only**, "single-region and multi-region coming
+  soon". No region setting exists. Do NOT reuse
+  `gemini::normalize_vertex_location`, which governs Flash-Lite's real
+  global/us/eu choice.
+- **`setupComplete` is a hard gate.** Sending audio before it arrives
+  yields empty transcripts "particularly on short audio clips" — exactly
+  popo's workload. This INVERTS Session 27's design, which deliberately
+  avoided awaiting stream open because Chirp blocked ~12s on response
+  headers.
+- **Setup parameters are immutable once processed**, and `mode`,
+  `languageCodes` and `customVocabulary` all live in `setup`. One socket
+  cannot switch tier mid-life, hence `SessionConfig::fingerprint()`.
+- **Session resumption stays OFF.** It caches audio and text server-side;
+  incompatible with popo's privacy posture. Reconnect on `goAway`.
+- **`chirp.rs` was not only gRPC.** It also held `TARGET_SR`,
+  `resample_to_16k` and `f32_to_pcm16_bytes`, used by `hotkey/mod.rs` and
+  `client.rs`. Deleting it naively would have destroyed the audio
+  conversion path feeding the NEW engine. Rescued into `audio/pcm.rs`
+  with 7 tests. Do not reintroduce rubato (Session 15 panic).
+- **The client needed a writer task, not `&mut self`.** The chunk
+  forwarder runs in its own tokio task while `on_release` holds the
+  session, so `send_audio(&mut self)` could not compile. `LiveSession`
+  now owns a writer task draining an `mpsc<Outbound>`, and
+  `audio_sender()` hands the forwarder a cloneable `AudioSender` that
+  deliberately cannot start or end a turn.
+- **The batch-fallback branches collapse.** `on_release` had FIVE
+  `gcp::transcribe` call sites because Chirp had two transports. The Live
+  API has one, so failures now fail CLOSED with an error naming the
+  Vertex AI API and `roles/aiplatform.user`. Net deletion ~11k chars.
+
+### Cost accounting rewritten, and two real bugs fixed
+
+New `gcp/cost.rs` (12 tests). Token-based: 25 audio tokens/sec at
+$3.50/1M in, text out at $21/1M, plus the tier-3 Flash-Lite call which
+the old code never counted at all. Blended ~$0.009/min against Chirp's
+$0.016/min. STT is billed on the RAW transcript, not Flash-Lite's shorter
+rewrite. A 30-second billing increment is mentioned on a Google pricing
+page but could not be attributed to the Live API, so it is deliberately
+NOT encoded.
+
+`stats-compute.ts::computeMetrics` had two pre-existing bugs: it ignored
+the stored per-session `gcpCostEstimate` and it applied Chirp's 15-second
+rounding ONCE over the aggregate. For 100 four-second dictations that
+reported $0.108 against a true $0.40, while its own comment claimed it
+over-estimated. It now sums the stored value, which also makes history
+correct across the migration for free — and therefore needed NO Session
+schema change, NO `firestore.rules` edit (its `validSession` allowlist is
+closed; adding a field would have rejected every write), and no rules
+redeploy.
+
+### Language list
+
+29 Supported + 57 Experimental, from the Vertex readiness table.
+GA/Preview labels became Supported/Experimental. **Tamil (`ta-IN`) is
+absent from this model entirely** and was removed; Telugu, Bengali (India)
+and Marathi drop from Chirp GA to Experimental. `Settings.multiLanguageCodes`
+was deleted because `languageCodes: []` does native mid-utterance
+code-switching. `Settings.endpointing` deleted (no analogue), plus the
+long-dead `spokenPunctuation` / `spokenEmojis` / `profanityFilter`.
+
+### UI restructured
+
+- `ModeCard`: a prompt-less mode rendered blank and collapsed shorter
+  than its siblings. It now describes what SMART does, carries a
+  `smart transcription` chip, and the preview has a 3-line `minHeight` so
+  cards share a baseline.
+- `ModeEditor`: for a saved prompt-less mode the textarea is replaced by
+  a read-only explanation and `translateTo` / `outputFormat` are hidden.
+  Keyed on the SAVED prompt, not live state, so typing into a new mode
+  doesn't flip the layout mid-keystroke.
+- `GCPSetupWizard`: Vertex AI API instead of Speech-to-Text v2,
+  `roles/aiplatform.user` instead of `roles/speech.client`.
+- `DictionaryPage`: the auto-detect warning banner is DELETED. That Chirp
+  PhraseSet limitation is gone; custom vocabulary works with auto-detect.
+
+### UPGRADE REQUIREMENT for existing installs
+
+The service account needs the **Vertex AI API enabled** and
+**`roles/aiplatform.user`**. Anyone on the AI Studio Gemini provider has
+never needed Vertex permissions and likely holds only
+`roles/speech.client`, so their dictation will fail until they add it.
+`LiveSession::open()` returns an error naming both specifically.
+
+### Next
+
+1. Real dictation smoke test against live Vertex credentials (tiers 1/2/3,
+   auto-detect code-switching, a Dictionary term under auto-detect, warm
+   socket reuse, an 11-minute idle to force `goAway`, and cost reconciled
+   against the actual bill).
+2. Remaining doc sweep: `AUDIO_PIPELINE_V2.md`, `REALTIME_ANALYSIS.md`,
+   `COMPETITIVE_ANALYSIS.md`, `LANDING_PAGE_RESEARCH.md`, `POPO_BRIEF.md`,
+   `MICROSOFT_STORE_SUBMISSION_GUIDE.md`, `SECURITY_AUDIT_REPORT.md`,
+   `.clinerules`. Historical session logs legitimately mention Chirp and
+   should NOT be rewritten.
+3. `RELEASE_SECURITY_CHECKLIST.md`: record that the core dictation path
+   now runs on a Preview model whose SMART sub-feature is Experimental.
+
+### Previous session context
+
 **SESSION 64 — Installed OAuth diagnosis, PoPo installer polish, and MSIX packaging.**
 
 Completed:

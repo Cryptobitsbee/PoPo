@@ -1,20 +1,34 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
 import { ref, uploadBytes } from "firebase/storage";
 import { doc, updateDoc } from "firebase/firestore";
-import type { Session } from "@popo/shared-types";
 import { storage, db, isFirebaseConfigured } from "../lib/firebase";
 import { useAuthStore } from "../store/authStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { useHistoryStore } from "../store/historyStore";
+import {
+  audioFormatOfPath,
+  audioMimeType,
+  cloudAudioPath,
+  readLocalAudio,
+} from "../lib/audio-format";
+
+/** Payload of Rust's `session:audio`: a session's recording was saved. */
+export interface SessionAudio {
+  id: string;
+  audioStoragePath: string;
+}
 
 /**
- * useAudioUpload — listens for `session:created` events from Rust and,
- * when the session has a local `audioStoragePath`, uploads the WAV to
- * Firebase Storage bucket `popo-flow.firebasestorage.app`.
+ * useAudioUpload — listens for `session:audio` events from Rust and
+ * uploads the saved recording to the configured Firebase Storage bucket.
  *
- * Storage path in Firebase: `audio/{uid}/{sessionId}.wav`
+ * Since Session 66 Rust emits `session:created` first, without audio, so
+ * the transcript is in History at once, and `session:audio` once the
+ * recording is encoded (seconds later, longer for a long dictation).
+ *
+ * Storage path in Firebase: `audio/{uid}/{sessionId}.opus` (Ogg Opus, since
+ * Session 66), or `.wav` for a WAV recorded by an earlier version.
  *
  * Why we use `cmd_read_audio_bytes` (Rust command) instead of
  * `@tauri-apps/plugin-fs`:
@@ -39,24 +53,30 @@ export function useAudioUpload() {
     let cancelled = false;
     let unlisten: (() => void) | null = null;
 
-    listen<Session>("session:created", async (event) => {
+    listen<SessionAudio>("session:audio", async (event) => {
       if (cancelled) return;
-      const session = event.payload;
+      const { id, audioStoragePath } = event.payload;
 
-      // Guard: storeAudio must be on AND user must be signed in.
-      const storeAudio = useSettingsStore.getState().settings.storeAudio;
-      if (!storeAudio) return;
+      // Guard: storeAudio must be on, privacy mode off, and the user
+      // signed in. Privacy mode keeps sessions off Firebase, and their
+      // recordings with them (PRIVACY.md); before Session 66 this hook
+      // didn't check it and uploaded the audio anyway.
+      const { storeAudio, privacyMode } = useSettingsStore.getState().settings;
+      if (!storeAudio || privacyMode) return;
 
       const uid = user?.uid;
       if (!uid || !isFirebaseConfigured || !storage || !db) return;
-      if (!session.audioStoragePath) return;
+      if (!audioStoragePath) return;
+      // `session:created` arrives first, so the session is normally in
+      // the store; the metadata below is only descriptive if it is not.
+      const session = useHistoryStore
+        .getState()
+        .sessions.find((s) => s.id === id);
 
       try {
-        // Read the WAV file via Rust command (no fs-plugin scope needed).
-        const bytes = await invoke<number[]>("cmd_read_audio_bytes", {
-          path: session.audioStoragePath,
-        });
-        if (!bytes || bytes.length === 0) {
+        // Read the recording via Rust command (no fs-plugin scope needed).
+        const uint8 = await readLocalAudio(audioStoragePath);
+        if (uint8.length === 0) {
           // eslint-disable-next-line no-console
           console.warn(
             "[popo] useAudioUpload: empty bytes from cmd_read_audio_bytes",
@@ -64,32 +84,31 @@ export function useAudioUpload() {
           return;
         }
 
-        const uint8 = new Uint8Array(bytes);
-        const blob = new Blob([uint8], { type: "audio/wav" });
+        // Opus since Session 66, WAV for older local files. Object name
+        // and content type must agree with the format: Storage Rules
+        // pair `.opus` with `audio/ogg` and `.wav` with `audio/wav`.
+        const format = audioFormatOfPath(audioStoragePath);
+        const contentType = audioMimeType(format);
+        const blob = new Blob([uint8], { type: contentType });
 
         // Persist only the object path. Playback resolves an authenticated
         // download URL on demand through the Firebase SDK instead of storing
         // a long-lived bearer URL in Firestore.
-        const cloudPath = `audio/${uid}/${session.id}.wav`;
+        const cloudPath = cloudAudioPath(uid, id, format);
         const audioRef = ref(storage, cloudPath);
         await uploadBytes(audioRef, blob, {
-          contentType: "audio/wav",
+          contentType,
           customMetadata: {
-            sessionId: session.id,
-            durationMs: String(session.durationMs),
-            language: session.language,
+            sessionId: id,
+            durationMs: String(session?.durationMs ?? 0),
+            language: session?.language ?? "",
           },
         });
 
-        const sessionRef = doc(db, "users", uid, "sessions", session.id);
+        const sessionRef = doc(db, "users", uid, "sessions", id);
         await updateDoc(sessionRef, { audioCloudPath: cloudPath });
 
-        const { sessions, setAll } = useHistoryStore.getState();
-        setAll(
-          sessions.map((s) =>
-            s.id === session.id ? { ...s, audioCloudPath: cloudPath } : s,
-          ),
-        );
+        useHistoryStore.getState().updateSession(id, { audioCloudPath: cloudPath });
 
         // eslint-disable-next-line no-console
         console.info(

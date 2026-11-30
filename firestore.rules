@@ -53,17 +53,22 @@ service cloud.firestore {
         && data.durationMs is number && data.durationMs >= 0
         && data.wordCount is number && data.wordCount >= 0
         && data.language is string && data.language.size() <= 64
-        && data.rawTranscript is string && data.rawTranscript.size() <= 100000
+        // 200k characters per transcript field: a 2-hour dictation (the
+        // longest PoPo records) is ~120k. Raised from 100k in Session 66.
+        && data.rawTranscript is string && data.rawTranscript.size() <= 200000
         && optionalString(data, 'modeId', 128)
-        && optionalString(data, 'formattedTranscript', 100000)
+        && optionalString(data, 'formattedTranscript', 200000)
         && optionalString(data, 'audioStoragePath', 4096)
         && optionalString(data, 'audioDownloadUrl', 4096)
         && optionalString(data, 'appName', 256)
         && optionalString(data, 'appIcon', 250000)
         && optionalNumber(data, 'gcpCostEstimate')
+        // Ogg Opus since Session 66; WAV for older recordings. Must stay in
+        // step with storage.rules. Deploy before shipping an Opus client.
         && (!('audioCloudPath' in data)
           || (data.audioCloudPath is string
-            && data.audioCloudPath == 'audio/' + userId + '/' + sessionId + '.wav'))
+            && (data.audioCloudPath == 'audio/' + userId + '/' + sessionId + '.opus'
+              || data.audioCloudPath == 'audio/' + userId + '/' + sessionId + '.wav')))
         && (!('expandedSnippets' in data)
           || (data.expandedSnippets is list && data.expandedSnippets.size() <= 100))
         && data._serverCreatedAt is timestamp;

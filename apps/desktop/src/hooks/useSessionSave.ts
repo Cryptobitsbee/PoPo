@@ -7,6 +7,7 @@ import { useSettingsStore } from "../store/settingsStore";
 import { useAppIconsStore } from "../store/appIconsStore";
 import { saveSession, saveAppIcon } from "../lib/firestore";
 import { trackSync } from "../store/syncLogStore";
+import type { SessionAudio } from "./useAudioUpload";
 
 /**
  * useSessionSave — listen for `session:created` events from Rust and
@@ -104,4 +105,32 @@ export function useSessionSave() {
     };
     // Re-run when user changes so we always write to the current uid.
   }, [appendSessions, user]);
+
+  // The recording follows the transcript: Rust encodes it after the
+  // paste and emits `session:audio` with its path. Local only; the path
+  // is machine-specific and never synced (useAudioUpload backs the file
+  // itself up).
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
+    listen<SessionAudio>("session:audio", (event) => {
+      if (cancelled) return;
+      const { id, audioStoragePath } = event.payload;
+      useHistoryStore.getState().updateSession(id, { audioStoragePath });
+    })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+          return;
+        }
+        unlisten = fn;
+      })
+      .catch(() => {
+        /* Outside Tauri — no-op. */
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 }

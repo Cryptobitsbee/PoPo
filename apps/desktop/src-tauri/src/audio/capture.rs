@@ -37,8 +37,14 @@
 //             size-capped at MAX_BUFFER_SAMPLES (drops oldest).
 //
 // The VecDeque is read by:
-//   - `audio::processor::compute_bars` (40 ms polling → 16-bar RMS events)
-//   - `gcp::transcribe` (end of recording — full buffer drained)
+//   - `audio::processor::BarHistory` (40 ms polling → 16-bar RMS events)
+//   - the live chunk forwarder and the release-time tail flush in
+//     `hotkey`, incrementally, through `new_samples_offset`
+//   - the crash-recovery journal (`audio::recovery`), incrementally
+//   - the Test page (`commands::test`), which drains it at the end
+//
+// It is a ring, not a recording: once full it drops the oldest audio.
+// The complete recording lives in the recovery journal.
 //
 // Diagnostic counters (callbacks fired, sample count, peak amplitude)
 // are still tracked so `on_release` can surface them in error
@@ -53,9 +59,16 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use super::mic_error::{classify_stream_error, MicCaptureError, MicErrorKind};
 
 /// Hard cap on the ring buffer. 3 minutes at 48 kHz mono = 8_640_000
-/// samples × 4 bytes = ~34 MB per active recording. This covers the
-/// vast majority of voice dictation sessions (most are under 60s, but
-/// meeting-notes-style dictation can run 2–3 min).
+/// samples × 4 bytes = ~34 MB per active recording.
+///
+/// This bounds memory, NOT dictation length. Since Session 66 every
+/// incremental reader tracks an absolute position (`new_samples_offset`),
+/// so dictations run past the cap correctly up to `hotkey::MAX_DICTATION`
+/// (2 hours), and the complete audio is kept by the recovery journal.
+/// Before that fix, the live forwarder compared a ring index with the
+/// ring's length and silently stopped sending at this cap. Readers only
+/// need the ring to hold more than they let pile up between polls
+/// (100–250 ms), which three minutes covers by a wide margin.
 const MAX_BUFFER_SAMPLES: usize = 48_000 * 180; // 3 minutes
 
 /// Fixed input-gain multiplier applied to every captured sample.
@@ -81,7 +94,7 @@ const MAX_BUFFER_SAMPLES: usize = 48_000 * 180; // 3 minutes
 ///     → boosted peak 0.04–0.4 (well-leveled).
 ///   - External condenser mic raw peak: 0.05–0.3
 ///     → boosted peak 0.4–1.0+ (peaks soft-clip at 1.0; voice
-///     intelligibility preserved — Chirp is robust to mild peak
+///     intelligibility preserved — the speech model is robust to mild peak
 ///     clipping on speech).
 ///
 /// The hard clamp `(sample * GAIN).clamp(-1.0, 1.0)` prevents
@@ -144,7 +157,9 @@ pub struct CaptureDiagnostics {
 }
 
 impl CaptureDiagnostics {
-    fn new() -> Arc<Self> {
+    /// `pub(crate)` so the recovery journal's tests can drive a writer
+    /// against a synthetic buffer without opening a real microphone.
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             callbacks: AtomicU64::new(0),
             samples_written: AtomicU64::new(0),
@@ -513,6 +528,37 @@ build_input_impl!(build_input_u64, u64, |s: u64| (s as f32
     - (u64::MAX as f32 / 2.0))
     / (u64::MAX as f32 / 2.0));
 
+/// Where unread audio starts inside the ring buffer.
+///
+/// The ring drops its oldest samples once it holds `MAX_BUFFER_SAMPLES`,
+/// so an index into it stops meaning "samples since recording began" and
+/// its length stops growing. Every reader that consumes the stream
+/// incrementally must therefore track an ABSOLUTE position (`consumed`,
+/// input samples taken since the recording started) and translate it
+/// here, using `total_written` read from `CaptureDiagnostics::samples_written`
+/// while holding the buffer lock (the audio callback updates both under
+/// that lock, so they are always consistent).
+///
+/// Returns the ring index of the first unread sample and how many unread
+/// samples the ring already dropped. The second value is zero unless a
+/// reader falls more than a full ring (minutes) behind.
+///
+/// This is the fix for dictations longer than the ring silently
+/// stopping at its cap: the forwarder used to compare a ring index with
+/// the ring's length, which stays constant once the ring is full.
+pub(crate) fn new_samples_offset(
+    consumed: u64,
+    total_written: u64,
+    ring_len: usize,
+) -> (usize, u64) {
+    let ring_start = total_written.saturating_sub(ring_len as u64);
+    if consumed >= ring_start {
+        ((consumed - ring_start).min(ring_len as u64) as usize, 0)
+    } else {
+        (0, ring_start - consumed)
+    }
+}
+
 #[inline]
 fn push_cap(buf: &mut VecDeque<f32>, sample: f32) {
     if buf.len() >= MAX_BUFFER_SAMPLES {
@@ -525,4 +571,74 @@ fn on_stream_error(diag: &CaptureDiagnostics, error: cpal::StreamError) {
     let kind = classify_stream_error(&error);
     diag.record_stream_error(kind);
     tracing::error!("cpal input stream failed: {}", kind.code());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::new_samples_offset;
+
+    #[test]
+    fn offset_is_a_plain_index_until_the_ring_fills() {
+        assert_eq!(new_samples_offset(0, 150, 150), (0, 0));
+        assert_eq!(new_samples_offset(100, 150, 150), (100, 0));
+        assert_eq!(new_samples_offset(150, 150, 150), (150, 0));
+    }
+
+    #[test]
+    fn offset_keeps_tracking_after_the_ring_wraps() {
+        // Ring capped at 100 after 250 samples written; 200 consumed.
+        // The old code compared 200 with the ring LENGTH (100) and
+        // concluded nothing was new, forever. That was the 3-minute bug.
+        assert_eq!(new_samples_offset(200, 250, 100), (50, 0));
+        assert_eq!(new_samples_offset(249, 250, 100), (99, 0));
+        assert_eq!(new_samples_offset(250, 250, 100), (100, 0));
+    }
+
+    #[test]
+    fn offset_reports_samples_lost_when_a_reader_falls_behind() {
+        assert_eq!(new_samples_offset(120, 250, 100), (0, 30));
+    }
+
+    #[test]
+    fn offset_never_exceeds_the_ring() {
+        // A consumer can't be ahead of the writer, but stay in bounds
+        // even if a caller passes inconsistent values.
+        assert_eq!(new_samples_offset(300, 250, 100), (100, 0));
+    }
+
+    #[test]
+    fn simulated_ten_minute_stream_is_read_in_full_through_a_three_minute_ring() {
+        // Drive a reader exactly as the forwarder does: a 48 kHz stream
+        // in 480-frame callbacks through a ring that holds 3 minutes,
+        // read every 100 ms. Every sample must be read exactly once.
+        use std::collections::VecDeque;
+        let cap = 48_000 * 180;
+        let mut ring: VecDeque<u32> = VecDeque::new();
+        let mut written: u64 = 0;
+        let mut consumed: u64 = 0;
+        let mut read_total: u64 = 0;
+        let mut next_expected: u32 = 0;
+        let ten_minutes = 48_000u64 * 600;
+        while written < ten_minutes {
+            // 10 callbacks of 480 frames = 100 ms.
+            for _ in 0..10 {
+                for _ in 0..480 {
+                    if ring.len() >= cap {
+                        ring.pop_front();
+                    }
+                    ring.push_back(written as u32);
+                    written += 1;
+                }
+            }
+            let (offset, lost) = new_samples_offset(consumed, written, ring.len());
+            assert_eq!(lost, 0);
+            for &s in ring.iter().skip(offset) {
+                assert_eq!(s, next_expected, "out of order or duplicated");
+                next_expected += 1;
+                read_total += 1;
+            }
+            consumed = written;
+        }
+        assert_eq!(read_total, ten_minutes);
+    }
 }

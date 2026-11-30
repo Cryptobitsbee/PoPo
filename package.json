@@ -22,11 +22,11 @@
   },
   "pnpm": {
     "overrides": {
-      "undici": "8.5.0",
+      "undici": "8.14.0",
       "postcss": "8.5.18",
       "protobufjs": "8.6.6",
       "websocket-driver": "0.7.5",
-      "@grpc/grpc-js": "1.9.16"
+      "@grpc/grpc-js": "1.14.7"
     },
     "peerDependencyRules": {
       "ignoreMissing": [
