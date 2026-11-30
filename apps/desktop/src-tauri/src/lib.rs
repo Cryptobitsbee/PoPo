@@ -223,6 +223,10 @@ pub fn run() {
                 audio_cmds::cmd_delete_audio_file,
                 audio_cmds::cmd_get_audio_peaks,
                 audio_cmds::cmd_get_cloud_audio_peaks,
+                // Unfinished-recording recovery (ROADMAP #5)
+                crate::commands::recovery::cmd_list_recoveries,
+                crate::commands::recovery::cmd_recover_recording,
+                crate::commands::recovery::cmd_discard_recovery,
                 test_cmds::cmd_test_dictate_start,
                 test_cmds::cmd_test_dictate_stop,
                 system_cmds::cmd_launch_uninstaller,
@@ -325,6 +329,34 @@ pub fn run() {
             if let Some(pill) = app.get_webview_window("pill") {
                 apply_pill_window_styles(&pill);
                 position_pill_bottom_center(&pill);
+            }
+
+            // --- Recovery journal housekeeping (ROADMAP #5) ------------
+            // Deletes unfinished recordings older than the retention
+            // window and ones too short to transcribe. Everything else
+            // stays for History to offer. Off the main thread; nothing
+            // is recording yet, so the active set is empty.
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                let dir = crate::audio::recovery::recovery_dir(&data_dir);
+                tauri::async_runtime::spawn_blocking(move || {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let removed = crate::audio::recovery::purge(
+                        &dir,
+                        now_ms,
+                        &crate::audio::recovery::active_ids(),
+                    );
+                    let remaining = crate::audio::recovery::list(
+                        &dir,
+                        &crate::audio::recovery::active_ids(),
+                    )
+                    .len();
+                    tracing::info!(
+                        "recovery: startup purge removed {removed}, {remaining} recording(s) waiting in History"
+                    );
+                });
             }
 
             // --- Restore GCP config from disk (if present) --------------
@@ -969,5 +1001,21 @@ mod ipc_origin_tests {
     fn unknown_webviews_have_no_custom_command_access() {
         assert!(!custom_command_allowed("unknown", "cmd_open_mic_settings"));
         assert!(!custom_command_allowed("unknown", "cmd_list_running_apps"));
+    }
+
+    #[test]
+    fn recovery_commands_are_main_window_only() {
+        // They read and delete audio on disk and spend money on the
+        // transcription API (ROADMAP #5).
+        for command in [
+            "cmd_list_recoveries",
+            "cmd_recover_recording",
+            "cmd_discard_recovery",
+        ] {
+            assert!(custom_command_allowed("main", command), "{command}");
+            assert!(!custom_command_allowed("switcher", command), "{command}");
+            assert!(!custom_command_allowed("pill", command), "{command}");
+            assert!(!custom_command_allowed("unknown", command), "{command}");
+        }
     }
 }

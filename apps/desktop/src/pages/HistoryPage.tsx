@@ -14,6 +14,8 @@ import { trackSync } from "../store/syncLogStore";
 import HistoryControls from "../components/history/HistoryControls";
 import HistoryList from "../components/history/HistoryList";
 import EmptyState, { StartHintSubline } from "../components/history/EmptyState";
+import RecoveryBanner from "../components/history/RecoveryBanner";
+import { useRecovery } from "../hooks/useRecovery";
 import type { DateRange } from "../components/history/DateRangePicker";
 import type { AppOption } from "../components/history/AppFilter";
 
@@ -41,6 +43,7 @@ export default function HistoryPage() {
   const iconsByName = useAppIconsStore((s) => s.iconsByName);
   const removeAppIconLocal = useAppIconsStore((s) => s.remove);
   const user = useAuthStore((s) => s.user);
+  const recovery = useRecovery();
 
   // Local UI state
   const [query, setQuery] = useState("");
@@ -152,7 +155,7 @@ export default function HistoryPage() {
       ).catch(() => {
         /* trackSync already surfaces the error to the sync log. */
       });
-      trackSync("delete", `audio/${user.uid}/${id}.wav`, () =>
+      trackSync("delete", `audio/${user.uid}/${id}.{opus,wav}`, () =>
         deleteCloudAudio(user.uid, id),
       ).catch(() => {
         /* Missing objects are idempotent; other errors stay in the log. */
@@ -213,6 +216,26 @@ export default function HistoryPage() {
         >
           History
         </h1>
+
+        <RecoveryBanner
+          items={recovery.items}
+          activity={recovery.activity}
+          errors={recovery.errors}
+          onRecover={async (id) => {
+            const result = await recovery.recover(id);
+            // The new session arrived through `session:created` before
+            // the command resolved. Clear filters that could hide it,
+            // then open it so the user sees where it landed (it keeps
+            // its original time, so it may not be at the top).
+            if (result) {
+              setQuery("");
+              setDateRange(null);
+              setAppFilter(null);
+              setSelectedId(result.sessionId);
+            }
+          }}
+          onDiscard={(id) => void recovery.discard(id)}
+        />
 
         <HistoryControls
           totalCount={totalCount}

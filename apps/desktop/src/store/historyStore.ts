@@ -70,7 +70,17 @@ export const useHistoryStore = create<HistoryStore>((set) => ({
       const existing = new Set(state.sessions.map((s) => s.id));
       const newOnes = batch.filter((s) => !existing.has(s.id));
       if (newOnes.length === 0) return state;
-      return { sessions: [...newOnes, ...state.sessions] };
+      // Keep the store newest-first. A live dictation is always the
+      // newest, so prepending used to be enough, but a recovered
+      // recording (ROADMAP #5) keeps its original start time and must
+      // land in its proper place, not on top. HistoryList relies on this
+      // order within each date bucket. Array.prototype.sort is stable,
+      // so equal timestamps keep their existing relative order.
+      return {
+        sessions: [...newOnes, ...state.sessions].sort(
+          (a, b) => b.createdAt - a.createdAt,
+        ),
+      };
     }),
 
   updateSession: (id, patch) =>

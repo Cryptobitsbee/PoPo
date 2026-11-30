@@ -37,8 +37,76 @@ struct TestSession {
     handle: CaptureHandle,
     /// Shared ring buffer (same Arc the waveform task reads from).
     samples: Arc<Mutex<VecDeque<f32>>>,
-    /// Flipped to `false` to stop the waveform task.
+    /// Flipped to `false` to stop the waveform task and the collector.
     running: Arc<AtomicBool>,
+    /// The whole test recording as 16 kHz PCM-16, filled by `collector`.
+    /// The ring holds only the last three minutes, so reading it at stop
+    /// (as this page did before Session 66) lost the start of anything
+    /// longer.
+    collected: Arc<Mutex<Vec<u8>>>,
+    collector: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Longest test recording kept: 15 minutes, ~29 MB. A microphone check
+/// needs far less; this only bounds memory if Stop is never pressed.
+const MAX_TEST_SECONDS: usize = 15 * 60;
+
+/// Copy new audio out of the ring into `collected` every 250 ms, by
+/// absolute position (the same reader the dictation journal uses), until
+/// `running` goes false; then take what is left and exit.
+fn spawn_collector(
+    samples: Arc<Mutex<VecDeque<f32>>>,
+    diag: Arc<audio::capture::CaptureDiagnostics>,
+    input_rate: u32,
+    running: Arc<AtomicBool>,
+    collected: Arc<Mutex<Vec<u8>>>,
+) -> Option<std::thread::JoinHandle<()>> {
+    use audio::pcm::{aligned_input_len, f32_to_pcm16_bytes, resample_to_16k, TARGET_SR};
+    let cap = MAX_TEST_SECONDS * TARGET_SR * 2;
+    std::thread::Builder::new()
+        .name("popo-test-collector".into())
+        .spawn(move || {
+            let mut consumed: u64 = 0;
+            loop {
+                std::thread::sleep(Duration::from_millis(250));
+                let stopping = !running.load(Ordering::Relaxed);
+                let chunk: Vec<f32> = {
+                    let Ok(ring) = samples.lock() else { return };
+                    // Read under the lock: the audio callback updates the
+                    // ring and this counter while holding it.
+                    let total = diag.samples_written.load(Ordering::Relaxed);
+                    if total <= consumed {
+                        Vec::new()
+                    } else {
+                        let (offset, lost) =
+                            audio::capture::new_samples_offset(consumed, total, ring.len());
+                        let mut take = ring.len().saturating_sub(offset);
+                        if !stopping {
+                            take = aligned_input_len(take, input_rate);
+                        }
+                        consumed += lost + take as u64;
+                        ring.iter().skip(offset).take(take).copied().collect()
+                    }
+                };
+                if !chunk.is_empty() {
+                    let resampled = if input_rate as usize == TARGET_SR {
+                        chunk
+                    } else {
+                        resample_to_16k(&chunk, input_rate as usize)
+                    };
+                    let bytes = f32_to_pcm16_bytes(&resampled);
+                    if let Ok(mut out) = collected.lock() {
+                        let room = cap.saturating_sub(out.len());
+                        out.extend_from_slice(&bytes[..bytes.len().min(room)]);
+                    }
+                }
+                if stopping {
+                    return;
+                }
+            }
+        })
+        .map_err(|e| tracing::warn!("test page: could not start the collector: {e}"))
+        .ok()
 }
 
 pub struct TestRecordingState {
@@ -113,10 +181,21 @@ pub fn cmd_test_dictate_start(
     // `test:waveform` instead of `pill:waveform`.
     spawn_test_waveform_task(app.clone(), running.clone(), samples.clone(), sample_rate);
 
+    let collected = Arc::new(Mutex::new(Vec::new()));
+    let collector = spawn_collector(
+        samples.clone(),
+        capture.diag.clone(),
+        sample_rate,
+        running.clone(),
+        collected.clone(),
+    );
+
     *guard = Some(TestSession {
         handle: capture,
         samples,
         running,
+        collected,
+        collector,
     });
 
     tracing::info!("cmd_test_dictate_start: recording started");
@@ -149,22 +228,25 @@ pub async fn cmd_test_dictate_stop(
         }
     };
 
-    // Stop waveform task + cpal stream.
+    // Stop the waveform task and the collector, wait for the collector's
+    // final read (while the stream is still alive), then stop capture.
+    let mut session = session;
     session.running.store(false, Ordering::Relaxed);
     let samples = session.samples.clone();
-    let sample_rate = session.handle.sample_rate;
-    // Snapshot the audio buffer before the stream drops.
-    let pcm_snapshot: Vec<f32> = samples
+    if let Some(collector) = session.collector.take() {
+        let _ = tauri::async_runtime::spawn_blocking(move || collector.join()).await;
+    }
+    let pcm16: Vec<u8> = session
+        .collected
         .lock()
-        .map(|g| g.iter().copied().collect())
+        .map(|mut g| std::mem::take(&mut *g))
         .unwrap_or_default();
     // `session.handle` (stream) drops here → audio capture stops.
     drop(session);
 
     tracing::info!(
-        "cmd_test_dictate_stop: captured {} samples @ {} Hz",
-        pcm_snapshot.len(),
-        sample_rate
+        "cmd_test_dictate_stop: captured {:.1}s of audio",
+        pcm16.len() as f64 / 32_000.0
     );
 
     // Emit zero bars so the waveform resets visually.
@@ -184,8 +266,6 @@ pub async fn cmd_test_dictate_stop(
         guard.as_ref().cloned()
     };
 
-    let raw_samples = Arc::new(Mutex::new(VecDeque::from(pcm_snapshot)));
-
     let transcript_result = match gcp_snapshot {
         Some((ref config, ref auth)) => {
             // Resolve the language list from current state. Empty means
@@ -201,8 +281,7 @@ pub async fn cmd_test_dictate_stop(
             gcp::transcribe(
                 auth,
                 config,
-                &raw_samples,
-                sample_rate,
+                &pcm16,
                 &language_codes,
                 &popo
                     .inner()
@@ -223,7 +302,7 @@ pub async fn cmd_test_dictate_stop(
                 out
             })
         }
-        None => Ok(gcp::fake_transcribe(&raw_samples).await),
+        None => Ok(gcp::fake_transcribe(&samples).await),
     };
 
     let (text, error) = match transcript_result {

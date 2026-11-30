@@ -114,7 +114,7 @@ export const db: Firestore | null = firebaseApp
     )
   : null;
 
-/** Firebase Storage for cloud audio backup (audio/{uid}/{sessionId}.wav). */
+/** Firebase Storage for cloud audio backup (audio/{uid}/{sessionId}.opus, or .wav for older recordings). */
 export const storage: FirebaseStorage | null = firebaseApp
   ? getStorage(firebaseApp)
   : null;

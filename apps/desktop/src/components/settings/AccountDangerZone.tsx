@@ -7,6 +7,7 @@ import { useHistoryStore } from "../../store/historyStore";
 import { useModesStore } from "../../store/modesStore";
 import { useSnippetsStore } from "../../store/snippetsStore";
 import { useDictionaryStore } from "../../store/dictionaryStore";
+import { useVocabularyCandidatesStore } from "../../store/vocabularyCandidatesStore";
 import { useAppIconsStore } from "../../store/appIconsStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { deleteAllCloudUserData } from "../../lib/cloudDeletion";
@@ -70,6 +71,7 @@ export default function AccountDangerZone() {
       useModesStore.getState().resetLocal();
       useSnippetsStore.getState().reset();
       useDictionaryStore.getState().reset();
+      useVocabularyCandidatesStore.getState().reset();
       useAppIconsStore.getState().clear();
       useSettingsStore.getState().resetLocal();
       useSyncLogStore.getState().clear();

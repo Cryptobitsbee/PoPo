@@ -5,6 +5,8 @@ import { useDictionaryStore } from "../store/dictionaryStore";
 import PageShell from "../components/layout/PageShell";
 import Button from "../components/shared/Button";
 import Input from "../components/shared/Input";
+import VocabularySuggestions from "../components/shared/VocabularySuggestions";
+import { useVocabularySuggestions } from "../hooks/useVocabularySuggestions";
 
 /**
  * DictionaryPage - custom vocabulary hints for Gemini 3.5 Transcribe Live.
@@ -15,7 +17,9 @@ import Input from "../components/shared/Input";
  * acoustic model toward those words.
  *
  * UX: dead-simple add/list/delete. No modal, no fancy fields.
- * Unlike the old PhraseSet adaptation, this applies even when the`n * language is set to Auto-detect, so there is no longer any reason to`n * disable it.
+ * Unlike the old PhraseSet adaptation, this applies even when the
+ * language is set to Auto-detect, so there is no longer any reason to
+ * disable it.
  */
 
 const MAX_ENTRIES = 1000; // Google accepts up to 1000 terms
@@ -24,6 +28,7 @@ export default function DictionaryPage() {
   const entries = useDictionaryStore((s) => s.entries);
   const upsert = useDictionaryStore((s) => s.upsert);
   const remove = useDictionaryStore((s) => s.remove);
+  const suggestions = useVocabularySuggestions();
 
   const [input, setInput] = useState("");
 
@@ -102,6 +107,30 @@ export default function DictionaryPage() {
         </>
       }
     >
+
+      {/* Learned suggestions (ROADMAP #10). Renders nothing when empty. */}
+      {suggestions.pending.length > 0 && (
+        <section style={{ marginBottom: "var(--sp-6)" }}>
+          <div
+            style={{
+              marginBottom: "var(--sp-3)",
+              fontFamily: "var(--font-pixel-grid)",
+              fontSize: "var(--text-xs)",
+              color: "var(--text-ghost)",
+              textTransform: "uppercase",
+              letterSpacing: "0.04em",
+            }}
+          >
+            Suggested from your corrections
+          </div>
+          <VocabularySuggestions
+            candidates={suggestions.pending}
+            onAdd={suggestions.add}
+            onDismiss={suggestions.dismiss}
+            addDisabled={suggestions.atCap}
+          />
+        </section>
+      )}
 
       {/* Input row */}
       <div

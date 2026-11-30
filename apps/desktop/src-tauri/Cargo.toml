@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "PoPo — system-wide AI voice dictation for Windows"
 authors = ["PoPo"]
 edition = "2021"
-rust-version = "1.80"
+# 1.85: required by opus-rs (edition 2024). Session 66.
+rust-version = "1.85"
 
 # The `_lib` suffix may seem redundant but it is necessary to make the
 # lib name unique from the binary name on Windows (where the binary is
@@ -63,9 +64,17 @@ windows = { version = "0.58", features = [
     "Win32_Security_Cryptography",
 ] }
 
-# WAV writer for the Privacy → Store audio setting. Writes raw PCM
-# f32 samples from cpal out to %APPDATA%\popo\audio\{id}.wav.
+# WAV reader. Since Session 66 new recordings are Ogg Opus; hound stays
+# to read WAVs stored by earlier versions (waveform peaks, playback).
 hound = "3.5"
+
+# Opus encoder/decoder for Settings → Store audio (Session 66). Pure Rust,
+# `#![forbid(unsafe_code)]`, tested bit-for-bit against libopus, so there
+# is no C library or CMake step (the reason Opus was deferred before).
+# Pinned exactly: it is pre-1.0, so a minor bump may break the API.
+opus-rs = "=0.1.42"
+# Ogg container for Opus (RFC 7845). Pure Rust, RustAudio project.
+ogg = "0.9.2"
 
 # Logging + misc utilities.
 tracing            = "0.1"
@@ -105,3 +114,12 @@ codegen-units = 1    # slower compile, smaller binary
 lto = true           # enable link-time optimization
 opt-level = "s"      # optimize for binary size
 strip = true         # strip symbols from binary
+
+# Debug builds (`pnpm tauri dev`) optimise the Opus codec anyway. Unoptimised
+# it encoded an 8.5-minute recording in ~50 s versus ~6 s optimised, and a
+# 2-hour one would take over ten minutes. Affects only these two crates.
+[profile.dev.package.opus-rs]
+opt-level = 3
+
+[profile.dev.package.ogg]
+opt-level = 3

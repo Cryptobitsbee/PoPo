@@ -7,6 +7,7 @@ import {
 } from "firebase/firestore";
 import { deleteObject, listAll, ref, type StorageReference } from "firebase/storage";
 import { db, storage } from "./firebase";
+import { cloudAudioPath, type StoredAudioFormat } from "./audio-format";
 
 /**
  * Every Firestore subcollection currently written by PoPo.
@@ -47,7 +48,15 @@ async function deleteStorageTree(root: StorageReference): Promise<void> {
   }
 }
 
-/** Delete one session's cloud WAV without persisting a bearer download URL. */
+/**
+ * Delete one session's cloud recording without persisting a bearer
+ * download URL.
+ *
+ * Tries both stored formats: Opus (Session 66 onward) and WAV (earlier).
+ * The caller doesn't always know which one a session has, for example a
+ * row synced from another device, and leaving the other behind would be a
+ * deletion that silently didn't delete.
+ */
 export async function deleteCloudAudio(
   uid: string,
   sessionId: string,
@@ -57,12 +66,17 @@ export async function deleteCloudAudio(
     throw new Error("Refusing to delete audio for an invalid session ID.");
   }
 
-  try {
-    await deleteObject(ref(storage, `audio/${uid}/${sessionId}.wav`));
-  } catch (error) {
-    // Deletion is idempotent: a missing object already satisfies the request.
-    const code = (error as { code?: string } | null)?.code;
-    if (code !== "storage/object-not-found") throw error;
+  const formats: StoredAudioFormat[] = ["opus", "wav"];
+  const results = await Promise.allSettled(
+    formats.map((format) =>
+      deleteObject(ref(storage!, cloudAudioPath(uid, sessionId, format))),
+    ),
+  );
+  for (const result of results) {
+    if (result.status === "fulfilled") continue;
+    // Deletion is idempotent: a missing object already satisfies it.
+    const code = (result.reason as { code?: string } | null)?.code;
+    if (code !== "storage/object-not-found") throw result.reason;
   }
 }
 

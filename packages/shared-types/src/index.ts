@@ -494,20 +494,19 @@ export interface Snippet {
  * ("ReactJS", "Kubernetes"), brand names, or any word the model
  * mis-transcribes.
  *
- * Passed to Gemini 3.5 Transcribe Live as `customVocabulary`
- * with a default boost of ~10 (Google recommends binary-searching
- * from there; values 0–20, higher = stronger bias).
- *
- * Up to 1000 entries per request. Matches are deterministic at the
- * acoustic-model layer — different mechanism from `custom_prompt`.
+ * Passed to Gemini 3.5 Transcribe Live as `customVocabulary`, a plain
+ * list of terms with no per-term weight. Up to 1000 entries per
+ * session; Google documents best results under about 100. Works with
+ * automatic language detection (the old Chirp PhraseSet did not).
  */
 export interface DictionaryEntry {
   id: string;
   /** The word or short phrase the model should recognize correctly. */
   phrase: string;
   /**
-   * Optional per-entry boost override (0–20). Falls back to the
-   * global default when undefined. Most users never touch this.
+   * Legacy Chirp PhraseSet boost (0–20). **Ignored since Session 65**:
+   * `customVocabulary` has no weight. Kept optional so older stored and
+   * synced entries still type-check; never set it on new entries.
    */
   boost?: number;
   createdAt: number;
@@ -542,4 +541,36 @@ export interface MicDevice {
   id: string;
   name: string;
   isDefault: boolean;
+}
+
+// ----- Unfinished-recording recovery (ROADMAP #5) ---------------------
+
+/**
+ * Why a recording is being offered for recovery. Mirrors
+ * `hotkey::recover::RecoveryReason` in Rust.
+ *
+ *  - `interrupted` : the app stopped while the hotkey was held.
+ *  - `failed`      : the recording finished but transcription failed.
+ *  - `damaged`     : its details file is unreadable; it can only be
+ *                    discarded.
+ */
+export type RecoveryReason = "interrupted" | "failed" | "damaged";
+
+/**
+ * One unfinished recording, from `cmd_list_recoveries`. Local only:
+ * these never sync, and are deleted once transcribed or discarded.
+ */
+export interface RecoveryItem {
+  id: string;
+  /** Unix ms when recording started. `null` only for damaged entries. */
+  startedAtMs: number | null;
+  durationMs: number;
+  appName: string | null;
+  reason: RecoveryReason;
+}
+
+/** Result of `cmd_recover_recording`. */
+export interface RecoveredSession {
+  sessionId: string;
+  transcript: string;
 }

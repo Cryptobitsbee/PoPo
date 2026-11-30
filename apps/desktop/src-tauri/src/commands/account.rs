@@ -4,7 +4,7 @@
 // modes + settings + snippets + dictionary + appIcons collections,
 // Firebase Auth deleteUser) happens on the FRONTEND via the Firebase
 // JS SDK — that code lives in `components/settings/AccountDangerZone`.
-// This file owns the LOCAL-state cleanup: clear on-disk WAV audio,
+// This file owns the LOCAL-state cleanup: clear on-disk audio,
 // clear the first-run marker, and reset PopoState to defaults so
 // the user is dropped back at the GCP-not-configured state if they
 // stay signed out.
@@ -27,10 +27,12 @@ use crate::hotkey::PopoState;
 ///
 /// Specifically:
 ///
-///   1. **Audio cache.** Deletes every WAV in
+///   1. **Audio cache.** Deletes every file in
 ///      `%APPDATA%\\ai.popo.desktop\\audio\\` (the dir the
-///      `storeAudio` feature writes to). Directory stub is left
-///      behind \u2014 it's cheap, and recreated on next save.
+///      `storeAudio` feature writes to: `.opus`, or `.wav` from
+///      versions before Session 66), and every unfinished-recording
+///      journal in `...\\recovery\\`. Directory stubs are left
+///      behind \u2014 they're cheap, and recreated on next save.
 ///
 ///   2. **GCP config.** Clears `PopoState.gcp` so subsequent
 ///      dictations fall back to the `fake_transcribe` setup hint.
@@ -83,6 +85,24 @@ pub async fn cmd_clear_local_user_data(
         }
     } else {
         tracing::warn!("cmd_clear_local_user_data: couldn't resolve audio dir");
+    }
+
+    // 1b. Unfinished-recording journals (ROADMAP #5). These are audio
+    // too, kept after a crash or failed transcription, so "delete all my
+    // data" must remove them. A journal still being written belongs to a
+    // dictation in progress at this exact moment and is skipped; that
+    // dictation's own release decides its fate.
+    if let Ok(base) = app.path().app_data_dir() {
+        let dir = crate::audio::recovery::recovery_dir(&base);
+        let active = crate::audio::recovery::active_ids();
+        for entry in crate::audio::recovery::list(&dir, &active) {
+            match crate::audio::recovery::delete(&dir, &entry.id) {
+                Ok(()) => deleted_audio += 1,
+                Err(e) => tracing::warn!(
+                    "cmd_clear_local_user_data: failed to delete recovery journal: {e}"
+                ),
+            }
+        }
     }
 
     // 2. GCP/Gemini config in PopoState and on disk. The external

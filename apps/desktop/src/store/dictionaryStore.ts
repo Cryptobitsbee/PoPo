@@ -8,18 +8,21 @@ import { useAuthStore } from "./authStore";
 import { trackSync } from "./syncLogStore";
 
 /**
- * dictionaryStore - custom vocabulary passed to the speech model
- * layer (`RecognitionConfig.adaptation.phrase_sets`).
+ * dictionaryStore - custom vocabulary for the transcription engine.
  *
  * Use cases:
  *   - Proper nouns (your name, colleagues' names, Indian place names)
  *   - Technical jargon (framework names, API names, acronyms)
  *   - Brand names the model mis-transcribes
  *
- * Up to 1000 entries per session (Google limit). The frontend
- * pushes the current list to Rust via `cmd_set_dictionary` whenever it
- * changes; Rust attaches them as inline phrase_sets on every
- * StreamingRecognize / Recognize call.
+ * The frontend pushes the current list to Rust via `cmd_set_dictionary`
+ * whenever it changes. Rust sends it as `customVocabulary` in the setup
+ * message of each Gemini 3.5 Transcribe Live socket, capped at 1000
+ * terms. Setup is immutable, so a change applies from the next
+ * dictation, never mid-recording.
+ *
+ * Entries can also be added from History by vocabulary learning
+ * (ROADMAP #10) after the user corrects the same word repeatedly.
  */
 
 const STORAGE_KEY = "popo:dictionary";

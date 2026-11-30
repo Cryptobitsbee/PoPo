@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod cost;
 pub mod gemini;
+pub mod relay;
 pub mod transcribe_live;
 
 use std::collections::VecDeque;
@@ -50,55 +51,29 @@ pub async fn authenticator_from_config(config: &GcpConfig) -> Result<Authenticat
 /// real dictation so the Test page can never disagree with the hotkey
 /// path about what the engine does.
 ///
-/// `language_codes` empty means automatic language identification.
-/// `custom_vocabulary` biases recognition and, unlike the old PhraseSet
-/// adaptation, works alongside auto-detection.
+/// `pcm` is the whole recording as 16 kHz mono PCM-16. `language_codes`
+/// empty means automatic language identification. `custom_vocabulary`
+/// biases recognition and, unlike the old PhraseSet adaptation, works
+/// alongside auto-detection.
 pub async fn transcribe(
     auth: &Authenticator,
     config: &GcpConfig,
-    samples: &Arc<Mutex<VecDeque<f32>>>,
-    input_sample_rate: u32,
+    pcm: &[u8],
     language_codes: &[String],
     custom_vocabulary: &[String],
 ) -> Result<String> {
-    let drained: Vec<f32> = {
-        let guard = samples
-            .lock()
-            .map_err(|_| anyhow::anyhow!("audio sample mutex poisoned"))?;
-        guard.iter().copied().collect()
-    };
-
-    let resampled = if input_sample_rate as usize == crate::audio::pcm::TARGET_SR {
-        drained
-    } else {
-        crate::audio::pcm::resample_to_16k(&drained, input_sample_rate as usize)
-    };
-    let pcm = crate::audio::pcm::f32_to_pcm16_bytes(&resampled);
-
-    let mut vocab = custom_vocabulary.to_vec();
-    vocab.truncate(transcribe_live::MAX_CUSTOM_VOCABULARY);
-
     // The Test page shows what the engine heard, so VERBATIM: no
     // cleanup, no mode prompt. It is a microphone check, not a
     // formatting demo.
-    let session_config = transcribe_live::SessionConfig {
-        mode: transcribe_live::TranscribeMode::Verbatim,
-        language_codes: language_codes.to_vec(),
-        custom_vocabulary: vocab,
-    };
-
-    let token = auth.access_token().await?;
-    let mut session =
-        transcribe_live::LiveSession::open(&token, &config.project_id, session_config).await?;
-
-    session.begin_utterance().await?;
-    // Same chunking as the live forwarder so one oversized frame can't
-    // stall the socket on a long test recording.
-    for chunk in pcm.chunks(25_600) {
-        session.send_audio(chunk.to_vec()).await?;
-    }
-    let transcript = session.end_utterance().await?;
-    session.close().await;
+    let transcript = transcribe_pcm16(
+        auth,
+        config,
+        &pcm,
+        language_codes,
+        custom_vocabulary,
+        transcribe_live::TranscribeMode::Verbatim,
+    )
+    .await?;
 
     if transcript.trim().is_empty() {
         return Err(anyhow::anyhow!(
@@ -106,6 +81,45 @@ pub async fn transcribe(
         ));
     }
     Ok(transcript)
+}
+
+/// Transcribe a recording already in hand: 16 kHz mono little-endian
+/// PCM-16, of any length.
+///
+/// Shared by the Test page and crash recovery (ROADMAP #5). Goes through
+/// `relay::transcribe_recording`, which splits it into segments under the
+/// server's ~3:42 turn limit and sends them at 3x real time; sending a
+/// recording faster than ~4x makes the server close the connection
+/// ("Client overran StreamHandler internal queue size"). Returns `Ok("")`
+/// when the engine heard nothing; callers decide what that means.
+pub async fn transcribe_pcm16(
+    auth: &Authenticator,
+    config: &GcpConfig,
+    pcm16: &[u8],
+    language_codes: &[String],
+    custom_vocabulary: &[String],
+    mode: transcribe_live::TranscribeMode,
+) -> Result<String> {
+    let mut vocab = custom_vocabulary.to_vec();
+    vocab.truncate(transcribe_live::MAX_CUSTOM_VOCABULARY);
+
+    let session_config = transcribe_live::SessionConfig {
+        mode,
+        language_codes: language_codes.to_vec(),
+        custom_vocabulary: vocab,
+    };
+    let auth = auth.clone();
+    let project_id = config.project_id.clone();
+    let opener: relay::Opener = Arc::new(move || {
+        let auth = auth.clone();
+        let project_id = project_id.clone();
+        let config = session_config.clone();
+        Box::pin(async move {
+            let token = auth.access_token().await?;
+            transcribe_live::LiveSession::open(&token, &project_id, config).await
+        })
+    });
+    relay::transcribe_recording(opener, pcm16, relay::Timing::default()).await
 }
 
 /// Fake transcription stub — used when the user hasn't configured GCP

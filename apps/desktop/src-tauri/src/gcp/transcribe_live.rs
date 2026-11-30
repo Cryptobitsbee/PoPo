@@ -43,7 +43,7 @@
 // `audio/processor.rs` already produces: raw 16-bit PCM, 16 kHz, mono,
 // little-endian, in ~100ms chunks. The only new work is base64.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -76,19 +76,47 @@ pub const MAX_CUSTOM_VOCABULARY: usize = 1_000;
 /// allocation, but bounded so a wedged socket can't hang a dictation.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Overall ceiling on collecting the final transcript after
-/// `activityEnd`.
-const FINISH_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// Once at least one final segment has arrived, wait this long for a
-/// possible sibling segment before returning. Mirrors the Chirp-era
-/// `collect_final_results` behaviour, where one utterance could produce
-/// several `is_final` results.
-const FINAL_SETTLE: Duration = Duration::from_millis(300);
+/// After the server signals the turn is complete, keep listening this
+/// long for a final that was sent just behind the signal.
+const COMPLETION_GRACE: Duration = Duration::from_millis(300);
 
 /// Upper bound on waiting for the writer task during `close()`. Short,
 /// because `close()` runs on the interactive dictation path.
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(750);
+
+/// Bytes per millisecond of 16 kHz mono PCM-16.
+const BYTES_PER_MS: u64 = SAMPLE_RATE as u64 * 2 / 1000;
+
+/// How long to wait for a streamed turn to complete after `activityEnd`.
+///
+/// These are failure detectors, not delays: the wait ends the moment the
+/// server sends `turnComplete`. Streamed audio has mostly been processed
+/// by the time the hotkey is released, but SMART mode formats the whole
+/// utterance at the end, so a long turn gets more room.
+pub fn live_finish_timeout(audio_ms: u64) -> Duration {
+    (Duration::from_secs(20) + Duration::from_millis(audio_ms / 10)).min(Duration::from_secs(120))
+}
+
+/// How long to wait for a turn whose audio was sent in one burst
+/// (recovery, the Test page, a relay segment being retried).
+///
+/// The server may process a burst no faster than real time, so the
+/// allowance covers the whole audio length plus setup slack. Like
+/// `live_finish_timeout`, it only matters when something is wrong.
+pub fn replay_finish_timeout(audio_ms: u64) -> Duration {
+    Duration::from_secs(30) + Duration::from_millis(audio_ms)
+}
+
+/// The result of one turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    /// Everything the server finalized for this turn.
+    pub text: String,
+    /// True when the server confirmed the turn finished (`turnComplete`
+    /// or `generationComplete`). False means the wait timed out or the
+    /// socket closed first, so `text` may be missing the end.
+    pub complete: bool,
+}
 
 /// Transcription formatting mode, set in the `setup` message.
 ///
@@ -204,53 +232,82 @@ pub fn build_setup_message(project_id: &str, location: &str, cfg: &SessionConfig
 }
 
 /// Parsed server message, normalised so the read loop stays readable.
+///
+/// Interim hypotheses (`interimInputTranscription`) are deliberately not
+/// modelled. PoPo never shows them, and they arrive several times a
+/// second for as long as someone talks. Before Session 66 they were
+/// queued into a bounded channel that nothing read until the turn ended;
+/// on a long dictation the queue filled, the reader stopped reading the
+/// socket, and the transcript came back cut short.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ServerEvent {
     SetupComplete,
-    Interim(String),
+    /// `serverContent.inputTranscription`. VERBATIM: one segment, to be
+    /// appended. SMART: the whole cleaned text so far, which replaces
+    /// everything before it.
     Final(String),
+    /// `turnComplete` or `generationComplete`: the server has finished
+    /// with the turn, so every final it will send has been sent.
+    TurnComplete,
     /// Connection will close within ~60s. Finish the current turn, then
     /// let the manager reopen.
     GoAway,
-    /// Something arrived that we don't model. Ignored, but logged.
-    Other,
 }
 
-/// Classify one inbound JSON frame.
-fn parse_server_event(raw: &str) -> ServerEvent {
+/// Classify one inbound JSON frame. A frame can carry more than one
+/// event (a final together with `turnComplete`); they are returned in the
+/// order they must be applied.
+fn parse_server_events(raw: &str) -> Vec<ServerEvent> {
     let Ok(v) = serde_json::from_str::<Value>(raw) else {
-        return ServerEvent::Other;
+        return Vec::new();
     };
 
+    let mut events = Vec::new();
     if v.get("setupComplete").is_some() {
-        return ServerEvent::SetupComplete;
+        events.push(ServerEvent::SetupComplete);
     }
-    if v.get("goAway").is_some() {
-        return ServerEvent::GoAway;
-    }
-
     if let Some(sc) = v.get("serverContent") {
+        // An empty final is ignored, not treated as "the text is now
+        // empty". SMART voice editing documents an unset text after
+        // "delete everything", but wiping minutes of dictation on an
+        // ambiguous empty frame would be far worse than keeping it.
         if let Some(text) = sc
             .get("inputTranscription")
             .and_then(|t| t.get("text"))
             .and_then(|t| t.as_str())
         {
             if !text.is_empty() {
-                return ServerEvent::Final(text.to_string());
+                events.push(ServerEvent::Final(text.to_string()));
             }
         }
-        if let Some(text) = sc
-            .get("interimInputTranscription")
-            .and_then(|t| t.get("text"))
-            .and_then(|t| t.as_str())
-        {
-            if !text.is_empty() {
-                return ServerEvent::Interim(text.to_string());
-            }
+        let flag = |key: &str| sc.get(key).and_then(Value::as_bool).unwrap_or(false);
+        if flag("turnComplete") || flag("generationComplete") {
+            events.push(ServerEvent::TurnComplete);
         }
     }
+    if v.get("goAway").is_some() {
+        events.push(ServerEvent::GoAway);
+    }
+    events
+}
 
-    ServerEvent::Other
+/// Fold one final into the turn's text according to the mode's contract.
+fn apply_final(mode: TranscribeMode, text: &mut String, segment: String) {
+    match mode {
+        // SMART returns the cumulative cleaned text for the session.
+        // Appending would repeat earlier parts of it.
+        TranscribeMode::Smart => *text = segment,
+        TranscribeMode::Verbatim => {
+            let segment = segment.trim();
+            if segment.is_empty() {
+                return;
+            }
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(segment);
+        }
+    }
 }
 
 type WsSink = futures::stream::SplitSink<
@@ -301,6 +358,7 @@ impl Outbound {
 #[derive(Clone)]
 pub struct AudioSender {
     outbound: mpsc::Sender<Outbound>,
+    turn_audio_bytes: Arc<AtomicU64>,
 }
 
 impl AudioSender {
@@ -309,10 +367,13 @@ impl AudioSender {
     /// Applies back-pressure when the queue is full rather than
     /// dropping audio, which would silently truncate a transcript.
     pub async fn send_audio(&self, pcm16_bytes: Vec<u8>) -> Result<()> {
+        let len = pcm16_bytes.len() as u64;
         self.outbound
             .send(Outbound::Audio(pcm16_bytes))
             .await
-            .map_err(|_| anyhow!("Live API socket closed while sending audio"))
+            .map_err(|_| anyhow!("Live API socket closed while sending audio"))?;
+        self.turn_audio_bytes.fetch_add(len, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -320,18 +381,34 @@ impl AudioSender {
 /// carry utterances.
 ///
 /// Lifecycle per dictation: `begin_utterance()` → `send_audio()` × N →
-/// `end_utterance()`. The socket is reusable for the next dictation as
-/// long as its `SessionConfig` still matches what the caller needs.
+/// `end_utterance()`. A connection lasts at most 10 minutes, so anything
+/// longer goes through `gcp::relay`, which runs one socket per segment.
 pub struct LiveSession {
     /// Queue feeding the writer task that owns the sink.
     outbound: mpsc::Sender<Outbound>,
-    events: mpsc::Receiver<ServerEvent>,
+    /// Unbounded on purpose: the reader must never wait on this queue,
+    /// or it stops reading the socket (see `ServerEvent`). Only rare
+    /// events reach it, a handful per turn, so it cannot grow large.
+    events: mpsc::UnboundedReceiver<ServerEvent>,
     reader: tokio::task::JoinHandle<()>,
     /// `Option` so `close()` can await it without moving out of a type
     /// that implements `Drop`.
     writer: Option<tokio::task::JoinHandle<()>>,
     config: SessionConfig,
     go_away: Arc<AtomicBool>,
+    /// Set when either direction of the socket has failed or closed.
+    closed: Arc<AtomicBool>,
+    /// When the connection was opened. The 10-minute limit counts from
+    /// here, including any time the socket sat idle before its turn.
+    opened_at: std::time::Instant,
+    /// Audio queued in the current turn, for scaling the finish timeout.
+    turn_audio_bytes: Arc<AtomicU64>,
+    /// Shared with the reader: true between `activityStart` and
+    /// `activityEnd`, so a completion seen meanwhile is known to be the
+    /// server ending the turn on its own.
+    turn_open: Arc<AtomicBool>,
+    /// Set by the reader when that happens.
+    server_ended: Arc<AtomicBool>,
     /// True between `begin_utterance` and `end_utterance`. Guards
     /// against a caller sending audio outside a turn, which the server
     /// treats as a protocol error.
@@ -345,9 +422,18 @@ impl LiveSession {
     /// PopoState locking concerns (Session 57 rule: never hold a
     /// MutexGuard across an await).
     pub async fn open(access_token: &str, project_id: &str, config: SessionConfig) -> Result<Self> {
-        let url = ws_endpoint(STT_LOCATION);
+        Self::open_at(&ws_endpoint(STT_LOCATION), access_token, project_id, config).await
+    }
+
+    /// `open` against an explicit endpoint. Tests point this at a local
+    /// mock server; production always goes through `open`.
+    pub(crate) async fn open_at(
+        url: &str,
+        access_token: &str,
+        project_id: &str,
+        config: SessionConfig,
+    ) -> Result<Self> {
         let mut request = url
-            .as_str()
             .into_client_request()
             .context("failed to build Live API websocket request")?;
         request.headers_mut().insert(
@@ -367,41 +453,71 @@ impl LiveSession {
             .await
             .context("failed to send Live API setup message")?;
 
+        let opened_at = std::time::Instant::now();
         let go_away = Arc::new(AtomicBool::new(false));
-        let (tx, mut events) = mpsc::channel::<ServerEvent>(64);
+        let closed = Arc::new(AtomicBool::new(false));
+        let (tx, mut events) = mpsc::unbounded_channel::<ServerEvent>();
 
+        let turn_open = Arc::new(AtomicBool::new(false));
+        let server_ended = Arc::new(AtomicBool::new(false));
         let reader_go_away = Arc::clone(&go_away);
+        let reader_closed = Arc::clone(&closed);
+        let reader_turn_open = Arc::clone(&turn_open);
+        let reader_server_ended = Arc::clone(&server_ended);
         let reader = tokio::spawn(async move {
+            // Never awaits anything but the socket: `tx` is unbounded, so
+            // the reader keeps draining the connection (and answering its
+            // pings) however long a turn runs.
             while let Some(frame) = source.next().await {
-                let event = match frame {
-                    Ok(Message::Text(raw)) => parse_server_event(&raw),
+                let parsed = match frame {
+                    Ok(Message::Text(raw)) => parse_server_events(&raw),
                     Ok(Message::Binary(bytes)) => {
                         // Vertex sends JSON; some proxies deliver it as
                         // a binary frame. Treat both the same.
                         match std::str::from_utf8(&bytes) {
-                            Ok(raw) => parse_server_event(raw),
-                            Err(_) => ServerEvent::Other,
+                            Ok(raw) => parse_server_events(raw),
+                            Err(_) => Vec::new(),
                         }
                     }
-                    Ok(Message::Close(_)) => break,
-                    Ok(_) => ServerEvent::Other,
+                    Ok(Message::Close(frame)) => {
+                        tracing::info!("transcribe_live: server closed the connection: {frame:?}");
+                        break;
+                    }
+                    Ok(_) => Vec::new(),
                     Err(e) => {
                         tracing::warn!("transcribe_live: websocket read error: {e}");
                         break;
                     }
                 };
 
-                if event == ServerEvent::GoAway {
-                    reader_go_away.store(true, Ordering::Relaxed);
-                    tracing::info!("transcribe_live: goAway received; socket will be recycled");
-                }
-                if event == ServerEvent::Other {
-                    continue;
-                }
-                if tx.send(event).await.is_err() {
-                    break;
+                for event in parsed {
+                    if event == ServerEvent::TurnComplete
+                        && reader_turn_open.load(Ordering::Relaxed)
+                    {
+                        // The client has not ended the turn, so the server
+                        // did: it does this ~222 s into a turn and ignores
+                        // the rest of its audio (see gcp/relay.rs).
+                        reader_server_ended.store(true, Ordering::Relaxed);
+                        tracing::warn!(
+                            "transcribe_live: server ended the turn itself after {}s",
+                            opened_at.elapsed().as_secs()
+                        );
+                    }
+                    if event == ServerEvent::GoAway {
+                        reader_go_away.store(true, Ordering::Relaxed);
+                        tracing::info!(
+                            "transcribe_live: goAway after {}s; socket will be replaced",
+                            opened_at.elapsed().as_secs()
+                        );
+                    }
+                    if tx.send(event).is_err() {
+                        // The session was dropped; nobody is listening.
+                        reader_closed.store(true, Ordering::Relaxed);
+                        return;
+                    }
                 }
             }
+            reader_closed.store(true, Ordering::Relaxed);
         });
 
         // The gate. Nothing may be sent before this clears.
@@ -443,12 +559,16 @@ impl LiveSession {
         // outbound frame through one task is what lets the chunk
         // forwarder and the session owner both "write" concurrently.
         let (outbound, mut outbound_rx) = mpsc::channel::<Outbound>(256);
+        let writer_closed = Arc::clone(&closed);
         let writer = tokio::spawn(async move {
             while let Some(msg) = outbound_rx.recv().await {
                 let frame = msg.to_frame();
                 if let Err(e) = sink.send(Message::Text(frame.to_string())).await {
                     tracing::warn!("transcribe_live: websocket write failed: {e}");
-                    break;
+                    writer_closed.store(true, Ordering::Relaxed);
+                    // Returning drops `outbound_rx`, so every later send
+                    // fails at once instead of queueing into a dead socket.
+                    return;
                 }
             }
             // Channel closed (session dropped): close politely.
@@ -462,6 +582,11 @@ impl LiveSession {
             writer: Some(writer),
             config,
             go_away,
+            closed,
+            opened_at,
+            turn_audio_bytes: Arc::new(AtomicU64::new(0)),
+            turn_open,
+            server_ended,
             in_utterance: false,
         })
     }
@@ -481,6 +606,7 @@ impl LiveSession {
     pub fn audio_sender(&self) -> AudioSender {
         AudioSender {
             outbound: self.outbound.clone(),
+            turn_audio_bytes: Arc::clone(&self.turn_audio_bytes),
         }
     }
 
@@ -489,9 +615,12 @@ impl LiveSession {
         if self.in_utterance {
             return Err(anyhow!("begin_utterance called while already in a turn"));
         }
-        self.send(Outbound::ActivityStart)
-            .await
-            .context("failed to signal activityStart")?;
+        self.server_ended.store(false, Ordering::Relaxed);
+        self.turn_open.store(true, Ordering::Relaxed);
+        if let Err(e) = self.send(Outbound::ActivityStart).await {
+            self.turn_open.store(false, Ordering::Relaxed);
+            return Err(e.context("failed to signal activityStart"));
+        }
         self.in_utterance = true;
         Ok(())
     }
@@ -505,55 +634,97 @@ impl LiveSession {
         if !self.in_utterance {
             return Err(anyhow!("send_audio called outside an utterance"));
         }
-        self.send(Outbound::Audio(pcm16_bytes)).await
+        let len = pcm16_bytes.len() as u64;
+        self.send(Outbound::Audio(pcm16_bytes)).await?;
+        self.turn_audio_bytes.fetch_add(len, Ordering::Relaxed);
+        Ok(())
     }
 
-    /// Close the turn (hotkey up) and collect the final transcript.
+    /// Close the turn (hotkey up) and collect the final transcript, for
+    /// audio that was streamed as it was spoken.
     ///
-    /// Accumulates every final segment the server emits for this turn,
-    /// then returns them joined. Returns `Ok("")` when the model heard
-    /// nothing — the caller's existing too-quiet / no-speech
-    /// classification in `audio/mic_error.rs` owns that case and must
-    /// not be second-guessed here.
-    pub async fn end_utterance(&mut self) -> Result<String> {
+    /// Returns `text: ""` when the model heard nothing — the caller's
+    /// existing too-quiet / no-speech classification in
+    /// `audio/mic_error.rs` owns that case and must not be second-guessed
+    /// here.
+    pub async fn end_utterance(&mut self) -> Result<Turn> {
+        let audio_ms = self.turn_audio_ms();
+        self.end_utterance_with(live_finish_timeout(audio_ms)).await
+    }
+
+    /// Close the turn and wait up to `finish_timeout` for the server to
+    /// confirm it is complete.
+    ///
+    /// The turn ends when the server says so (`turnComplete` or
+    /// `generationComplete`), never on a guess. The pre-Session 66 code
+    /// returned 300 ms after the first final, which on a long dictation
+    /// could be long before the server had finished.
+    pub async fn end_utterance_with(&mut self, finish_timeout: Duration) -> Result<Turn> {
         if !self.in_utterance {
             return Err(anyhow!("end_utterance called outside an utterance"));
         }
+        let mode = self.config.mode;
+        let mut text = String::new();
+
+        // Finals that arrived during the turn are already queued. Apply
+        // them now. A completion signal seen before `activityEnd` cannot
+        // be the end of this turn, so it is logged and ignored rather
+        // than allowed to end the wait early.
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                ServerEvent::Final(segment) => apply_final(mode, &mut text, segment),
+                ServerEvent::TurnComplete => {
+                    tracing::warn!("transcribe_live: turn completion before activityEnd; ignored")
+                }
+                _ => {}
+            }
+        }
+
+        // Cleared before activityEnd is queued, so the completion that
+        // answers it is never mistaken for the server ending the turn.
+        self.turn_open.store(false, Ordering::Relaxed);
         self.send(Outbound::ActivityEnd)
             .await
             .context("failed to signal activityEnd")?;
         self.in_utterance = false;
+        self.turn_audio_bytes.store(0, Ordering::Relaxed);
 
-        let mut segments: Vec<String> = Vec::new();
-        let overall = tokio::time::Instant::now() + FINISH_TIMEOUT;
-
-        loop {
-            // Once we have something, only wait a short settle window
-            // for sibling segments. Before that, wait up to the overall
-            // deadline.
-            let wait = if segments.is_empty() {
-                overall.saturating_duration_since(tokio::time::Instant::now())
-            } else {
-                FINAL_SETTLE
-            };
+        let deadline = tokio::time::Instant::now() + finish_timeout;
+        let mut complete = false;
+        while !complete {
+            let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
             if wait.is_zero() {
                 break;
             }
-
             match tokio::time::timeout(wait, self.events.recv()).await {
-                Ok(Some(ServerEvent::Final(text))) => segments.push(text),
-                Ok(Some(ServerEvent::Interim(_))) => continue,
-                Ok(Some(ServerEvent::GoAway)) => continue,
-                Ok(Some(_)) => continue,
-                // Channel closed: reader ended. Return what we have.
+                Ok(Some(ServerEvent::Final(segment))) => apply_final(mode, &mut text, segment),
+                Ok(Some(ServerEvent::TurnComplete)) => complete = true,
+                Ok(Some(_)) => {}
+                // Reader ended: the socket closed before the turn did.
                 Ok(None) => break,
-                // Settle window elapsed with at least one segment, or
-                // the overall deadline elapsed with none.
+                // Deadline passed without a completion.
                 Err(_) => break,
             }
         }
+        // Anything the reader queued in the same instant as the
+        // completion. Frames arrive in order, so this is normally empty.
+        while let Ok(event) = self.events.try_recv() {
+            if let ServerEvent::Final(segment) = event {
+                apply_final(mode, &mut text, segment);
+            }
+        }
 
-        Ok(segments.join(" ").trim().to_string())
+        if !complete {
+            tracing::warn!(
+                "transcribe_live: turn not confirmed complete within {}s (socket closed: {})",
+                finish_timeout.as_secs(),
+                self.is_closed()
+            );
+        }
+        Ok(Turn {
+            text: text.trim().to_string(),
+            complete,
+        })
     }
 
     /// Abandon the turn without waiting for a transcript. Used when we
@@ -561,12 +732,36 @@ impl LiveSession {
     /// we stop billing without paying for a guaranteed-bad result.
     pub async fn abort_utterance(&mut self) {
         if self.in_utterance {
+            self.turn_open.store(false, Ordering::Relaxed);
             let _ = self.send(Outbound::ActivityEnd).await;
             self.in_utterance = false;
         }
+        self.turn_audio_bytes.store(0, Ordering::Relaxed);
         // Drain whatever is buffered so a stale final from this turn
         // can't leak into the next one.
         while self.events.try_recv().is_ok() {}
+    }
+
+    /// True when the server completed the current turn before the client
+    /// ended it. Audio sent after that point is ignored by the server.
+    pub fn server_ended_turn(&self) -> bool {
+        self.server_ended.load(Ordering::Relaxed)
+    }
+
+    /// Milliseconds of audio queued in the current turn.
+    pub fn turn_audio_ms(&self) -> u64 {
+        self.turn_audio_bytes.load(Ordering::Relaxed) / BYTES_PER_MS
+    }
+
+    /// True once the socket can no longer carry a turn: a read or write
+    /// failed, or the server closed it.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Relaxed)
+    }
+
+    /// Time since the connection was opened.
+    pub fn age(&self) -> Duration {
+        self.opened_at.elapsed()
     }
 
     /// Close the socket politely.
@@ -614,6 +809,101 @@ impl Drop for LiveSession {
         // `outbound` drops, its `recv()` returns `None` and it sends a
         // Close frame before exiting on its own.
         self.reader.abort();
+    }
+}
+
+/// Opt-in measurement against the real service. Ignored by default.
+#[cfg(test)]
+#[path = "probe.rs"]
+mod probe;
+
+/// A local WebSocket server that speaks just enough of the Live API to
+/// exercise `LiveSession` and `gcp::relay` end to end, without
+/// credentials or network.
+#[cfg(test)]
+pub(crate) mod mock {
+    use super::*;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio_tungstenite::WebSocketStream;
+
+    pub type ServerWs = WebSocketStream<TcpStream>;
+
+    /// Accept one connection, answer `setup` with `setupComplete`, then
+    /// hand the socket to `script`. Returns the URL to dial.
+    pub async fn serve<F, Fut>(script: F) -> String
+    where
+        F: FnOnce(ServerWs) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let setup = ws.next().await.unwrap().unwrap();
+            assert!(setup.to_text().unwrap().contains("\"setup\""));
+            send(&mut ws, json!({ "setupComplete": {} })).await;
+            script(ws).await;
+        });
+        format!("ws://{addr}")
+    }
+
+    /// Dial a mock server the way production dials Vertex.
+    pub async fn connect(url: &str, mode: TranscribeMode) -> Result<LiveSession> {
+        let config = SessionConfig {
+            mode,
+            language_codes: vec![],
+            custom_vocabulary: vec![],
+        };
+        LiveSession::open_at(url, "token", "proj", config).await
+    }
+
+    pub async fn send(ws: &mut ServerWs, v: Value) {
+        let _ = ws.send(Message::Text(v.to_string())).await;
+    }
+
+    pub fn final_frame(text: &str) -> Value {
+        json!({ "serverContent": { "inputTranscription": { "text": text } } })
+    }
+
+    pub fn complete_frame() -> Value {
+        json!({ "serverContent": { "turnComplete": true } })
+    }
+
+    /// What one client frame was.
+    pub enum Client {
+        Audio(Vec<u8>),
+        ActivityStart,
+        ActivityEnd,
+        Gone,
+    }
+
+    pub async fn next(ws: &mut ServerWs) -> Client {
+        loop {
+            let Some(Ok(msg)) = ws.next().await else {
+                return Client::Gone;
+            };
+            if msg.is_close() {
+                return Client::Gone;
+            }
+            let Ok(raw) = msg.to_text() else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(raw) else {
+                continue;
+            };
+            let input = &v["realtimeInput"];
+            if input.get("activityStart").is_some() {
+                return Client::ActivityStart;
+            }
+            if input.get("activityEnd").is_some() {
+                return Client::ActivityEnd;
+            }
+            if let Some(data) = input["audio"]["data"].as_str() {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .unwrap_or_default();
+                return Client::Audio(bytes);
+            }
+        }
     }
 }
 
@@ -712,6 +1002,15 @@ mod tests {
     }
 
     #[test]
+    fn finish_timeouts_scale_with_turn_length() {
+        assert_eq!(live_finish_timeout(0), Duration::from_secs(20));
+        assert_eq!(live_finish_timeout(300_000), Duration::from_secs(50));
+        assert_eq!(live_finish_timeout(3_600_000), Duration::from_secs(120));
+        // A burst may be processed no faster than real time.
+        assert_eq!(replay_finish_timeout(240_000), Duration::from_secs(270));
+    }
+
+    #[test]
     fn mode_wire_values_are_exact() {
         assert_eq!(TranscribeMode::Verbatim.as_wire(), "VERBATIM");
         assert_eq!(TranscribeMode::Smart.as_wire(), "SMART");
@@ -757,8 +1056,8 @@ mod tests {
     #[test]
     fn parses_setup_complete() {
         assert_eq!(
-            parse_server_event(r#"{"setupComplete":{}}"#),
-            ServerEvent::SetupComplete
+            parse_server_events(r#"{"setupComplete":{}}"#),
+            vec![ServerEvent::SetupComplete]
         );
     }
 
@@ -766,48 +1065,104 @@ mod tests {
     fn parses_final_transcript() {
         let raw = r#"{"serverContent":{"inputTranscription":{"text":"hello there"}}}"#;
         assert_eq!(
-            parse_server_event(raw),
-            ServerEvent::Final("hello there".to_string())
+            parse_server_events(raw),
+            vec![ServerEvent::Final("hello there".to_string())]
         );
     }
 
     #[test]
-    fn parses_interim_transcript() {
+    fn interim_transcripts_are_not_queued() {
+        // PoPo never shows them, and queueing them is what stalled the
+        // reader on long dictations.
         let raw = r#"{"serverContent":{"interimInputTranscription":{"text":"hel"}}}"#;
-        assert_eq!(
-            parse_server_event(raw),
-            ServerEvent::Interim("hel".to_string())
-        );
+        assert!(parse_server_events(raw).is_empty());
     }
 
     #[test]
-    fn final_wins_when_both_are_present() {
+    fn final_is_kept_when_an_interim_shares_the_frame() {
         let raw = r#"{"serverContent":{"interimInputTranscription":{"text":"partial"},
                        "inputTranscription":{"text":"complete"}}}"#;
         assert_eq!(
-            parse_server_event(raw),
-            ServerEvent::Final("complete".to_string())
+            parse_server_events(raw),
+            vec![ServerEvent::Final("complete".to_string())]
+        );
+    }
+
+    #[test]
+    fn parses_turn_and_generation_completion() {
+        assert_eq!(
+            parse_server_events(r#"{"serverContent":{"turnComplete":true}}"#),
+            vec![ServerEvent::TurnComplete]
+        );
+        assert_eq!(
+            parse_server_events(r#"{"serverContent":{"generationComplete":true}}"#),
+            vec![ServerEvent::TurnComplete]
+        );
+        assert_eq!(
+            parse_server_events(
+                r#"{"serverContent":{"generationComplete":true,"turnComplete":true}}"#
+            ),
+            vec![ServerEvent::TurnComplete],
+            "one frame, one completion"
+        );
+        assert!(parse_server_events(r#"{"serverContent":{"turnComplete":false}}"#).is_empty());
+    }
+
+    #[test]
+    fn a_final_and_its_completion_in_one_frame_keep_their_order() {
+        let raw =
+            r#"{"serverContent":{"inputTranscription":{"text":"last words"},"turnComplete":true}}"#;
+        assert_eq!(
+            parse_server_events(raw),
+            vec![
+                ServerEvent::Final("last words".to_string()),
+                ServerEvent::TurnComplete
+            ]
         );
     }
 
     #[test]
     fn parses_go_away() {
         assert_eq!(
-            parse_server_event(r#"{"goAway":{"timeLeft":"60s"}}"#),
-            ServerEvent::GoAway
+            parse_server_events(r#"{"goAway":{"timeLeft":"60s"}}"#),
+            vec![ServerEvent::GoAway]
         );
     }
 
     #[test]
     fn empty_transcript_text_is_not_a_segment() {
         let raw = r#"{"serverContent":{"inputTranscription":{"text":""}}}"#;
-        assert_eq!(parse_server_event(raw), ServerEvent::Other);
+        assert!(parse_server_events(raw).is_empty());
+        let unset = r#"{"serverContent":{"inputTranscription":{}}}"#;
+        assert!(parse_server_events(unset).is_empty());
     }
 
     #[test]
     fn malformed_json_is_tolerated() {
-        assert_eq!(parse_server_event("not json at all"), ServerEvent::Other);
-        assert_eq!(parse_server_event(""), ServerEvent::Other);
+        assert!(parse_server_events("not json at all").is_empty());
+        assert!(parse_server_events("").is_empty());
+    }
+
+    #[test]
+    fn smart_finals_replace_and_verbatim_finals_append() {
+        let mut smart = String::new();
+        apply_final(TranscribeMode::Smart, &mut smart, "Hello.".into());
+        apply_final(
+            TranscribeMode::Smart,
+            &mut smart,
+            "Hello. How are you?".into(),
+        );
+        assert_eq!(smart, "Hello. How are you?");
+
+        let mut verbatim = String::new();
+        apply_final(TranscribeMode::Verbatim, &mut verbatim, " hello ".into());
+        apply_final(TranscribeMode::Verbatim, &mut verbatim, "  ".into());
+        apply_final(
+            TranscribeMode::Verbatim,
+            &mut verbatim,
+            "how are you".into(),
+        );
+        assert_eq!(verbatim, "hello how are you");
     }
 
     #[test]
@@ -837,5 +1192,165 @@ mod tests {
         // be Clone + Send. This is a compile-time assertion.
         fn assert_clone_send<T: Clone + Send + 'static>() {}
         assert_clone_send::<AudioSender>();
+    }
+
+    use super::mock;
+
+    fn verbatim() -> SessionConfig {
+        cfg(TranscribeMode::Verbatim)
+    }
+
+    /// 100 ms of 16 kHz PCM-16.
+    fn chunk() -> Vec<u8> {
+        vec![0u8; 3_200]
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_long_turn_under_an_interim_flood_is_transcribed_in_full() {
+        // The Session 66 failure: the server streams interim hypotheses
+        // for the whole turn. The old reader queued them into a 64-slot
+        // channel nobody drained until release, stopped reading the
+        // socket, and the transcript came back cut short. Here 300
+        // chunks draw 6,000 interims (~12 MB), and the last two finals
+        // arrive 700 ms apart after activityEnd, which the old 300 ms
+        // settle window also cut off.
+        let url = mock::serve(|mut ws| async move {
+            let filler = "x".repeat(2_000);
+            let mut audio = 0;
+            loop {
+                match mock::next(&mut ws).await {
+                    mock::Client::Audio(_) => {
+                        audio += 1;
+                        for _ in 0..20 {
+                            let interim = json!({ "serverContent": {
+                                "interimInputTranscription": { "text": filler } } });
+                            mock::send(&mut ws, interim).await;
+                        }
+                        if audio % 50 == 0 {
+                            let part = format!("part{}", audio / 50);
+                            mock::send(&mut ws, mock::final_frame(&part)).await;
+                        }
+                    }
+                    mock::Client::ActivityEnd => {
+                        tokio::time::sleep(Duration::from_millis(700)).await;
+                        mock::send(&mut ws, mock::final_frame("almost")).await;
+                        tokio::time::sleep(Duration::from_millis(700)).await;
+                        mock::send(&mut ws, mock::final_frame("done")).await;
+                        mock::send(&mut ws, mock::complete_frame()).await;
+                    }
+                    mock::Client::ActivityStart => {}
+                    mock::Client::Gone => return,
+                }
+            }
+        })
+        .await;
+
+        let mut session = LiveSession::open_at(&url, "token", "proj", verbatim())
+            .await
+            .unwrap();
+        session.begin_utterance().await.unwrap();
+        let sender = session.audio_sender();
+        for _ in 0..300 {
+            sender.send_audio(chunk()).await.unwrap();
+        }
+        assert_eq!(session.turn_audio_ms(), 30_000);
+
+        let turn = tokio::time::timeout(Duration::from_secs(30), session.end_utterance())
+            .await
+            .expect("end_utterance hung")
+            .unwrap();
+        assert!(turn.complete);
+        assert_eq!(turn.text, "part1 part2 part3 part4 part5 part6 almost done");
+        session.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn smart_mode_returns_only_the_latest_cumulative_text() {
+        let url = mock::serve(|mut ws| async move {
+            loop {
+                match mock::next(&mut ws).await {
+                    mock::Client::ActivityEnd => {
+                        mock::send(&mut ws, mock::final_frame("First point.")).await;
+                        mock::send(&mut ws, mock::final_frame("First point. Second point.")).await;
+                        mock::send(&mut ws, mock::complete_frame()).await;
+                    }
+                    mock::Client::Gone => return,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+
+        let mut session = LiveSession::open_at(&url, "t", "p", cfg(TranscribeMode::Smart))
+            .await
+            .unwrap();
+        session.begin_utterance().await.unwrap();
+        session.send_audio(chunk()).await.unwrap();
+        let turn = session.end_utterance().await.unwrap();
+        assert_eq!(
+            turn,
+            Turn {
+                text: "First point. Second point.".into(),
+                complete: true
+            }
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_turn_the_server_never_completes_is_reported_incomplete() {
+        let url = mock::serve(|mut ws| async move {
+            loop {
+                match mock::next(&mut ws).await {
+                    mock::Client::ActivityEnd => {
+                        mock::send(&mut ws, mock::final_frame("only half")).await;
+                    }
+                    mock::Client::Gone => return,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+
+        let mut session = LiveSession::open_at(&url, "t", "p", verbatim())
+            .await
+            .unwrap();
+        session.begin_utterance().await.unwrap();
+        session.send_audio(chunk()).await.unwrap();
+        let turn = session
+            .end_utterance_with(Duration::from_millis(800))
+            .await
+            .unwrap();
+        assert_eq!(turn.text, "only half");
+        assert!(
+            !turn.complete,
+            "a missing turnComplete must not look finished"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_connection_dropped_mid_turn_is_detected() {
+        let url = mock::serve(|mut ws| async move {
+            for _ in 0..3 {
+                let _ = mock::next(&mut ws).await;
+            }
+            let _ = ws.close(None).await;
+        })
+        .await;
+
+        let mut session = LiveSession::open_at(&url, "t", "p", verbatim())
+            .await
+            .unwrap();
+        session.begin_utterance().await.unwrap();
+        let sender = session.audio_sender();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !session.is_closed() && std::time::Instant::now() < deadline {
+            let _ = sender.send_audio(chunk()).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(session.is_closed());
+        match session.end_utterance_with(Duration::from_secs(1)).await {
+            Ok(turn) => assert!(!turn.complete),
+            Err(_) => {} // activityEnd could not even be sent
+        }
     }
 }

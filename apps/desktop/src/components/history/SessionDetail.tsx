@@ -18,6 +18,15 @@ import { saveSession } from "../../lib/firestore";
 import { trackSync } from "../../store/syncLogStore";
 import { resolveCloudAudioUrl } from "../../lib/cloudAudio";
 import { computeWavPeaks } from "../../lib/wav-peaks";
+import {
+  audioFormatOfPath,
+  audioMimeType,
+  readLocalAudio,
+} from "../../lib/audio-format";
+import { findCorrections } from "../../lib/vocab-learning";
+import { useVocabularyCandidatesStore } from "../../store/vocabularyCandidatesStore";
+import { useVocabularySuggestions } from "../../hooks/useVocabularySuggestions";
+import VocabularySuggestions from "../shared/VocabularySuggestions";
 
 /**
  * Resolved cloud download URLs, cached for the window's lifetime.
@@ -114,6 +123,23 @@ export default function SessionDetail({
   const [editing, setEditing] = useState(false);
   const [draftTranscript, setDraftTranscript] = useState("");
 
+  // Dictionary suggestions raised by the last saved edit of THIS session
+  // (ROADMAP #10). Holds lowercase terms; the candidates themselves come
+  // from the store, so Add or Don't suggest removes them here at once.
+  const [suggestedTerms, setSuggestedTerms] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const {
+    pending: pendingSuggestions,
+    known: knownTerms,
+    atCap: dictionaryFull,
+    add: addSuggestion,
+    dismiss: dismissSuggestion,
+  } = useVocabularySuggestions();
+  const suggestionsHere = pendingSuggestions.filter((c) =>
+    suggestedTerms.has(c.term.toLowerCase()),
+  );
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
   const audioBytesRef = useRef<ArrayBuffer | null>(null);
@@ -173,18 +199,19 @@ export default function SessionDetail({
       if (session.audioStoragePath) {
         setLoadingAudio(true);
         try {
-          const bytes = await invoke<number[]>("cmd_read_audio_bytes", {
-            path: session.audioStoragePath,
-          });
+          const u8 = await readLocalAudio(session.audioStoragePath);
           if (cancelled) return;
-          if (!bytes || bytes.length === 0) {
+          if (u8.length === 0) {
             setAudioError("Audio file is empty.");
             return;
           }
-          const u8 = new Uint8Array(bytes);
-          // Copy buffer for the Web Audio decoder (can't share with Blob).
+          // Keep a copy for the in-browser WAV peak parser. It only reads
+          // PCM WAV (returns null for anything else), so Opus recordings
+          // fall through to the Rust peaks command below.
           audioBytesRef.current = u8.slice().buffer;
-          const blob = new Blob([u8], { type: "audio/wav" });
+          const blob = new Blob([u8], {
+            type: audioMimeType(audioFormatOfPath(session.audioStoragePath)),
+          });
           const url = URL.createObjectURL(blob);
           blobUrlRef.current = url;
           setAudioSrc(url);
@@ -225,23 +252,23 @@ export default function SessionDetail({
   // ArrayBuffer copy chain was fragile), leaving peaks as null and
   // the waveform as a static placeholder.
   //
-  // The Rust command reads the WAV file natively with `hound`,
-  // computes peak-per-bucket, normalizes to 0..1, and returns a tiny
-  // JSON array of 64 floats. Zero Web Audio, zero decoding fragility.
+  // The Rust command decodes the recording natively (Ogg Opus with
+  // `opus-rs`, or a legacy WAV with `hound`), computes peak-per-bucket,
+  // normalizes to 0..1, and returns a tiny JSON array of floats. Zero
+  // Web Audio, zero decoding fragility.
   useEffect(() => {
     let cancelled = false;
 
     // Peak sources, in order:
     //   1. Bytes already in memory. Set by the local-path branch above,
     //      which reads through Rust (`cmd_read_audio_bytes`) and is not
-    //      subject to CORS.
+    //      subject to CORS. Only a legacy WAV parses here; Opus bytes
+    //      return null and fall through to 2.
     //   2. The Rust peaks command, when a local path exists.
-    //   3. Nothing. Cloud-only recordings have no local file, and the
-    //      webview cannot fetch the Firebase URL because the bucket sends
-    //      no `Access-Control-Allow-Origin` header. Playback still works
-    //      because media elements are exempt from CORS. Fixing the
-    //      waveform for these needs either CORS configured on the bucket
-    //      or a Rust-side download with strict host and path validation.
+    //   3. The Rust cloud peaks command, for recordings that exist only
+    //      in Firebase Storage. The webview cannot fetch those bytes
+    //      itself because the bucket sends no `Access-Control-Allow-Origin`
+    //      header (playback still works: media elements are exempt).
     void (async () => {
       const buffer = audioBytesRef.current;
       if (buffer) {
@@ -371,6 +398,17 @@ export default function SessionDetail({
   const handleSaveEdit = () => {
     const newText = draftTranscript.trim();
     if (!newText) return; // don't allow empty transcripts
+
+    // Vocabulary learning (ROADMAP #10). Compare against what the user
+    // saw and edited, which is the same text beginEdit loaded.
+    const before = session.formattedTranscript ?? session.rawTranscript;
+    if (before !== newText) {
+      const ready = useVocabularyCandidatesStore
+        .getState()
+        .record(findCorrections(before, newText), session.id, knownTerms);
+      setSuggestedTerms(new Set(ready.map((c) => c.term.toLowerCase())));
+    }
+
     const updated: Session = {
       ...session,
       rawTranscript: newText,
@@ -521,6 +559,15 @@ export default function SessionDetail({
             />
           )}
         </div>
+
+        {!editing && (
+          <VocabularySuggestions
+            candidates={suggestionsHere}
+            onAdd={addSuggestion}
+            onDismiss={dismissSuggestion}
+            addDisabled={dictionaryFull}
+          />
+        )}
       </div>
     </div>
   );

@@ -7,6 +7,8 @@
 
 pub mod capture;
 pub mod mic_error;
+pub mod opus;
 pub mod pcm;
 pub mod processor;
+pub mod recovery;
 pub mod storage;
