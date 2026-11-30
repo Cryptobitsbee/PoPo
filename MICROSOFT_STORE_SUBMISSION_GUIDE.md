@@ -33,7 +33,7 @@ Make sure these are ready BEFORE you open Partner Center:
 | 1 | **Microsoft Developer Account** | Required | One-time fee: $19 (individual) or $99 (company). Sign up at [Partner Center](https://partner.microsoft.com/dashboard). |
 | 2 | **MSIX Package Built** | Required | Run `pnpm --filter desktop tauri build`. You need the `.msix` or `.msixbundle` file from `src-tauri/target/release/bundle/msix/`. |
 | 3 | **App Manifest Correct** | Required | Check `tauri.conf.json` → `identifier` = `ai.popo.desktop`, `productName` = `PoPo`, version matches what you want to publish. |
-| 4 | **Privacy Policy URL** | Required | PoPo collects/transmits personal data (Firebase Auth, GCP Speech-to-Text, optional cloud sync). You **MUST** provide a privacy policy URL. See section 3.3. |
+| 4 | **Privacy Policy URL** | Required | PoPo collects/transmits personal data (Firebase Auth, voice audio to Vertex AI for transcription, optional cloud sync). You **MUST** provide a privacy policy URL. See section 3.3. |
 | 5 | **Screenshots (4+ recommended)** | Required | At least 1 screenshot mandatory. 4+ recommended. Size: 1366×768 or 1920×1080 (16:9). PNG or JPEG. See section 3.6. |
 | 6 | **Store Logo (300×300 PNG)** | Required | A square icon. Use your existing `icons/128x128.png` but upscale cleanly to 300×300. |
 | 7 | **Support Email** | Required for company accounts | An email address for users to contact you. |
@@ -91,7 +91,7 @@ This is where most people get stuck. Here's exactly what to fill:
 
 | Field | What to Fill | Notes |
 |-------|-------------|-------|
-| **Privacy policy URL** | **REQUIRED** — You MUST have this. | PoPo collects: Firebase Auth data, optional cloud-synced history/settings, audio sent to Google Cloud Speech-to-Text, transcripts sent to Gemini. See section 3.3 for what URL to use. |
+| **Privacy policy URL** | **REQUIRED** — You MUST have this. | PoPo collects: Firebase Auth data, optional cloud-synced history/settings, audio sent to Gemini 3.5 Transcribe Live on Vertex AI, transcripts sent to Gemini for optional formatting. See section 3.3 for what URL to use. |
 | **Website** | Optional but recommended | Your GitHub repo URL: `https://github.com/Ganesh540-crypto/PoPo` or a landing page if you have one. |
 | **Support contact info** | **Required if company account** | Your email address where users can reach you for support. |
 | **Contact details** | **Required for company accounts** | Business address, contact person, etc. |
@@ -218,7 +218,7 @@ PoPo is a system-level AI voice dictation tool for Windows. Hold Ctrl+Shift+Spac
 Key Features:
 • One global hotkey works everywhere — Gmail, VS Code, Slack, Notepad, anywhere you type
 • Lives quietly in your system tray with a barely-visible ambient pill at the bottom of your screen
-• Powered by Google Chirp 3 Speech-to-Text — supports English, Hindi, Telugu, Tamil, Spanish, French, German, Japanese, and 100+ more languages with auto-detection
+• Powered by Google Gemini 3.5 Transcribe Live — 86 languages including English, Hindi, Spanish, French, German and Japanese, with automatic language detection and mid-sentence language switching
 • Modes — create reusable AI post-processing prompts (Casual, Professional, Email, Code, or your own)
 • Optional cloud sync — sign in with Google to keep history, settings, and modes across all your devices
 • Privacy-first — the microphone only opens during active dictation. Raw audio retention is off by default. Audio goes directly from your machine to your own Google Cloud project — never through a middleman.
@@ -241,7 +241,7 @@ Initial release. Core features: voice dictation, AI transcript polishing, cloud 
 #### App Features (Optional but Recommended)
 ```
 • Global hotkey dictation (push-to-talk or toggle mode)
-• Google Chirp 3 real-time speech recognition
+• Real-time transcription with Google Gemini 3.5 Transcribe Live
 • Gemini AI transcript formatting
 • Custom dictation modes with per-app bindings
 • Session history with search and export
@@ -338,7 +338,7 @@ SETUP INSTRUCTIONS FOR TESTERS:
 2. To test full dictation:
    a. Open PoPo → Settings → GCP Setup → Run setup wizard
    b. The wizard links directly to Google Cloud Console pages
-   c. Create a service account with "Speech-to-Text Client" role
+   c. Enable the Vertex AI API and create a service account with the "Vertex AI User" (`roles/aiplatform.user`) role
    d. Download the JSON key and point PoPo to it
    e. Enter your GCP project ID
    f. Click "Test Connection" to verify
@@ -386,8 +386,8 @@ Microsoft Store categories:
 **PoPo handles personal data:**
 - Firebase Auth → email, display name, photo URL
 - Firestore → session transcripts, user settings, modes, snippets
-- Firebase Storage → audio WAV files (optional)
-- Google Cloud Speech-to-Text → voice audio
+- Firebase Storage → audio recordings, Ogg Opus (optional, Store audio)
+- Google Vertex AI (Gemini 3.5 Transcribe Live) → voice audio
 - Gemini API → transcript text + system prompts
 
 **Microsoft REQUIRES a privacy policy URL if your app collects personal information.** No privacy policy = automatic certification rejection.
@@ -411,7 +411,7 @@ Last updated: July 2026
 
 ## What data we collect
 - **Account info:** If you sign in with Google, we collect your email, name, and profile photo via Firebase Authentication.
-- **Dictation data:** Your voice audio is sent directly to Google Cloud Speech-to-Text in YOUR configured Google Cloud project.
+- **Dictation data:** Your voice audio is sent directly to Gemini 3.5 Transcribe Live on Vertex AI in YOUR configured Google Cloud project.
 - **Transcripts:** Your dictated text is stored locally. If you enable cloud sync, transcripts are stored in YOUR Firebase account under YOUR user ID.
 - **Settings & modes:** Your preferences and custom AI modes sync to YOUR Firebase account if signed in.
 - **Audio files:** Optional. Only if you enable "Store audio" in Settings.
@@ -424,7 +424,7 @@ Last updated: July 2026
 
 ## Third-party services
 - Google Firebase (Auth, Firestore, Storage)
-- Google Cloud Speech-to-Text
+- Google Vertex AI (Gemini 3.5 Transcribe Live)
 - Google Gemini / Vertex AI (optional, for transcript formatting)
 
 ## Data deletion
@@ -556,7 +556,7 @@ PoPo is a system-level AI voice dictation tool for Windows. Hold Ctrl+Shift+Spac
 Key Features:
 • One global hotkey works everywhere — Gmail, VS Code, Slack, Notepad, anywhere you type
 • Lives quietly in your system tray with a barely-visible ambient pill at the bottom of your screen
-• Powered by Google Chirp 3 Speech-to-Text — supports 100+ languages with auto-detection
+• Powered by Google Gemini 3.5 Transcribe Live — 86 languages with automatic detection
 • Modes — create reusable AI post-processing prompts (Casual, Professional, Email, Code, or your own)
 • Optional cloud sync — sign in with Google to keep history, settings, and modes across devices
 • Privacy-first — microphone only opens during active dictation. Raw audio retention is off by default.
@@ -599,7 +599,7 @@ Last updated: July 2026
 
 ## Data We Collect
 - **Account:** Email, name, photo via Firebase Auth (optional sign-in).
-- **Audio:** Voice sent to YOUR Google Cloud Speech-to-Text project.
+- **Audio:** Voice sent to Vertex AI in YOUR Google Cloud project.
 - **Transcripts:** Stored locally. Synced to YOUR Firebase if signed in.
 - **Settings:** Preferences sync to YOUR Firebase if signed in.
 
@@ -609,7 +609,7 @@ Last updated: July 2026
 - No screenshots or idle mic capture.
 
 ## Third Parties
-Google Firebase, Google Cloud Speech-to-Text, Google Gemini (optional).
+Google Firebase, Google Vertex AI (Gemini 3.5 Transcribe Live), Google Gemini (optional formatting).
 
 ## Deletion
 Settings → Account → Delete all my data.

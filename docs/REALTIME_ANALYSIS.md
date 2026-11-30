@@ -1,3 +1,13 @@
+> # SUPERSEDED (Session 66)
+>
+> Describes the Chirp 3 `StreamingRecognize` pipeline and its batch
+> `Recognize` fallback, both deleted in Session 65. The current engine has
+> one transport and **no batch fallback**: a failed Live API session fails
+> closed with an error naming the Vertex AI API and `roles/aiplatform.user`.
+> The log lines to watch today are `transcribe_live: session ready`,
+> `streaming: first chunk sent`, `forwarder joined`, and
+> `transcript returned`. Current reference: `docs/GEMINI_TRANSCRIBE_LIVE.md`.
+
 # Real-time streaming analysis (Session 29)
 
 > Is popo doing real-time speech recognition, or buffering + batch uploading?

@@ -26,7 +26,7 @@ v0.1 ships.
 1. Install the latest NSIS build of popo (`pnpm tauri build` →
    `target/release/bundle/nsis/popo_*-setup.exe`).
 2. Complete the GCP setup wizard (Settings → GCP Setup → Run setup
-   wizard) so real Chirp transcription runs, not the guidance fallback.
+   wizard) so real transcription runs, not the guidance fallback.
 3. Open `%APPDATA%\popo\logs\paste.log` in a separate window (tail it
    with `Get-Content paste.log -Wait` in PowerShell).
 4. For each row in §3:

@@ -91,11 +91,16 @@ src-tauri/src/
 │   └── settings.rs
 ├── audio/
 │   ├── capture.rs           // cpal stream → bounded mpsc
-│   └── processor.rs         // rubato resample 16k mono, waveform buckets
+│   ├── pcm.rs               // hand-rolled resample to 16k mono + PCM-16 (rubato removed)
+│   ├── processor.rs         // waveform buckets
+│   ├── recovery.rs          // crash-safe PCM-16 journal of the dictation in progress
+│   ├── opus.rs              // Ogg Opus encode (storage) + decode (waveform peaks)
+│   └── storage.rs           // Store audio: {id}.opus, 16 kHz mono ~24 kb/s
 ├── gcp/
 │   ├── auth.rs              // gcp-auth service-account token cache
-│   ├── client.rs            // tonic channel builder with TLS
-│   └── chirp.rs             // StreamingRecognize send+recv task
+│   ├── transcribe_live.rs   // Live API WebSocket client (replaced client.rs + chirp.rs)
+│   ├── gemini.rs            // Flash-Lite polish (AI Studio / Vertex)
+│   └── cost.rs              // token-based cost estimate
 ├── tray/mod.rs
 ├── hotkey/mod.rs            // plugin wiring + hold/release edge detection
 ├── focus/windows.rs         // GetForegroundWindow, SetForegroundWindow, paste chain
@@ -106,28 +111,34 @@ src-tauri/src/
 
 - `cpal` input callback is OS-owned and synchronous; we push samples to a
   `tokio::sync::mpsc` ring (bounded, backpressure = drop-oldest).
-- Resampler runs on `spawn_blocking` (SIMD-heavy, no await points).
-- gRPC send stream is `spawn` on the runtime; consumes resampled chunks.
-- gRPC recv stream is a sibling `spawn`; translates recognition events to
-  internal app-state transitions and Tauri events.
+- A chunk-forwarder task ticks every 100 ms, resamples new samples to
+  16 kHz (`audio/pcm.rs`), and queues them through an `AudioSender`.
+- `LiveSession` owns a writer task (sole owner of the WebSocket sink) and
+  a reader task that parses `serverContent` transcription events. Both are
+  plain `spawn`s on the runtime. (Session 65; replaced the gRPC send/recv
+  stream pair.)
 - Paste + Win32 focus manipulation runs on `spawn_blocking` to avoid
   stalling the runtime during the 150ms-ish paste critical section.
 
 ### Why not async-std, smol, or raw threads?
 
-- `tonic` is Tokio-native. Mixing runtimes is painful.
-- Raw `std::thread` is fine for cpal's callback shim, but gRPC streaming
-  demands a futures executor. Tokio covers both needs.
+- `tokio-tungstenite`, `reqwest` and Tauri are all Tokio-native. Mixing
+  runtimes is painful. (Originally argued for `tonic`, removed in Session 65.)
+- Raw `std::thread` is fine for cpal's callback shim, but a bidirectional
+  streaming socket demands a futures executor. Tokio covers both needs.
 
 ## 4. Audio pipeline
 
 ### Decision: cpal default WASAPI shared-mode, resampled to 16kHz mono PCM16
 
 - cpal picks the system default input; exposes channel count and sample rate.
-- Resample to 16kHz mono via `rubato::SincFixedIn` (quality Medium, Kaiser
-  window). Typical CPU usage in our test rig is <1% of one core.
-- Send 100ms frames (1600 samples) to `StreamingRecognize`. Google's docs
-  recommend 100ms chunks for balanced latency/throughput.
+- Resample to 16kHz mono with the hand-rolled resampler in `audio/pcm.rs`.
+  (`rubato::SincFixedIn` was the original plan; it was removed after its
+  chunk-size requirements caused a runtime panic in Session 15.)
+- Send on a 100 ms tick as base64 `realtimeInput.audio` JSON frames,
+  split into sub-chunks of at most 25,600 bytes (800 ms at 16 kHz PCM-16)
+  so a large first tick of buffered audio doesn't become one oversized
+  frame.
 - Waveform: decimate to 40ms windows, compute 16-bucket RMS for bar
   heights. Cheaper than FFT; visually indistinguishable for our use case.
 
@@ -140,8 +151,9 @@ src-tauri/src/
 - **Exclusive-mode WASAPI** — requires the device be free of other apps.
   Dictation while Zoom is open or YouTube is playing is a core use case;
   exclusive-mode breaks that.
-- **24kHz or 48kHz to GCP** — Chirp models are trained on 16k. Higher
-  rates don't improve accuracy and cost bandwidth.
+- **24kHz or 48kHz to GCP** — the Live API's input audio is natively
+  16 kHz PCM-16. It will resample other rates, but higher rates add
+  bandwidth and latency without improving accuracy.
 
 ## 5. Speech-to-Text
 
@@ -226,6 +238,18 @@ before close; PoPo finishes the current turn then reopens. **Session
 resumption is deliberately disabled** — it works by server-side caching
 audio and text, which is incompatible with PoPo's privacy posture.
 
+As built (Session 66): the server also ends a single turn by itself
+about 222 s after it starts (measured; not documented), and closes the
+connection if audio arrives faster than ~4x real time. Dictations are
+therefore carried by `gcp/relay.rs`: one socket and one turn per
+~2.5–3.25 minute segment, cut at pauses, with the next socket opened
+ahead of time. A `goAway` makes the relay switch sockets early. A single
+dictation is capped at **2 hours** (`MAX_DICTATION` in `hotkey/mod.rs`,
+warning a minute before) to bound the journal, the stored recording and
+the transcript. Audio is read from the capture ring by absolute
+position, so recordings longer than the ring's 3 minutes are sent in
+full. Details and measurements: `GEMINI_TRANSCRIBE_LIVE.md` §4.5.
+
 ### Auth
 
 Unchanged. The user-selected service-account JSON via `gcp::auth`, scope
@@ -254,7 +278,7 @@ likely hold only `roles/speech.client` and must be updated.
 ### Decision: Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), REST, master Auto-format switch
 
 - Auto-format is the strict master switch. When off, no mode prompt,
-  app binding, mode hotkey, Chirp custom prompt, or Gemini polish applies.
+  app binding, mode hotkey, SMART transcription, or Gemini polish applies.
 - Provider is selected explicitly in Settings:
   - **AI Studio** uses `x-goog-api-key`.
   - **Vertex AI** reuses the configured GCP service-account OAuth token,
@@ -267,7 +291,7 @@ likely hold only `roles/speech.client` and must be updated.
   deprecated `temperature`, `top_p`, and `top_k` sampling fields and the
   2.5-only `thinkingBudget` field.
 - Calls have a 12-second wall-clock ceiling and fail open: on timeout or
-  provider error, popo pastes the raw Chirp transcript.
+  provider error, popo pastes the raw VERBATIM transcript.
 
 ## 7. Paste mechanic
 
@@ -395,7 +419,8 @@ dynamic; decide based on Phase 3 testing).
 ### Why not Firestore-only?
 
 - The pill must work offline (no internet on a train, hotel wifi, etc.).
-  Wait, the pill *can't* actually work offline in v0.1 — Chirp is cloud.
+  Wait, the pill *can't* actually work offline — transcription is cloud
+  (Gemini 3.5 Transcribe Live; Chirp 3 before Session 65).
   But after a session, paste must not block on a network write; local-first
   guarantees that.
 - SQLite gives us a fast history page without waiting on Firestore
@@ -501,8 +526,9 @@ Phase 3 before declaring MVP shippable.
 ## 18. One-page mental model
 
 > popo is a Rust daemon that wraps a Tokio runtime around: a WASAPI input,
-> a tonic gRPC client for Chirp, a Win32 focus+paste orchestrator, and a
-> rusqlite store. It exposes two Tauri webviews — a transparent pill for
+> a Vertex AI Live API WebSocket client for Gemini 3.5 Transcribe Live, a
+> Win32 focus+paste orchestrator, and local persistence. It exposes Tauri
+> webviews — a transparent pill for
 > the live state and a hidden frameless app for configuration. The pill
 > renders one morphing `motion.div`; the app renders a frameless shell
 > with a 64px sidebar. Every interaction originates from a global hotkey

@@ -10,8 +10,11 @@ Do not call an official build release-ready until all are resolved:
 - [ ] Add the production publisher's legal identity, country, and private privacy email to `PRIVACY.md`; obtain qualified privacy/legal review for actual markets and users.
 - [ ] Enable GitHub private vulnerability reporting, secret scanning/push protection, Dependabot alerts, and protected `main` with required CI/security reviews.
 - [ ] Obtain/validate the publisher identity for Microsoft Store and/or Artifact Signing/a trusted Authenticode CA.
-- [ ] Deploy the reviewed Firebase Rules and complete disposable-account deletion tests using owner credentials.
+- [ ] Deploy the reviewed Firebase Rules and complete disposable-account deletion tests using owner credentials. The Session 66 `storage.rules` and `firestore.rules` must be live **before** this client ships: earlier storage rules failed to evaluate and denied every audio upload, earlier Firestore rules reject an `.opus` cloud path, and their 10 MiB recording and 100,000-character transcript limits are too small for the 2-hour dictations this client allows (now 24 MiB and 200,000).
+- [x] `apps/desktop/src-tauri/Cargo.lock` is committed (Session 66; it was gitignored, so `--locked` had nothing to hold to and the scheduled RustSec job failed to load it). Compatible updates cleared all 17 RustSec vulnerabilities, and raising the `undici` and `@grpc/grpc-js` overrides cleared the OSV findings; both audits pass locally. Re-run them for every release.
+- [ ] Ship third-party license notices with the binary (for example generated with `cargo about` and a JS equivalent). BSD-3-Clause crates such as `opus-rs` and `ogg` require their copyright notice in the documentation of a binary distribution.
 - [ ] Complete the manual end-to-end matrix below on a clean supported Windows machine.
+- [ ] Decide and disclose the launch-stage risk of the core path. Dictation runs on `gemini-3.5-transcribe-live-preview`, a **Preview** model; language auto-detect and custom vocabulary are **Preview**; the `SMART` formatting mode used by the Auto mode is **Experimental**. Google may change or withdraw Preview/Experimental features without the notice given for GA. Release notes and the Store listing must not describe transcription as GA-backed, and there must be a plan for a model ID change (it is one constant, `MODEL_ID` in `gcp/transcribe_live.rs`).
 
 ## 1. Source and dependency gate
 
@@ -44,10 +47,10 @@ Do not call an official build release-ready until all are resolved:
 - [ ] Firebase Google sign-in is enabled and the consent/branding configuration matches the publisher.
 - [ ] Deploy `firestore.rules` and `storage.rules` to the exact production project; preserve deployment output.
 - [ ] Verify API restrictions, Authentication/Firestore/Storage quotas, billing budgets/alerts, and monitoring. Desktop App Check is not treated as protection unless a real custom attestation backend exists.
-- [ ] Verify `PRIVACY.md`, in-app copy, Store privacy URL, and actual network behavior agree. Do not claim “local only” when signed-in sync, audio backup, Speech-to-Text, or Gemini is enabled.
+- [ ] Verify `PRIVACY.md`, in-app copy, Store privacy URL, and actual network behavior agree. Do not claim “local only” when signed-in sync, audio backup, transcription (Gemini 3.5 Transcribe Live), or Gemini formatting is enabled. Transcription always sends audio to Vertex AI; there is no offline path today.
 - [ ] Confirm logs contain no transcript/prompt text, tokens, API keys, service-account contents, or bearer download URLs.
-- [ ] On a disposable account, test cross-user denial and complete deletion of profile, sessions (including >200/remote-only), modes, settings, snippets, dictionary, app icons, diagnostics, Storage audio, Auth user, local WAVs, browser stores, GCP metadata, DPAPI key, and next-launch logs.
-- [ ] Confirm individual session deletion removes local WAV, Firestore record, and cloud WAV even if privacy mode was enabled after the original sync.
+- [ ] On a disposable account, test cross-user denial and complete deletion of profile, sessions (including >200/remote-only), modes, settings, snippets, dictionary, app icons, diagnostics, Storage audio (`.opus` and legacy `.wav`), Auth user, local recordings, unfinished-recording copies, browser stores, GCP metadata, DPAPI key, and next-launch logs.
+- [ ] Confirm individual session deletion removes the local recording, Firestore record, and cloud recording (either format) even if privacy mode was enabled after the original sync.
 
 ## 3. Manual application smoke matrix
 
@@ -55,11 +58,20 @@ Run against the exact release candidate, with DevTools disabled and production C
 
 - [ ] Google system-browser sign-in succeeds with the matched Desktop client ID/issued credential plus PKCE; cancellation, wrong state, spoofed loopback request, timeout, and concurrent sign-in fail safely. Confirm the embedded Desktop credential is treated as extractable metadata, never a confidential security boundary.
 - [ ] Sign-out/sign-in persistence and Firebase token refresh work.
-- [ ] Speech-to-Text dictation works with auto and explicit languages.
+- [ ] Gemini 3.5 Transcribe Live dictation works on all three tiers (Auto-format off = VERBATIM, Auto mode = SMART, a prompted mode = VERBATIM + Flash-Lite), with auto-detect and with an explicit language, and with a Dictionary term under auto-detect.
+- [ ] A warm socket is reused for back-to-back dictations, and an idle of 11+ minutes forces a `goAway` reconnect without a failed dictation.
+- [ ] With Vertex AI API disabled or `roles/aiplatform.user` missing, dictation fails closed with the error naming both, not a silent empty paste.
+- [ ] Quick Switcher pick overrides an app binding for exactly one dictation; the next dictation returns to the binding.
+- [ ] On a two-monitor setup, the pill appears on the monitor of the app being dictated into, and a dragged pill is not re-centred while it stays on that monitor.
 - [ ] AI Studio Gemini works and the key survives restart via DPAPI without appearing in local storage/logs.
 - [ ] Vertex Gemini works in `global`, `us`, and/or `eu` as configured.
 - [ ] Firestore session/settings/modes/snippets/dictionary/icon sync works across two devices/accounts as expected.
-- [ ] Optional audio local save, cloud upload, authenticated playback, legacy playback, and deletion work.
+- [ ] Optional audio local save, cloud upload, authenticated playback, legacy playback, and deletion work. With Store audio on, a new dictation saves `{id}.opus`, plays at the right speed with a waveform in History, uploads as `audio/ogg`, and plays from the cloud on a second signed-in device. A `.wav` saved by an earlier build still plays, shows its waveform, and deletes locally and from the cloud.
+- [ ] Long dictation (segment relay): a 10-minute and a 30-minute dictation are transcribed in full (check the end of the text against the end of the recording), the log shows one `relay: segment N ends at …` line about every 2.5–3.25 minutes, and release to paste takes about a second. With Store audio on, the saved recording is full length, the pill is back to sleep right after the paste, and the recording appears in History a few seconds later. Unplug the network for ~20 s mid-dictation: the dictation still completes, or fails with "Recording saved. Transcribe it from History." At 1:59:00 the pill shows "1 minute left"; at 2:00:00 the dictation stops and pastes.
+- [ ] A paste that fails (focus moved to a window that rejects it) still saves the session to History.
+- [ ] With Privacy mode on, Store audio on and signed in, a new recording is saved locally but **not** uploaded to Firebase Storage.
+- [ ] Unfinished-recording recovery: end the process mid-dictation (Task Manager), relaunch, and History offers the recording; Transcribe adds it at its original time without pasting, Discard deletes it. A transcription that fails (for example offline) is offered the same way. Copies older than 7 days are gone after a relaunch.
+- [ ] Vocabulary suggestions: correcting the same word in History across three different sessions offers it for the Dictionary, both under the edit and on the Dictionary page under "Suggested from your corrections"; **Add** and **Don't suggest** both work by keyboard and with a screen reader.
 - [ ] History export permits only the user-approved `.json`/`.txt` save path.
 - [ ] Main, pill, and Quick Switcher behavior works under split capabilities; the pill can invoke only the fixed no-argument `cmd_open_mic_settings`, unknown webviews cannot invoke app commands, and OAuth/session/test events reach only their intended webviews.
 - [ ] Push-to-talk, toggle, silence stop, clipboard restore, per-app paste overrides, mode hotkeys, tray, autostart, wake/single-instance behavior, uninstall, and the paste-target matrix pass.

@@ -24,6 +24,67 @@ Mark the implementing session in the activeContext.md memory bank too.
 
 ---
 
+## Backlog index (Session 66) — every planned item, one place
+
+Plans were spread across five documents, so items were repeatedly missed.
+This index lists everything; the linked section holds the detail. Update
+the status here AND at the source when something ships.
+
+| Item | Source | Status |
+|---|---|---|
+| #5 Audio recovery after crash | this file | **Shipped (Session 66)**, needs real-machine test |
+| #10 Smart vocabulary auto-learning | this file | **Shipped (Session 66)**, needs real-machine test |
+| Opus audio encoding | `memory-bank/progress.md` Deferred | **Shipped (Session 66)**, needs real-machine test and the rules deploy |
+| Long dictations (over 3 minutes) | found in Session 66 | **Fixed (Session 66)**: segment relay across sockets, up to 2 hours; verified against the real service on an 8:27 recording |
+| Test page records over 3 minutes | found in Session 66 | **Fixed (Session 66)**: the Test page collects the whole recording by absolute position and transcribes it through the relay. |
+| #1 Selection-based AI transforms | this file | Not started |
+| #2 Voice editing commands | this file | Not started (scope shrank: SMART already formats spoken punctuation) |
+| #3 Context-aware dictation | this file | Not started |
+| #6 Continue thought mode | this file | Not started (depends on #3) |
+| #15 Insights / Stats expansion | this file | Not started |
+| #17 usage-rank half | this file | Deferred (pinning shipped Session 49) |
+| Multi-monitor pill | `POPO_BRIEF.md` §8 v0.3 | **Shipped (Session 66)** |
+| Offline fallback (local Whisper via ONNX) | `POPO_BRIEF.md` §8 v1.0 | Not started. The only item that removes the cloud dependency. |
+| Auto-update (Tauri updater + GitHub Releases) | `POPO_BRIEF.md` §8 v1.0, `progress.md` | Not started |
+| Full onboarding + first-dictation tutorial | `POPO_BRIEF.md` §8 v1.0 | Partial (#19 hotkey hint shipped) |
+| Code-signed installer, Win10 + Win11 validated | `POPO_BRIEF.md` §8 v1.0, `RELEASE_SECURITY_CHECKLIST.md` | Owner action |
+| UIAutomation paste fallback | `progress.md` Deferred | Open, conditional on the paste matrix |
+| Populate paste test matrix | `progress.md`, `docs/PASTE_TEST_RESULTS.md` | Owner action |
+| Hinglish/Tenglish mode | `progress.md` Deferred | Open |
+| Voice-pick inside Quick Switcher | `progress.md` Deferred | Open |
+| Always-on Gemini fallback | `progress.md` Deferred | Open, conditional |
+| Release blockers (LICENSE, publisher identity, signing, rules deploy) | `docs/RELEASE_SECURITY_CHECKLIST.md` §0 | Owner action |
+| Store listing and submission | `MICROSOFT_STORE_SUBMISSION_GUIDE.md` | Owner action |
+| Marketing landing page | `docs/LANDING_PAGE_RESEARCH.md` | Research only, nothing built |
+| Pro tier ($5–8/mo, managed sync + polish) | `docs/COMPETITIVE_ANALYSIS.md` | Proposal only |
+
+Declined and hard-no items are at the end of this file and are not
+backlog. Obsolete since Session 65 and removed from the backlog: endpointing
+sensitivity, per-phrase dictionary boost, Chirp cloud VAD events, Silero
+VAD / RNNoise from `AUDIO_PIPELINE_V2.md`.
+
+### Engine note for the specs below
+
+These specs were written in Session 49 against Chirp 3. Since Session 65
+transcription is Gemini 3.5 Transcribe Live. Read "Chirp" as "the
+transcription engine" with these exceptions, which need redesign rather
+than a word swap:
+
+- **Chirp `phrase_set` / adaptation hints / boost** (#2, #10, #17): the
+  replacement is `inputAudioTranscription.customVocabulary`, a plain list
+  of up to 1,000 terms with no weight. It lives in the immutable `setup`
+  message, so a change takes effect on the next socket, not mid-session.
+- **Chirp `custom_prompt` biasing** (#3, #6): the Live API transcription
+  model has no prompt or system instruction. Context must be applied in the
+  Flash-Lite step, or folded into `customVocabulary`.
+- **Chirp interim-result gaps** (#2): use
+  `serverContent.interimInputTranscription`.
+- **"Re-run Chirp on a saved WAV"** (#5): there is no batch endpoint now;
+  recovery replays the saved audio (raw PCM-16, not WAV) through a Live
+  API turn.
+
+---
+
 ## Recommended implementation order
 
 Optimised for **momentum** (small wins first → big leaps once warmed up)
@@ -434,8 +495,37 @@ fallback path that just disables the feature for that app silently.
 
 ## #5 Audio recovery after crash
 
-**Status**: Not started
+**Status**: Shipped (Session 66). Not yet verified on a real machine.
 **Tier**: 1 · **Effort**: 2 days · **Phase**: Reliability
+
+> **As built (Session 66)** — differs from the spec below where the spec
+> was written against Chirp or chose a weaker mechanism:
+>
+> - **Also covers failed transcription**, not only crashes. A network
+>   outage or a missing Vertex AI role at release used to discard the
+>   recording; it now keeps it, and the pill says "Recording saved.
+>   Transcribe it from History."
+> - **Raw PCM-16 at 16 kHz, not WAV.** A WAV header records the data
+>   length and goes stale when a write is interrupted; raw PCM has no
+>   header, so every complete sample on disk is valid.
+> - **Flushed every ~1 s on a dedicated thread with `fsync`**, not every
+>   5 s in the waveform task. Positions are tracked against
+>   `CaptureDiagnostics::samples_written`, so the journal keeps every
+>   sample even past the ring buffer's 3-minute cap (up to 15 minutes).
+> - **No 30-minute staleness rule.** Journals being written by this
+>   process are excluded through an in-process active set instead.
+> - **Recovery replays the audio through one Live API turn**
+>   (`gcp::transcribe_pcm16`) with longer, length-scaled timeouts, and
+>   formats it with the same mode resolution, tier selection, Flash-Lite
+>   polish and snippets as a live dictation. It does not paste; the
+>   session lands in History with its original start time.
+> - **Retention:** journals older than 7 days, or under 400 ms, are
+>   purged at startup. Disclosed in `PRIVACY.md`; removed by Delete all
+>   my data.
+> - Files: `audio/recovery.rs` (journal), `hotkey/recover.rs`
+>   (orchestration), `commands/recovery.rs` (`cmd_list_recoveries`,
+>   `cmd_recover_recording`, `cmd_discard_recovery`),
+>   `hooks/useRecovery.ts`, `components/history/RecoveryBanner.tsx`.
 
 ### What
 
@@ -639,8 +729,32 @@ export interface Settings {
 
 ## #10 Smart vocabulary auto-learning
 
-**Status**: Not started
+**Status**: Shipped (Session 66). Not yet verified on a real machine.
 **Tier**: 2 · **Effort**: 2–3 days · **Phase**: Compound value
+
+> **As built (Session 66)** — deviations from the spec below:
+>
+> - **TypeScript, not Rust.** The edit, the Dictionary and the prompt are
+>   all frontend; a Rust module would only add an IPC hop.
+>   `lib/vocab-learning.ts` (LCS word diff, pairing, filters).
+> - **Counts distinct sessions, not occurrences.** One transcript that
+>   repeats a name, corrected once, is one piece of evidence; re-editing
+>   the same session never inflates the count. Threshold 3.
+> - **Handles merges and splits** ("cube cuttle" → "kubectl",
+>   "Popo" → "Po Po"), not only 1:1 swaps, up to 3 words a side.
+> - **A common-word list** blocks grammar fixes (their → there) that the
+>   50% similarity rule alone would let through.
+> - **Local only.** The spec's Firestore collection would need a rules
+>   change, an owner redeploy and a deletion path, for a counter whose
+>   outcome (the Dictionary entry) already syncs.
+> - **Inline prompt, not a 10-second toast.** It appears under the edited
+>   session after Done and persists in a "Suggested from your
+>   corrections" section on the Dictionary page. A timed toast is hard to
+>   act on with a keyboard or screen reader.
+> - Files: `lib/vocab-learning.ts`, `store/vocabularyCandidatesStore.ts`,
+>   `hooks/useVocabularySuggestions.ts`,
+>   `components/shared/VocabularySuggestions.tsx`; wired into
+>   `SessionDetail.tsx` and `DictionaryPage.tsx`.
 
 ### What
 

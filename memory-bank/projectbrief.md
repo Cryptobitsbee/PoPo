@@ -79,9 +79,9 @@ service that:
 - Gemini AI Studio keys persist only through current-user Windows DPAPI.
   GCP service-account JSON stays external; PoPo persists only its path/project
   metadata and verifies the source remains a regular file before use.
-- Raw WAV retention remains off by default. New cloud records store an
-  authenticated Storage object path, not a durable bearer download URL or
-  machine-local WAV path.
+- Audio retention (Store audio, Ogg Opus since Session 66) remains off by
+  default. New cloud records store an authenticated Storage object path,
+  not a durable bearer download URL or machine-local audio path.
 - Public release is blocked until an OSI license, publisher legal/privacy
   contact, deployed/tested Firebase Rules, owner-run deletion/OAuth smoke tests,
   and Microsoft Store or consistently timestamped Authenticode signing exist.

@@ -639,28 +639,32 @@
 ## Deferred / post-v0.1
 
 
-| Task | Notes |
-|---|---|
-| Verify Session 35-36 fixes | First action of next session — v5 Email/Code prompt smoke tests + 12s Gemini timeout + keep-warm log visibility |
-| Opus audio encoding | libopus C dep; currently 16kHz PCM-16 WAV (6× smaller than before) |
-| Always-on Gemini fallback (Option B) | If free-tier 15 RPM/1500 RPD limits become a problem; user-named fallback (now gates on `autoFormat`, not the removed `smartCleanup`) |
-| Endpointing sensitivity wire-up | UI shipped Session 33; proto crate v0.34 only has Standard. Re-enable when crate gains SHORT/SUPERSHORT or vendor proto. |
-| UIAutomation paste fallback | Implement if the PASTE_TEST_RESULTS matrix shows >2 Electron apps need it |
-| Populate paste test matrix | User to run through `docs/PASTE_TEST_RESULTS.md` on a real Windows box |
-| Cloud VAD events | `enable_voice_activity_events` — could replace local RMS silence detection |
-| Interim results on pill | Data flows from Chirp 3; need v0.2 UI treatment |
-| Tauri updater plugin | OTA updates instead of manual .exe download |
-| Hinglish/Tenglish mode | Dedicated mode with romanization prompt |
-| Per-phrase boost UI for dictionary | Currently fixed at 10 |
-| Voice-pick inside Quick switcher | Deferred from Session 33 |
+> Reconciled in Session 66 against the code after the Chirp removal.
+> The single index of every backlog lives at the top of `docs/ROADMAP.md`.
+
+| Task | Status | Notes |
+|---|---|---|
+| ~~Opus audio encoding~~ | ✅ Shipped (Session 66) | Ogg Opus, 16 kHz mono, ~24 kb/s via `opus-rs` + `ogg`. Legacy WAVs still play. Needs the rules deploy and a real-machine test. |
+| ~~Test page recordings over 3 minutes~~ | ✅ Fixed (Session 66) | `commands/test.rs` now collects the whole recording by absolute position and transcribes it through the relay. |
+| Always-on Gemini fallback (Option B) | Open | Only if AI Studio free-tier rate limits become a problem. Gates on `autoFormat`. |
+| UIAutomation paste fallback | Open | Implement if the paste matrix shows >2 Electron apps need it. |
+| Populate paste test matrix | Open — owner | Run `docs/PASTE_TEST_RESULTS.md` on a real Windows box. |
+| Tauri updater plugin | Open | OTA updates instead of manual .exe download. Also POPO_BRIEF v1.0. |
+| Hinglish/Tenglish mode | Open | A prompted mode with a romanization prompt. Auto-detect code-switching already works natively. |
+| Voice-pick inside Quick switcher | Open | Deferred from Session 33. |
+| Interim results on pill | Open, re-specced | Was "data flows from Chirp 3". The Live API emits `serverContent.interimInputTranscription`; a UI would consume that. Overlaps ROADMAP declined #7, so needs re-discussion first. |
+| ~~Verify Session 35-36 fixes~~ | Superseded | v5 prompts were replaced by SEED_MODES v8–v11 (Sessions 42–65). The 12 s Gemini timeout is in `gemini.rs` (`GEMINI_TIMEOUT`). |
+| ~~Endpointing sensitivity wire-up~~ | Obsolete (Session 65) | The Speech v2 proto crate is deleted. Turn ends come from the hotkey via manual VAD. |
+| ~~Cloud VAD events~~ | Obsolete (Session 65) | `enable_voice_activity_events` was a Chirp field. The Live API's server VAD is deliberately disabled for push-to-talk; see `docs/GEMINI_TRANSCRIBE_LIVE.md`. |
+| ~~Per-phrase boost UI for dictionary~~ | Obsolete (Session 65) | Boost was a Chirp PhraseSet field. `customVocabulary` is a plain list with no weight. |
 
 ## What works TODAY
 
 | Feature | Status |
 |---|---|
-| Real-time Chirp 3 streaming (~1-2s paste with formatting) | ✅ LIVE (Session 29) |
-| CustomPromptConfig formatting (5 modes) | ✅ LIVE (Session 29) |
-| Cloud denoiser (always-on) | ✅ |
+| Real-time streaming transcription (Chirp 3 from Session 29; Gemini 3.5 Transcribe Live since Session 65) | ✅ LIVE |
+| Three-tier formatting: VERBATIM / SMART (Auto mode) / VERBATIM + Flash-Lite (prompted modes) | ✅ (Session 65; replaced Chirp CustomPromptConfig) |
+| ~~Cloud denoiser (always-on)~~ | Removed with Chirp (Session 65). No denoising step today. |
 | AGC for Bluetooth/low-gain mics | ✅ (Session 29) |
 | **App icon bubble on pill** | ✅ (Session 29) |
 | **Pill polish: 176×40 minimal, wider waveform with edge fade** | ✅ (Session 29) |
@@ -668,15 +672,19 @@
 | **Transcript-on-clipboard by default** | ✅ (Session 29) |
 | Waveform sensitivity tuned (RMS*5.0, SMOOTH_ALPHA 0.4) | ✅ (Session 29) |
 | Toggle recording mode + silence auto-stop | ✅ |
-| Multi-language code-switching (GA languages) | ✅ (Session 29) |
-| Searchable Select + MultiSelect dropdowns | ✅ (Session 29) |
-| 98 languages with GA/Preview labels | ✅ (Session 29) |
-| Versioned mode prompts (factory auto-update) | ✅ (Session 29) |
-| Streaming prewarm at boot | ✅ (Session 29) |
+| Mid-sentence code-switching via auto-detect (`languageCodes: []`) | ✅ (Session 65; was a Chirp multi-language list) |
+| Searchable Select dropdowns | ✅ (Session 29; the language MultiSelect was removed in Session 65) |
+| 86 languages: 29 Supported + 57 Experimental (no Tamil) | ✅ (Session 65; was 98 under Chirp) |
+| Versioned mode prompts (factory auto-update, SEED_MODE_VERSION 11) | ✅ |
+| Live API socket opened on first press, reused while its config matches | ✅ (Session 65; boot prewarm deferred) |
+| Pill follows the active monitor | ✅ (Session 66) |
+| Quick Switcher one-shot override of app bindings | ✅ (Session 66) |
+| Cloud-only recordings get real waveforms | ✅ (Session 66) |
 | Tracing to terminal (dev) / log file (release) | ✅ (Session 29) |
 | Pill: sleep transparent, EMA-smooth waveform, drag | ✅ |
 | Sound effects (ping on start, chime on paste) | ✅ |
-| Store audio → 16kHz WAV + Firebase Storage cloud backup | ✅ |
+| Store audio → Ogg Opus (16 kHz, ~24 kb/s) + Firebase Storage cloud backup | ✅ (Opus since Session 66; WAV before. Cloud backup needs the Session 66 storage rules deployed) |
+| Dictations up to 2 hours, transcribed and stored in full | ✅ (Session 66; `gcp/relay.rs`. Were cut at ~3:41 by an undocumented server turn limit. Verified live on an 8:27 recording) |
 | Privacy mode (sessions stay local when on) | ✅ |
 | Start at login (HKCU registry via autostart plugin) | ✅ |
 | Audio playback in History (local Blob URL or cloud URL) | ✅ |

@@ -258,6 +258,79 @@ left to observe its channel closing and emit a Close frame on its own.
   That is incompatible with PoPo's privacy posture. Reconnect fresh.
 - Up to 1,000 concurrent sessions per project. PoPo uses one or two.
 
+### 4.5 Measured behaviour of long turns, and the segment relay (Session 66)
+
+A user's 8:26 dictation came back cut at 3:41. Google's pages say only
+that a live session streams "for up to 10 minutes". `gcp/probe.rs` (an
+ignored test that calls the real service; see its header) streamed that
+8:27 recording to `gemini-3.5-transcribe-live-preview` on Vertex on
+2026-11-29. What it measured:
+
+| What | Result |
+|---|---|
+| A long turn | The server ends it by itself ~222 s after `activityStart`, in **wall-clock** time, in SMART and VERBATIM alike. It sends the text so far with `generationComplete` and ignores the rest of the turn's audio. At 2x speed it got twice the audio into the same ~222 s. |
+| `activityEnd` after that | Never answered. The socket closes ~60 s later: "session idle timeout reached". |
+| A normal 150 s turn | One final, then `generationComplete`, ~2 s after `activityEnd`. |
+| Sending faster than real time | 2x and 4x accepted. 10x and 50x: closed with "Client overran StreamHandler internal queue size". |
+| Interim hypotheses | ~1 per second, ~1.5 MB over 8 minutes. |
+| Other frames | `voiceActivity` (unused). |
+
+Two client bugs made it worse and are fixed: the reader queued every
+interim into a 64-slot channel that nothing drained until release (the
+reader then stopped reading the socket), and `end_utterance` returned
+300 ms after the first final instead of waiting for the completion. It
+now waits for `turnComplete` or `generationComplete`, and SMART finals
+replace the text while VERBATIM finals append (SMART's
+`inputTranscription` is cumulative).
+
+**The relay.** `gcp/relay.rs` carries a dictation as a chain of
+segments, each with its own socket and a single turn:
+
+- Segment target 150 s; cut at the first good pause after that, with a
+  pause accepted more readily as the segment ages; forced cut at 195 s
+  at the quietest frame. Both stay well under the ~222 s server limit.
+- Audio streams live but is held back by 1 s once a cut may be near, so
+  the cut can land inside that second. A pause's silence goes to both
+  segments; no speech is ever sent twice.
+- The next socket opens 5 s before it can be needed, so a cut never
+  waits for setup. A standby idle for 40 s is replaced (the server's
+  idle timeout is ~60 s).
+- Each segment's audio is kept until its text is confirmed. A dropped
+  socket or a turn the server ends early is re-sent on a fresh socket;
+  a turn that does not complete at the end is replayed at 3x.
+- One socket per segment, not several turns on one socket: SMART treats
+  later turns on a socket as voice edits of the text so far.
+- Recovery and the Test page use `transcribe_recording`: the same pause
+  planning over the whole recording, segments replayed at 3x, two at a
+  time.
+
+Measured with the relay on the same 8:27 recording:
+
+| Path | Segments | Words | Time |
+|---|---|---|---|
+| Live, real time | 4 (153, 144, 169, 42 s) | 1,261 | 951 ms from release to text |
+| `transcribe_recording` | 3 | 1,272 | 125 s for 8.5 min of audio |
+| Before the fix | 1 | ~563 (to 3:41) | — |
+
+The live word count matches the full recording (a 2x single-turn run
+reached 1,121 words by ~450 s of the 507 s). No word was missing or
+repeated at any of the three seams. Two fell between sentences. One
+fell at a pause inside a list, so SMART formatted each side as its own
+sentence ("…at deep coding. Physics, chemistry, and math."); that is
+the cost of independent segments, and a prompted mode's Flash-Lite pass
+over the joined text smooths it.
+
+**Seam check, a user's 10:16 dictation in the app** (`seam_probe` in
+`gcp/probe.rs`, which rebuilds the cuts from the log and transcribes
+each seam whole and split): all four cuts fell in real pauses of
+340–520 ms at 3–7% of the speaker's level. The user compared the text
+with YouTube's captions and found two differences at seams. Both
+reproduce with the audio **not split at all**, so neither is the relay:
+"zoom in again" came back as "zoom. Again" in SMART and VERBATIM alike
+(the model doesn't hear "in"), and "All right, now if you compare" lost
+"All right, now" only in SMART, which removes filler by design; VERBATIM
+kept it across the seam.
+
 ---
 
 ## 5. Language support
@@ -581,6 +654,11 @@ Vertex 404), `TECHNICAL_SPEC.md` §5/§6/§10, `AUDIO_PIPELINE_V2.md`,
   a mic problem to the model or vice versa.
 - **Dictation exceeds 10 minutes**: beyond PoPo's realistic envelope,
   but must not corrupt state. Cap and finalize gracefully.
+  *As built (Session 66):* long dictations are carried by `gcp/relay.rs`
+  across one socket per ~2.5–3.25 minute segment, so there is no
+  engine limit. PoPo caps a single dictation at 2 hours (warning at
+  1:59) to bound the journal, the stored file and the transcript. See
+  §4.5.
 - **User deleted `mode-auto`**: empty prompt resolves → SMART. Correct
   by construction (§3).
 - **`translateTo` on a prompt-less mode**: impossible via the UI after

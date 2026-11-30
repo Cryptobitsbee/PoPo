@@ -23,9 +23,9 @@ This section supersedes legacy planning snippets later in this file.
   path/project/language metadata is persisted in `gcp.json`.
 - Firebase requires all public web config fields. Firestore DB ID is
   configurable (`(default)` for normal forks, `popo-flow` for official
-  production). New session sync strips machine-local WAV paths, embedded app
-  icons, and legacy bearer URLs; cloud audio stores only
-  `audio/{uid}/{sessionId}.wav`.
+  production). New session sync strips machine-local audio paths, embedded
+  app icons, and legacy bearer URLs; cloud audio stores only
+  `audio/{uid}/{sessionId}.opus` (or `.wav` for pre-Session 66 recordings).
 - Firestore/Storage Rules are schema/path/size bounded and default-deny.
   `cloudDeletion.ts` must be updated with every future subcollection.
 - CI uses Node 20.19.1/pnpm 9.12.0, frontend type/build, Windows Rust tests and
@@ -201,8 +201,10 @@ copied and must remain available for transcription and AI formatting.
   `modes`, `snippets`, `dictionary`, `appIcons`, `settings/doc`, and
   `_diagnostics/ping`. Rules require authenticated ownership, bounded schemas,
   and default deny.
-- Storage is owner-only flat WAV objects at `audio/{uid}/{sessionId}.wav`,
-  `audio/wav`, non-empty, at most 10 MiB. Playback resolves authenticated
+- Storage is owner-only flat objects at `audio/{uid}/{sessionId}.opus`
+  (`audio/ogg`) or, for older recordings, `.wav` (`audio/wav`), non-empty,
+  at most 24 MiB (a 2-hour dictation is ~22 MB). Stored audio is Ogg Opus via `opus-rs` 0.1.42 + `ogg`
+  0.9.2 (pure Rust, no C build; MSRV 1.85). Playback resolves authenticated
   download URLs on demand; legacy persisted URLs remain read-compatible only.
 - Signed-out session history is process memory. There is no SQLite local mirror.
 - Complete deletion queries all known cloud subcollections directly (not the

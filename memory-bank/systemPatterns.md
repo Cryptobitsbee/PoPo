@@ -39,10 +39,11 @@ Idle ── hotkey_down ──► Arming
                             │
                             │ hotkey_up
                             ▼
-                       Finalizing ── await gRPC final ──► have transcript?
+                       Finalizing ── join forwarder, send activityEnd,
+                                     collect final inputTranscription ──► have transcript?
                                                               │
                                                               ▼
-                                                  (opt) Gemini Flash polish
+                                       (tier 3 only) Gemini 3.5 Flash-Lite polish
                                                               │
                                                               ▼
                                                           Pasting
@@ -74,7 +75,10 @@ All pill state lives in Rust. React only listens and renders.
   frontend events.
 - Capability JSON restricts plugin/core APIs, and `custom_command_allowed()`
   independently gates all registered app commands: `main` may call app
-  commands; `switcher` may call only mode-binding, prompt, and hide commands;
+  commands (including the Session 66 recovery commands, which are
+  main-only by design); `switcher` may call only mode-binding, prompt,
+  hide, and (since Session 66) `cmd_set_pending_forced_mode` for its
+  one-shot override;
   `pill` may call only `cmd_open_mic_settings`, which accepts no URL and opens
   the compile-time `ms-settings:privacy-microphone` URI; unknown labels may
   call none.
@@ -185,8 +189,12 @@ which is an animation detail inside the single motion.div).
 
 - Tokio multi-thread runtime, `#[tokio::main(flavor = "multi_thread")]`.
 - `cpal` callback writes PCM into a bounded `tokio::sync::mpsc` channel.
-- Resampler (`rubato`) task reads chunks, writes to gRPC send stream.
-- gRPC recv stream task consumes recognition events, emits pill events.
+- A chunk-forwarder task resamples to 16 kHz (`audio/pcm.rs`, hand-rolled;
+  `rubato` was removed) and pushes through a cloneable `AudioSender`.
+- `LiveSession` owns two tasks: a writer that owns the WebSocket sink and
+  drains an `mpsc<Outbound>`, and a reader parked on the stream. Only the
+  session owner can start or end a turn. `close()` is bounded by
+  `CLOSE_TIMEOUT` (750 ms) because it runs on the interactive path.
 - Paste task runs on a dedicated blocking task (`tokio::task::spawn_blocking`)
   because enigo + Win32 calls are synchronous.
 
@@ -205,10 +213,13 @@ which is an animation detail inside the single motion.div).
   changing a model, verify its product-specific location table; Gemini 3.5
   Flash-Lite Vertex calls must use `global`, `us`, or `eu`. Normalize stale
   persisted locations both at the IPC boundary and URL builder.
-- Do not keep a latency-optimized preview Speech endpoint after Google removes
-  feature availability. Gemini 3.5 Transcribe Live production traffic uses a documented GA
-  multi-region (`eu` here); `language_codes=["auto"]` remains the official
-  language-agnostic request there.
+- Do not keep a latency-optimized preview endpoint after Google removes
+  feature availability. (Historical: in Session 59 this moved Chirp 3 from
+  `asia-south1` to the GA `eu` multi-region with `language_codes=["auto"]`.
+  Neither detail applies to the current engine: Gemini 3.5 Transcribe Live
+  is `global`-only and auto-detects with `languageCodes: []`. A Session 65
+  find-and-replace briefly rewrote this bullet to claim otherwise; corrected
+  in Session 66.)
 - A disabled master feature must also disable its selector UX. Retaining a
   saved preference is fine, but do not show an active marker or emit selection
   commands while the master switch is off.
@@ -239,3 +250,83 @@ which is an animation detail inside the single motion.div).
 - Release logs rotate at 5 MiB with one predecessor and must never include
   transcript/prompt content, tokens, API keys, service-account contents, or
   bearer URLs. Account deletion schedules guaranteed next-start log removal.
+
+## Session 66 boundaries
+
+- **Mode precedence is a rule/exception model.** Forced mode (per-mode
+  hotkey or a Quick Switcher pick) → app binding → default → legacy. An
+  app binding is a standing rule; a switcher pick is a one-dictation
+  exception stored in `pending_forced_mode_id` and consumed with `take()`
+  in `on_press`. The switcher must never write `defaultModeId`: a quick
+  override must not change tomorrow's behaviour.
+- **Cloud bytes go through Rust, never `fetch`.** Firebase Storage sends no
+  CORS header. Any Rust command that fetches a frontend-supplied URL is an
+  SSRF surface: validate scheme, exact host and path shape, disable
+  redirects, set timeouts, and cap the body while streaming.
+- **Pill placement follows the dictation target's monitor.**
+  `reposition_pill_for_hwnd()` runs in `on_press`'s synchronous phase,
+  before the pill leaves `sleep`, and moves it only when its centre is on a
+  different monitor's work area (`MONITORINFO.rcWork`). A drag on the
+  current monitor is never undone.
+- **The pill proximity zone is click-stealing.** Entering it makes the
+  whole transparent window interactive. Keep it sized to the visible bar
+  (`BOTTOM_ZONE 24`, `TOP_EXTRA 0`, `MARGIN 10`).
+- **Pages own their scroll container.** `PageShell` gives every page a
+  non-scrolling header and a scrolling body. Do not use `position: sticky`
+  for page headings.
+- **Floating UI is portalled.** `Tooltip` and `InfoHint` render into
+  `document.body` with `position: fixed`; centring lives on a wrapper so
+  framer-motion's `transform` cannot overwrite it.
+- **Contrast is computed.** Text tokens clear 4.5:1 at the 10–11 px sizes in
+  use; `--border-control` (3.09:1) is applied on focus/open, not at rest.
+- **Every recording has a journal, and every exit path decides its fate.**
+  `RecordingSession.journal` must go through `finish_journal` on every
+  return in `on_release` and `on_cancel`: Discard when transcription
+  succeeded, the recording was too short/silent, the user cancelled, or
+  GCP is not configured; Keep only when a real transcription attempt
+  failed. A new early return that forgets the journal leaves a stale
+  recovery offer (harmless but wrong), never data loss.
+- **Recovery reuses the live path, it does not copy it.** `hotkey/recover.rs`
+  is a child module so it can call the private `resolve_effective_prompt`,
+  `select_transcribe_mode`, `apply_mode_polish`, `expand_snippets` and
+  emit the same `SessionPayload`. Change formatting once, in `hotkey/mod.rs`.
+- **Ring readers use absolute positions.** The capture ring holds the last
+  3 minutes and then stops growing, so `len()` and an index into it are not
+  progress. Any code that reads "new samples since last time" must track a
+  position against `CaptureDiagnostics::samples_written` and call
+  `capture::new_samples_offset`. Readers that send must claim before
+  sending (`take_unsent_samples`), so two senders can never duplicate or
+  skip audio. Whole-recording facts (peak level, stored audio) come from
+  `peak_post_agc()` and the journal, never from the ring. The Test page is
+  the one known reader still on the ring.
+- **One Live API turn is at most ~3 minutes; a dictation is up to 2
+  hours.** The server ends a turn by itself ~222 s after `activityStart`
+  and ignores the rest of its audio, so `gcp/relay.rs` runs one socket and
+  one turn per 150–195 s segment, cut at pauses, standby socket opened
+  5 s ahead, each segment's audio kept until its text is confirmed.
+  Anything that transcribes audio goes through the relay (live) or
+  `relay::transcribe_recording` (a recording in hand). Never send faster
+  than 3x real time: 10x gets the connection closed. `MAX_DICTATION`
+  (2 h, warning 60 s before) bounds the journal, the stored file and the
+  transcript, all three sized for it. Measurements: `GEMINI_TRANSCRIBE_LIVE.md`
+  §4.5; re-measure with `gcp/probe.rs`.
+- **Nothing slow runs between the paste and the pill going back to
+  sleep.** `session:created` is emitted without audio; the recording is
+  encoded in the background and announced with `session:audio`. The
+  session is saved to History even when the paste fails.
+- **Stops from a timer use identity, not "whatever is recording".** Any
+  stop that is scheduled rather than triggered by the user goes through
+  `release_if_current(app, &running)`, which ends the recording only if
+  its `running` Arc is the one the timer captured.
+- **Stored audio is Ogg Opus, and WAV must stay readable.** New files are
+  `{id}.opus` (`audio/ogg`, 16 kHz mono, 24 kb/s, OpusTags vendor only).
+  Older `{id}.wav` files are read, played, deleted and uploaded unchanged.
+  Pick the decoder by content (`looks_like_ogg` vs RIFF) and the MIME type
+  by extension (`lib/audio-format.ts`). Any change to formats updates
+  `storage.rules`, `firestore.rules` (`audioCloudPath`), `cloudDeletion.ts`
+  and `PRIVACY.md` together.
+- **Storage rules: never call string functions on a `{name=**}` wildcard.**
+  Under rules v2 it binds a path, and the failed call silently denies the
+  request. Validate file names in a single-segment `{fileName}` match.
+  Test rules in the emulator before claiming they work; compilation alone
+  proved nothing here.

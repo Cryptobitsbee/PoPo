@@ -598,6 +598,14 @@ Groups in order:
 
 ## Section 4 — Tech Stack
 
+> **Deviation (Session 65):** speech-to-text moved from Chirp 3 over
+> `tonic` gRPC to **Gemini 3.5 Transcribe Live**
+> (`gemini-3.5-transcribe-live-preview`) over the Vertex AI Live API
+> WebSocket. `tonic`, `prost`, the Speech v2 proto crate and `rubato` are
+> no longer dependencies. Engine reference and the reasons for every
+> choice: `docs/GEMINI_TRANSCRIBE_LIVE.md`. The original plan is kept
+> below where it still applies.
+
 | Layer | Technology | Notes |
 |---|---|---|
 | Desktop Shell | **Tauri v2** | ~14MB binary, transparent overlay |
@@ -610,7 +618,7 @@ Groups in order:
 | State | **Zustand** | |
 | Loaders | **DotMatrix** (`@dotmatrix/dotm-square-3`) | All loading states |
 | Audio Capture | **Rust `cpal` 0.15** | |
-| GCP STT | **Rust `tonic` gRPC** | Chirp 3 streaming |
+| GCP STT | **Rust `tokio-tungstenite` WebSocket** | Gemini 3.5 Transcribe Live, Vertex AI Live API, `global` only |
 | Paste | **Rust `enigo` 0.2** | |
 | Focus Mgmt | **Rust `windows` 0.58** | Win32 APIs |
 | Clipboard | **Rust `arboard` 3** | Read + write |
@@ -627,8 +635,9 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-fs = "2"
 cpal = "0.15"
-tonic = "0.12"
-prost = "0.13"
+# Session 65: tonic/prost (Chirp gRPC) replaced by the Live API WebSocket.
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+futures = "0.3"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -640,7 +649,8 @@ windows = { version = "0.58", features = [
     "Win32_UI_Accessibility",
     "Win32_System_Threading",
 ]}
-rubato = "0.15"
+# rubato removed (Session 15 runtime panic); resampling is hand-rolled
+# in audio/pcm.rs.
 gcp-auth = "0.12"
 rusqlite = { version = "0.31", features = ["bundled"] }
 ```
@@ -661,19 +671,23 @@ PUSH-TO-TALK:
 6.  Rust: Read clipboard → store previous_clipboard
 7.  Rust: emit "pill:state:ready" → pill morphs sleep→ready (flat waveform)
 8.  Rust: setIgnoreCursorEvents(false) on pill window
-9.  Rust: Start cpal audio stream → stream PCM to GCP Chirp 3 gRPC
+9.  Rust: Start cpal audio stream → open Live API socket, await
+    setupComplete, send activityStart, stream 16 kHz PCM-16
+    (audio captured before setupComplete is buffered, not dropped)
 10. Rust: Every 40ms → emit "pill:waveform" with f32[16] amplitude array
 11. Pill: bars respond to amplitude (active state when above threshold)
 
 12. User RELEASES hotkey
-13. Rust: Stop audio → finalize gRPC StreamingRecognize
+13. Rust: Stop audio → join chunk forwarder → send activityEnd
+    (manual VAD: the hotkey, not server silence detection, ends the turn)
 14. Rust: emit "pill:state:processing" → pill morphs → DotMatrix
 15. GCP returns transcript
 
-16. If auto-format enabled:
-      Call Gemini Flash (gemini-1.5-flash) with transcript + mode system prompt
-    Else:
-      Use raw transcript
+16. Three tiers (Session 65), chosen before the socket opens:
+      Auto-format off          → VERBATIM transcription, used as-is
+      On + mode prompt empty   → SMART transcription, no second hop
+      On + mode prompt set     → VERBATIM, then Gemini 3.5 Flash-Lite
+                                 with the mode system prompt
 
 17. Rust: Write formatted text to clipboard (arboard)
 18. Rust: SetForegroundWindow(target_hwnd)
@@ -733,8 +747,9 @@ popo/
 │       │   │   │   ├── capture.rs
 │       │   │   │   └── processor.rs
 │       │   │   ├── gcp/
-│       │   │   │   ├── client.rs
-│       │   │   │   ├── chirp.rs
+│       │   │   │   ├── transcribe_live.rs   (Session 65; was client.rs + chirp.rs)
+│       │   │   │   ├── gemini.rs
+│       │   │   │   ├── cost.rs
 │       │   │   │   └── auth.rs
 │       │   │   ├── tray/mod.rs
 │       │   │   ├── hotkey/mod.rs
@@ -833,10 +848,15 @@ users/{uid}/
 Security Rules: `uid` paths read/write only when `request.auth.uid == uid`.
 
 ### GCP
-- Speech-to-Text v2, `StreamingRecognize`, model `chirp_2` (verify model string at build time)
-- `enable_automatic_punctuation: true`, `enable_word_time_offsets: true`
+- Speech-to-text: Gemini 3.5 Transcribe Live on the Vertex AI Live API
+  (`BidiGenerateContent` WebSocket), model
+  `gemini-3.5-transcribe-live-preview`, location `global`. Was Speech-to-Text
+  v2 `StreamingRecognize` with Chirp until Session 65.
+- Requires the Vertex AI API (`aiplatform.googleapis.com`) and
+  `roles/aiplatform.user` on the service account.
 - Auth: user-provided service account JSON path (via GCP Setup wizard in settings)
-- Post-processing: Gemini Flash `gemini-1.5-flash` with mode system prompt
+- Post-processing: Gemini 3.5 Flash-Lite with the mode system prompt, only
+  when the resolved mode has a non-empty prompt
 
 ### `.env.example`
 
@@ -854,11 +874,16 @@ VITE_GCP_PROJECT_ID=
 
 ## Section 8 — Feature Roadmap
 
+> **Status note (Session 66):** the checkboxes in this section were never
+> maintained as a live tracker, so most v0.1 and v0.2 items show unticked
+> even though they shipped. The live backlog is indexed at the top of
+> `docs/ROADMAP.md`. Read that before treating anything here as pending.
+
 ### v0.1 MVP — Core Loop
 - [ ] Global hotkey + push-to-talk
 - [ ] Pill: sleep / ready / active / processing / success states (single component)
 - [ ] Live waveform — 16 bars, PCM from Rust via Tauri events
-- [ ] GCP Chirp 3 streaming
+- [ ] GCP streaming transcription (shipped on Chirp 3; Gemini 3.5 Transcribe Live since Session 65)
 - [ ] Focus capture + restore + paste (all 4 fallback methods)
 - [ ] System tray (open app / quit)
 - [ ] Sound effects (ping on start, soft chime on paste)
