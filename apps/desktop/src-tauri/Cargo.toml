@@ -29,7 +29,7 @@ tauri-plugin-single-instance = "2"
 # (Resampling is hand-rolled in audio/pcm.rs; rubato was removed after
 # its FftFixedInOut chunk-size quirks caused runtime panics — see
 # Session 15 notes.)
-cpal = "0.15"
+cpal = "0.18"
 
 # Google Cloud auth. The old Speech-to-Text v2 gRPC stack (tonic, prost,
 # googleapis-tonic-google-cloud-speech-v2) was removed when STT moved to
