@@ -35,7 +35,7 @@ cpal = "0.15"
 # googleapis-tonic-google-cloud-speech-v2) was removed when STT moved to
 # the Vertex AI Live API over WebSockets; see docs/GEMINI_TRANSCRIBE_LIVE.md.
 
-gcp_auth   = "0.12"
+gcp_auth   = "0.13"
 futures    = "0.3"
 
 # Async runtime.
