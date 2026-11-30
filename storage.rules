@@ -3,11 +3,25 @@ rules_version = '2';
 // PoPo — Firebase Storage security rules
 //
 // Audio layout is flat and deterministic:
-//   audio/{uid}/{sessionId}.wav
+//   audio/{uid}/{sessionId}.opus   Ogg Opus, audio/ogg  (current clients)
+//   audio/{uid}/{sessionId}.wav    PCM WAV,  audio/wav  (earlier versions)
 //
 // Authenticated owners may list/read/delete their own recordings. Uploads
-// must be WAV files no larger than 10 MiB (roughly five minutes of PoPo's
-// 16 kHz mono PCM16 format). Everything else is denied.
+// must be one of those two formats, with the extension and content type
+// matching each other, and no larger than 24 MiB. That is ~2 h 20 min of
+// PoPo's ~24 kb/s Opus (dictations stop at 2 hours), or ~13 minutes of the
+// 16 kHz PCM-16 WAV older versions wrote. Everything else is denied.
+//
+// Why two match blocks: under rules_version 2 a recursive wildcard such as
+// {name=**} binds a path, not a string, so name.matches(...) fails to
+// evaluate and the request is denied. The single-segment {fileName} below
+// binds a string, which also means uploads can only land directly under
+// audio/{uid}/ (no nested folders). The recursive block keeps owner reads,
+// listing and deletes working exactly as before.
+//
+// DEPLOY BEFORE SHIPPING a client that uploads Opus. Until this ruleset is
+// deployed, every new recording's cloud backup is rejected (local copies
+// are unaffected).
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -15,13 +29,18 @@ service firebase.storage {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    match /audio/{userId}/{fileName=**} {
+    match /audio/{userId}/{allPaths=**} {
       allow read, delete: if isOwner(userId);
+    }
+
+    match /audio/{userId}/{fileName} {
       allow create, update: if isOwner(userId)
-                            && fileName.matches('^[A-Za-z0-9_-]{1,128}\\.wav$')
                             && request.resource.size > 0
-                            && request.resource.size <= 10 * 1024 * 1024
-                            && request.resource.contentType == 'audio/wav';
+                            && request.resource.size <= 24 * 1024 * 1024
+                            && ((fileName.matches('^[A-Za-z0-9_-]{1,128}\\.opus$')
+                                 && request.resource.contentType == 'audio/ogg')
+                             || (fileName.matches('^[A-Za-z0-9_-]{1,128}\\.wav$')
+                                 && request.resource.contentType == 'audio/wav'));
     }
 
     match /{allPaths=**} {
