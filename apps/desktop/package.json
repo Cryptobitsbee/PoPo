@@ -19,7 +19,7 @@
     "@phosphor-icons/react": "^2.1.7",
     "@popo/shared-types": "workspace:*",
     "@tauri-apps/api": "^2.1.0",
-    "@tauri-apps/plugin-dialog": "^2.7.1",
+    "@tauri-apps/plugin-dialog": "~2.7.1",
     "@tauri-apps/plugin-opener": "^2.5.4",
     "firebase": "^10.14.0",
     "framer-motion": "^11.11.0",
