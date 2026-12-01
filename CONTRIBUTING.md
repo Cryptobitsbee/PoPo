@@ -1,50 +1,81 @@
-<!-- This file is automatically added by @npmcli/template-oss. Do not edit. -->
+# Contributing to PoPo
 
-# Contributing
+Thanks for helping. Bug reports, fixes, documentation and ideas are all
+welcome.
 
-## Code of Conduct
+## Before you start
 
-All interactions in the **npm** organization on GitHub are considered to be covered by our standard [Code of Conduct](https://docs.npmjs.com/policies/conduct).
+- **Found a bug?** Search the [issues](https://github.com/Cryptobitsbee/PoPo/issues)
+  first, then open one with the bug report form.
+- **Want a feature?** Open a feature request before writing code, so we can
+  agree on the approach. Planned work is listed in
+  [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- **Security issue?** Don't open a public issue. Follow [`SECURITY.md`](SECURITY.md).
 
-## Reporting Bugs
+## Set up
 
-Before submitting a new bug report please search for an existing or similar report.
+You need Windows 10 21H2+ or Windows 11, [Node.js](https://nodejs.org/) 20+,
+[pnpm](https://pnpm.io/) 9, [Rust](https://rustup.rs/) 1.90+, and Visual
+Studio Build Tools 2022 with the C++ workload.
 
-Use one of our existing issue templates if you believe you've come across a unique problem.
+```sh
+git clone https://github.com/Cryptobitsbee/PoPo.git
+cd PoPo
+pnpm install
+pnpm dev
+```
 
-Duplicate issues, or issues that don't use one of our templates may get closed without a response.
+Transcription needs your own Google Cloud project; see the
+[Get started](README.md#get-started) section. To work on sync, use your own
+Firebase project as described in
+[`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md),
+never the production one.
 
-## Pull Request Conventions
+## Making a change
 
-### Commits
+1. Create a branch from `main`.
+2. Keep the change focused. Separate refactors from behaviour changes.
+3. Run the checks below. CI runs the same ones on every pull request.
+4. Open a pull request that says what changed, why, and how you tested it.
 
-We use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+```sh
+pnpm --filter desktop typecheck
+pnpm --filter desktop build
 
-When opening a pull request please be sure that either the pull request title, or each commit in the pull request, has one of the following prefixes:
+cd apps/desktop/src-tauri
+cargo fmt -- --check
+cargo test --lib
+```
 
- - `feat`: For when introducing a new feature.  The result will be a new semver minor version of the package when it is next published.
- - `fix`: For bug fixes. The result will be a new semver patch version of the package when it is next published.
- - `docs`: For documentation updates.  The result will be a new semver patch version of the package when it is next published.
- - `chore`: For changes that do not affect the published module.  Often these are changes to tests.  The result will be *no* change to the version of the package when it is next published (as the commit does not affect the published version).
+### Commit messages
 
-### Test Coverage
+PoPo uses [Conventional Commits](https://www.conventionalcommits.org/) with
+these types: `feat`, `fix`, `docs`, `deps`, `chore`. For example:
 
-Pull requests made against this repo will run `npm test` automatically.  Please make sure tests pass locally before submitting a PR.
+```
+fix(paste): restore the clipboard after a failed paste
+```
 
-Every new feature or bug fix should come with a corresponding test or tests that validate the solutions. Testing also reports on code coverage and will fail if code coverage drops.
+### Code guidelines
 
-### Linting
+- **Interface:** use the design tokens in `apps/desktop/src/styles/globals.css`
+  (`var(--token-name)`), not raw colours, and
+  [Phosphor](https://phosphoricons.com/) icons. See
+  [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
+- **New Tauri commands** must be allowed for each window that calls them in
+  `custom_command_allowed()` in `src-tauri/src/lib.rs`, with a test. A
+  missing entry fails silently.
+- **Paste pipeline:** read [`docs/PASTE_MECHANICS.md`](docs/PASTE_MECHANICS.md)
+  first, and record what you retested in `docs/PASTE_TEST_RESULTS.md`.
+- **Speech engine:** read [`docs/GEMINI_TRANSCRIBE_LIVE.md`](docs/GEMINI_TRANSCRIBE_LIVE.md)
+  before changing `gcp/`. `gcp/relay.rs` carries every dictation; its limits
+  were measured against the real service.
+- **Data:** a new Firestore collection must be added to `firestore.rules`,
+  `apps/desktop/src/lib/cloudDeletion.ts` and `PRIVACY.md` in the same change.
+- **Logs** must never contain transcripts, prompts, tokens, keys or
+  service-account contents.
 
-Linting is also done automatically once tests pass.  `npm run lintfix` will fix most linting errors automatically.
+## Code of conduct
 
-Please make sure linting passes before submitting a PR.
-
-## What _not_ to contribute?
-
-### Dependencies
-
-It should be noted that our team does not accept third-party dependency updates/PRs.  If you submit a PR trying to update our dependencies we will close it with or without a reference to these contribution guidelines.
-
-### Tools/Automation
-
-Our core team is responsible for the maintenance of the tooling/automation in this project and we ask contributors to not make changes to these when contributing (e.g. `.github/*`, `.eslintrc.json`, `.licensee.json`).  Most of those files also have a header at the top to remind folks they are automatically generated.  Pull requests that alter these will not be accepted.
+Everyone taking part is expected to follow the
+[code of conduct](CODE_OF_CONDUCT.md).
