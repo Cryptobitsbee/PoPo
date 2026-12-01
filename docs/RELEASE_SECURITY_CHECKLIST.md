@@ -7,7 +7,8 @@ This is a release gate, not a claim of certification or legal compliance. Check 
 Do not call an official build release-ready until all are resolved:
 
 - [x] Choose and add an OSI-approved `LICENSE`. Apache-2.0 was added after v0.1.0 was tagged; the v0.1.0 release notes say that release is offered under it too.
-- [ ] Add the production publisher's legal identity, country, and private privacy email to `PRIVACY.md`; obtain qualified privacy/legal review for actual markets and users.
+- [x] Add the production publisher's legal identity, country, and private privacy email to `PRIVACY.md` (December 1, 2026).
+- [ ] Obtain qualified privacy/legal review for actual markets and users.
 - [ ] Enable GitHub private vulnerability reporting, secret scanning/push protection, Dependabot alerts, and protected `main` with required CI/security reviews.
 - [ ] Obtain/validate the publisher identity for Microsoft Store and/or a code-signing service or trusted Authenticode CA. Options and their eligibility are compared in [`CODE_SIGNING.md`](CODE_SIGNING.md).
 - [ ] Deploy the reviewed Firebase Rules and complete disposable-account deletion tests using owner credentials. The Session 66 `storage.rules` and `firestore.rules` must be live **before** this client ships: earlier storage rules failed to evaluate and denied every audio upload, earlier Firestore rules reject an `.opus` cloud path, and their 10 MiB recording and 100,000-character transcript limits are too small for the 2-hour dictations this client allows (now 24 MiB and 200,000).

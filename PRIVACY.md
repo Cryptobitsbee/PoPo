@@ -1,10 +1,14 @@
 # PoPo privacy notice
 
-_Last updated: November 29, 2026_
+_Last updated: December 1, 2026_
 
 This notice describes the current PoPo desktop application's technical behavior. It is intended to provide a clear global privacy baseline; it is not legal advice and does not claim that PoPo or a distributor complies with every law in every jurisdiction.
 
-**Release requirement:** before distributing an official production build, the publisher must add its legal identity, country, and a dedicated private privacy-contact email here. Do not direct people to submit access or deletion requests in public GitHub issues.
+## Who publishes PoPo
+
+The official PoPo builds, from the GitHub releases page and the Microsoft Store, are published by **Tiwari Naga Ganesh Prasad**, an individual developer based in India. For these builds the publisher operates the Firebase project used for optional sign-in and sync. Speech is transcribed in the Google Cloud project that you configure, not one run by the publisher.
+
+Privacy contact: **ganeshprasadrock.tiwari@gmail.com**. Send questions and requests to access, correct, export, or delete your data to this address. Do not post privacy requests in public GitHub issues.
 
 A person or organization that builds PoPo from source with its own Firebase/GCP configuration is the operator of that build and must publish its own accurate notice.
 
@@ -90,7 +94,7 @@ PoPo uses TLS through Google SDKs/APIs; owner-scoped Firebase rules; OAuth autho
 
 ## International processing and legal rights
 
-Google may process data in multiple countries. The Firestore database ID/location and Google Cloud regions are chosen by the operator/project owner; source builders control their own deployment. Depending on location, people may have rights to access, correct, export, delete, restrict, or object to processing, and to complain to a regulator. The production publisher must provide a private contact and respond under laws that apply to that publisher.
+Google may process data in multiple countries. The Firestore database ID/location and Google Cloud regions are chosen by the operator/project owner; source builders control their own deployment. Depending on location, people may have rights to access, correct, export, delete, restrict, or object to processing, and to complain to a regulator. For an official build, email the privacy contact above; the publisher verifies each request privately and responds under the laws that apply to the publisher.
 
 ## Children
 
