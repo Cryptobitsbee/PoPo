@@ -1,5 +1,19 @@
 version: 2
 
+# One grouped pull request per ecosystem per week, for minor and patch
+# updates. Security updates still arrive as soon as an advisory is
+# published.
+#
+# Major upgrades are not proposed automatically: each one (React,
+# Firebase, the Windows and audio crates) needs code changes and a test on
+# a real machine, so they are planned in docs/ROADMAP.md instead.
+#
+# Tauri: the npm packages (@tauri-apps/*) and the Rust crates (tauri,
+# tauri-plugin-*) must stay on the same minor version, or the Tauri CLI
+# refuses to build. Dependabot cannot update the two ecosystems together,
+# so for Tauri only patch updates are automatic; minor upgrades are done
+# by hand on both sides at once.
+
 updates:
   - package-ecosystem: npm
     directory: /
@@ -7,18 +21,38 @@ updates:
       interval: weekly
       day: monday
     versioning-strategy: increase-if-necessary
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
     commit-message:
       prefix: deps
+    groups:
+      npm:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: cargo
     directory: /apps/desktop/src-tauri
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
     commit-message:
       prefix: deps
+    groups:
+      cargo:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "tauri"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "tauri-build"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "tauri-plugin-*"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -28,3 +62,6 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

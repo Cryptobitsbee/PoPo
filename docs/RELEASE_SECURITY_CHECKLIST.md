@@ -37,7 +37,7 @@ Do not call an official build release-ready until all are resolved:
   ```
 
 - [ ] Review RustSec warnings separately. Current GTK3/unic/memmap warnings are target/transitive maintenance notices, not confirmed reachable Windows vulnerabilities; re-evaluate on every Tauri/plugin update.
-- [ ] Review the explicit OSV acceptance for React Router. `GHSA-qwww-vcr4-c8h2` concerns React Server Components/server actions; PoPo is a static Vite/Tauri client with neither. Remove the acceptance immediately if PoPo adds RSC/server actions or when a published compatible fixed release exists.
+- [x] ~~Review the explicit OSV acceptance for React Router.~~ Retired in Session 66: `react-router-dom` 7.18.7 includes the fix for `GHSA-qwww-vcr4-c8h2`, and `scripts/audit-osv.mjs` now accepts nothing. Any new acceptance needs a written reason tied to an exact version.
 - [ ] Ensure CI, CodeQL, dependency review, Gitleaks, and RustSec are green. Investigate failures; never bypass them just to ship.
 
 ## 2. Firebase, OAuth, and privacy gate

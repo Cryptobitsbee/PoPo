@@ -4,8 +4,11 @@ version = "0.1.0"
 description = "PoPo — system-wide AI voice dictation for Windows"
 authors = ["PoPo"]
 edition = "2021"
-# 1.85: required by opus-rs (edition 2024). Session 66.
-rust-version = "1.85"
+# 1.90: required by Tauri 2.11.1+ (tauri-build, -runtime, -utils), which
+# fixes GHSA origin confusion. 1.85 was the floor for opus-rs (edition
+# 2024). Cargo's resolver skips releases that need a newer Rust than this,
+# which is what had kept Tauri on the vulnerable 2.11.0.
+rust-version = "1.90"
 
 # The `_lib` suffix may seem redundant but it is necessary to make the
 # lib name unique from the binary name on Windows (where the binary is
@@ -83,7 +86,7 @@ tracing-appender   = "0.2"
 anyhow             = "1"
 uuid               = { version = "1", features = ["v4"] }
 once_cell          = "1"
-base64             = "0.22"
+base64             = "0.23"
 
 # HTTP client for Gemini 3.5 Flash-Lite REST calls (post-transcription
 # transcript polish). rustls-tls features match our existing
@@ -91,7 +94,7 @@ base64             = "0.22"
 # backend. No `default-features` so we skip cookies / gzip / brotli
 # that we don't need for a single JSON POST.
 reqwest            = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-miniz_oxide        = "0.8"
+miniz_oxide = "0.9"
 
 # WebSocket client for the Vertex AI Live API (`BidiGenerateContent`),
 # which carries Gemini 3.5 Transcribe Live streaming speech-to-text.

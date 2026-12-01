@@ -34,12 +34,11 @@ const queries = [...packages.values()].map(({ name, version }) => ({
   version,
 }));
 
-const accepted = new Map([
-  [
-    "react-router@7.18.1:GHSA-qwww-vcr4-c8h2",
-    "RSC server-action CSRF is unreachable: PoPo is a static Vite/Tauri BrowserRouter client and has no React Server Components or server actions. OSV's listed fixed 8.3.0 release is not published.",
-  ],
-]);
+// Findings accepted after review, as "package@version:ADVISORY" → reason.
+// Each entry is tied to an exact version, so an upgrade retires it.
+// Empty since Session 66: react-router 7.18.7 includes the fix for
+// GHSA-qwww-vcr4-c8h2, which was the only entry.
+const accepted = new Map([]);
 
 const findings = [];
 for (let offset = 0; offset < queries.length; offset += 500) {

@@ -44,7 +44,7 @@ This section supersedes legacy planning snippets later in this file.
 
 - **Node**: 20 LTS (required by Vite 5+, Tauri CLI)
 - **pnpm**: 9.x (workspaces) — **no npm, no yarn**
-- **Rust**: 1.80+ stable (MSRV 1.77 for Tauri v2)
+- **Rust**: 1.90+ stable (`rust-version` in Cargo.toml; Tauri 2.13's crates need 1.90)
 - **Windows SDK**: 10.0.22621.0+ for `windows-rs`
 - **WebView2 Runtime**: Evergreen. Normal builds use Tauri's download
   bootstrapper; Partner Center EXE builds run `pnpm --filter desktop
@@ -204,7 +204,7 @@ copied and must remain available for transcription and AI formatting.
 - Storage is owner-only flat objects at `audio/{uid}/{sessionId}.opus`
   (`audio/ogg`) or, for older recordings, `.wav` (`audio/wav`), non-empty,
   at most 24 MiB (a 2-hour dictation is ~22 MB). Stored audio is Ogg Opus via `opus-rs` 0.1.42 + `ogg`
-  0.9.2 (pure Rust, no C build; MSRV 1.85). Playback resolves authenticated
+  0.9.2 (pure Rust, no C build; needs Rust 1.85, now superseded by Tauri's 1.90). Playback resolves authenticated
   download URLs on demand; legacy persisted URLs remain read-compatible only.
 - Signed-out session history is process memory. There is no SQLite local mirror.
 - Complete deletion queries all known cloud subcollections directly (not the
