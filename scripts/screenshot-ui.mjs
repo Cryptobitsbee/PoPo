@@ -13,6 +13,10 @@
 //   { "wait": 800 }                         wait in milliseconds
 //   { "shot": "welcome" }                   save <out>/welcome.png
 //   { "viewport": [1080, 680] }             resize the viewport (CSS pixels)
+//   { "reducedMotion": true }               emulate prefers-reduced-motion
+//
+// A steps file is code: "eval" runs whatever it contains in the page, so
+// only run steps files you wrote or reviewed.
 //
 // Tauri APIs are absent in a browser, so anything that calls Rust renders
 // its signed-out or empty state. Uses only Node built-ins (fetch, WebSocket)
@@ -159,6 +163,21 @@ const evaluate = async (expression) => {
   }
   return result.result.value;
 };
+/** Call a fixed function with `this` = document and data passed as arguments. */
+const callOnDocument = async (functionDeclaration, ...args) => {
+  const doc = await send("Runtime.evaluate", { expression: "document" });
+  const result = await send("Runtime.callFunctionOn", {
+    functionDeclaration,
+    objectId: doc.result.objectId,
+    arguments: args.map((value) => ({ value })),
+    returnByValue: true,
+  });
+  await send("Runtime.releaseObject", { objectId: doc.result.objectId });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description ?? "call failed");
+  }
+  return result.result.value;
+};
 
 let width = 1080;
 let height = 680;
@@ -202,8 +221,10 @@ try {
         await send("Input.dispatchKeyEvent", { type, key: step.key, code: step.key });
       }
     } else if (step.click) {
-      const found = await evaluate(
-        `(() => { const el = document.querySelector(${JSON.stringify(step.click)}); if (!el) return false; el.click(); return true; })()`,
+      // The selector is passed as an argument, never spliced into code.
+      const found = await callOnDocument(
+        "function (selector) { const el = this.querySelector(selector); if (!el) return false; el.click(); return true; }",
+        step.click,
       );
       if (!found) throw new Error(`no element matches ${step.click}`);
     } else if (step.wait) {
