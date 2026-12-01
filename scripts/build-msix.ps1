@@ -4,6 +4,7 @@ param(
   [string]$IdentityName,
   [string]$Publisher,
   [string]$PublisherDisplayName,
+  [string]$DisplayName,
   [string]$PackageVersion,
   [string]$OutputDirectory,
   [switch]$LocalUnsigned,
@@ -130,6 +131,8 @@ else {
     if (-not $IdentityName) { $IdentityName = [string]$identity.identityName }
     if (-not $Publisher) { $Publisher = [string]$identity.publisher }
     if (-not $PublisherDisplayName) { $PublisherDisplayName = [string]$identity.publisherDisplayName }
+    # The app name you reserved in Partner Center, if it is not "PoPo".
+    if (-not $DisplayName -and $identity.displayName) { $DisplayName = [string]$identity.displayName }
     if (-not $PackageVersion -and $identity.packageVersion) {
       $PackageVersion = [string]$identity.packageVersion
     }
@@ -191,6 +194,9 @@ Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square150x150Logo.png") 150
 $xmlName = [System.Security.SecurityElement]::Escape($IdentityName)
 $xmlPublisher = [System.Security.SecurityElement]::Escape($Publisher)
 $xmlPublisherDisplay = [System.Security.SecurityElement]::Escape($PublisherDisplayName)
+# Must match a name reserved in Partner Center (Store readiness checklist).
+if (-not $DisplayName) { $DisplayName = "PoPo" }
+$xmlDisplayName = [System.Security.SecurityElement]::Escape($DisplayName)
 $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package
@@ -206,7 +212,7 @@ $manifest = @"
     Version="$PackageVersion"
     ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>PoPo</DisplayName>
+    <DisplayName>$xmlDisplayName</DisplayName>
     <PublisherDisplayName>$xmlPublisherDisplay</PublisherDisplayName>
     <Description>System-wide AI voice dictation for Windows.</Description>
     <Logo>Assets\StoreLogo.png</Logo>
@@ -230,7 +236,7 @@ $manifest = @"
       uap10:RuntimeBehavior="packagedClassicApp"
       uap10:TrustLevel="mediumIL">
       <uap:VisualElements
-        DisplayName="PoPo"
+        DisplayName="$xmlDisplayName"
         Description="System-wide AI voice dictation for Windows."
         BackgroundColor="transparent"
         Square44x44Logo="Assets\Square44x44Logo.png"

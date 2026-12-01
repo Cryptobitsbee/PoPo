@@ -186,7 +186,8 @@ export function StatusLine({
         fontFamily: "var(--font-pixel-line)",
         fontSize: "var(--text-sm)",
         lineHeight: 1.5,
-        color: tone === "info" ? "var(--text-secondary)" : "var(--text-primary)",
+        color:
+          tone === "info" ? "var(--text-secondary)" : "var(--text-primary)",
         ...style,
       }}
     >

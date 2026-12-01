@@ -51,7 +51,10 @@ export function useCloudConnection(): CloudConnection {
         }
         const test = await invoke<{ ok: boolean }>("cmd_gcp_test_connection");
         if (cancelled) return;
-        updateGcp({ lastConnectionTest: Date.now(), lastConnectionOk: test.ok });
+        updateGcp({
+          lastConnectionTest: Date.now(),
+          lastConnectionOk: test.ok,
+        });
         setState(test.ok ? "connected" : "not-connected");
       } catch {
         if (cancelled) return;
