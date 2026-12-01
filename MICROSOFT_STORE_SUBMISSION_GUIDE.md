@@ -97,19 +97,26 @@ In Partner Center, open the PoPo product and choose **Start submission**. Save e
 
 | Field | Value |
 | --- | --- |
-| Category | Productivity |
+| Category | Productivity (no subcategory or secondary category) |
+| Accesses, collects, or transmits personal information | Yes (speech goes to Google) |
 | Privacy policy URL | `https://github.com/Cryptobitsbee/PoPo/blob/main/PRIVACY.md` |
 | Website | `https://github.com/Cryptobitsbee/PoPo` |
 | Support contact info | `https://github.com/Cryptobitsbee/PoPo/issues` |
-| System requirements | Microphone: Required. Keyboard: Recommended. |
+| Display mode | Leave every box unticked |
+| Product declarations | Tick **This product incorporates generative AI features**. Leave the removable-storage and OneDrive-backup boxes ticked and the rest unticked. |
+| System requirements | Minimum hardware: Microphone and Keyboard (dictation starts from a keyboard shortcut). Nothing else. |
+
+Policy 11.16 (live generative AI) applies because modes rewrite text with Gemini. It requires the generative AI declaration above, a mention in the description, and a way to report AI output to the developer: **Settings → Report a problem** in the app.
 
 ### Age ratings
 
-Answer the questionnaire as a productivity app. PoPo has no user-to-user chat or sharing, no location sharing, no purchases, no gambling and no mature content, so every content question is **No**. Expect the lowest rating in each region.
+Choose the category **Utility, Productivity, Communication, or Other** and use the publisher email for IARC's certificate. PoPo has no user-to-user chat or sharing, no location sharing, no purchases, no gambling, no web browser and no mature content, so those questions are **No**. Answer **Yes** to sharing personal information with third parties, because speech goes to Google; that only adds a "Shares Info" notice. Answer **Yes** to any question about AI-generated content. Expect the lowest rating in each region.
 
 ### Packages
 
-Upload the `.msix` from step 5 and wait for **Validated**. Device family: Windows desktop.
+Upload the `.msix` from step 5. The warning "restricted capabilities require approval: runFullTrust" is expected; the justification goes in Submission options. Leave **Windows 10/11 Desktop** ticked; the package's minimum version (10.0.22000.0) limits it to Windows 11. The banner about AArch32 does not apply to an x64 package.
+
+To replace a package in a draft, choose **Show details → Remove** on the old one and upload one with a higher `packageVersion`.
 
 ### Store listings → English (United States)
 
@@ -120,7 +127,7 @@ Requires your own Google Cloud project with billing turned on: PoPo transcribes 
 
 PoPo is voice dictation for Windows. In any app, hold Ctrl+Shift+Space, speak, and let go. Your words are typed where the cursor is, in email, chat, documents, browsers and code editors, without switching windows.
 
-PoPo understands 86 languages and detects the one you speak. Modes clean up or rewrite what you said for the situation: Professional, Email and Code are included, and you can add your own. The dictionary keeps names and terms spelled your way, and snippets turn a short phrase into longer text. History keeps every dictation searchable, and a dictation interrupted by a crash or a lost connection can be recovered.
+PoPo understands 86 languages and detects the one you speak. Modes use generative AI (Google Gemini) to clean up or rewrite what you said for the situation: Professional, Email and Code are included, and you can add your own. Check rewritten text before you send it, and report a problem with AI output from Settings in the app. The dictionary keeps names and terms spelled your way, and snippets turn a short phrase into longer text. History keeps every dictation searchable, and a dictation interrupted by a crash or a lost connection can be recovered.
 
 A short setup assistant connects your Google Cloud project and lets you try a dictation before you start. Signing in with Google is optional and syncs history, modes and settings across your PCs.
 
@@ -151,14 +158,24 @@ Open source under the Apache License 2.0
 
 **Store logos:** upload `docs/assets/store/logo-300.png` as the 1:1 (300 x 300) logo.
 
-**Keywords:** `dictation`, `voice typing`, `speech to text`, `transcription`, `voice keyboard`, `Gemini`, `productivity`.
+**Short description** (under Supplemental fields):
+
+```
+Hold a shortcut, speak, and PoPo types your words in any Windows app. Generative AI modes can clean up or rewrite what you said. Requires your own Google Cloud project with billing.
+```
+
+**Additional system requirements → Minimum hardware:** `A Google Cloud project with billing turned on` and `An internet connection`.
+
+Skip Short title, Sort title, Voice title, trailers, 2:3 poster art and 1:1 box art (the last two are for games).
+
+**Keywords** (if the field is shown): `dictation`, `voice typing`, `speech to text`, `transcription`, `voice keyboard`, `Gemini`, `productivity`.
 
 | Field | Value |
 | --- | --- |
 | What's new in this version | Leave empty for the first submission |
 | Copyright and trademark info | `Copyright 2026 Tiwari Naga Ganesh Prasad and the PoPo contributors` |
 | Additional license terms | `PoPo is licensed under the Apache License 2.0.` |
-| Developed by | Your name, as on the developer account |
+| Developed by | `Tiwari Naga Ganesh Prasad` |
 
 ### Submission options
 

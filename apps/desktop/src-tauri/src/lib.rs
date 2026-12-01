@@ -233,6 +233,7 @@ pub fn run() {
                 test_cmds::cmd_test_dictate_stop,
                 system_cmds::cmd_launch_uninstaller,
                 system_cmds::cmd_open_mic_settings,
+                system_cmds::cmd_open_updates,
             ];
             command_handler(invoke)
         })
