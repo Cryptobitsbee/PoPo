@@ -63,7 +63,7 @@ Partner Center requires a privacy policy URL for desktop apps. Use:
 https://github.com/Cryptobitsbee/PoPo/blob/main/PRIVACY.md
 ```
 
-`PRIVACY.md` still needs the publisher's name, country, and an email address for privacy requests that is not a public GitHub issue. Decide those details; once they are in `PRIVACY.md`, the URL above is ready.
+`PRIVACY.md` names the publisher (Tiwari Naga Ganesh Prasad, India) and a private email for privacy requests, so the URL above is ready. A GitHub page is accepted; PoPo does not need its own website.
 
 ## 5. Build the Store package (Command)
 
