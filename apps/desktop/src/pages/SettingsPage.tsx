@@ -6,6 +6,7 @@ import {
   Download,
   DownloadSimple,
   ArrowRight,
+  Flag,
 } from "@phosphor-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MicDevice } from "@popo/shared-types";
@@ -238,11 +239,10 @@ export default function SettingsPage() {
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
 
   // ── Check for updates button (System group) ──
-  // Real Tauri updater signing + `latest.json` hosting is future
-  // release-engineering work. Until then, this button just opens the
-  // GitHub Releases page in the system browser so the user can check
-  // manually. The status state is kept so we can wire a proper updater
-  // later without reshuffling the UI.
+  // Rust picks the page: the Microsoft Store listing for a Store
+  // install (the Store updates it), GitHub Releases otherwise. The
+  // status state is kept so a real updater can be wired in later
+  // without reshuffling the UI.
   const [updateStatus, setUpdateStatus] = useState<
     "idle" | "checking" | "current" | "error"
   >("idle");
@@ -252,13 +252,25 @@ export default function SettingsPage() {
     setUpdateStatus("checking");
     setUpdateError(null);
     try {
-      const { openUrl } = await import("@tauri-apps/plugin-opener");
-      await openUrl("https://github.com/Cryptobitsbee/PoPo/releases");
+      await invoke("cmd_open_updates");
       // We don't actually know if the user updated — reset to idle.
       setUpdateStatus("idle");
     } catch (e) {
       setUpdateStatus("error");
       setUpdateError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // ── Report a problem (System group) ──
+  // Store policy 11.16: users must be able to report problems with
+  // AI-generated text to the developer.
+  const handleReportProblem = async () => {
+    try {
+      const { openUrl } = await import("@tauri-apps/plugin-opener");
+      await openUrl("https://github.com/Cryptobitsbee/PoPo/issues/new/choose");
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn("[popo] could not open the issue page:", e);
     }
   };
 
@@ -621,9 +633,8 @@ export default function SettingsPage() {
                 : updateStatus === "error"
                   ? (updateError ??
                     "Couldn't check \u2014 check your connection.")
-                  : "Opens the GitHub Releases page where new popo builds are published."
+                  : "Opens the page where new popo versions are published."
           }
-          last
         >
           <Button
             variant="subtle"
@@ -634,6 +645,20 @@ export default function SettingsPage() {
             {updateStatus === "checking"
               ? "Checking\u2026"
               : "Check for updates"}
+          </Button>
+        </SettingRow>
+
+        <SettingRow
+          label="Report a problem"
+          description="Report a bug, or a problem with text rewritten by AI. Opens popo's issue page on GitHub."
+          last
+        >
+          <Button
+            variant="subtle"
+            iconLeft={<Flag size={14} weight="regular" />}
+            onClick={handleReportProblem}
+          >
+            Report
           </Button>
         </SettingRow>
       </SettingsGroup>

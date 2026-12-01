@@ -5,6 +5,8 @@
 //     ships alongside popo.exe (same $INSTDIR), then exits popo so
 //     the uninstaller can delete files without file-locks getting
 //     in the way.
+//   - cmd_open_updates() — the Microsoft Store page for Store installs,
+//     GitHub Releases otherwise.
 //
 // Phase 4 polish: this is the in-app "Uninstall popo" button's
 // backend. Frontend shows a branded confirmation modal first and
@@ -17,9 +19,32 @@ use tauri_plugin_opener::OpenerExt;
 
 const MICROPHONE_SETTINGS_URI: &str = "ms-settings:privacy-microphone";
 const INSTALLED_APPS_URI: &str = "ms-settings:appsfeatures";
+/// PoPo's Microsoft Store page (Store ID from Partner Center → Product
+/// identity). The Store updates Store installs itself.
+const STORE_PRODUCT_URI: &str = "ms-windows-store://pdp/?productid=9MVFK1RFMD2X";
+const GITHUB_RELEASES_URL: &str = "https://github.com/Cryptobitsbee/PoPo/releases";
 
 fn mic_settings_allowed_window(label: &str) -> bool {
     matches!(label, "main" | "pill")
+}
+
+/// Where "Check for updates" goes. A Store install must not be sent to
+/// the GitHub installer: that would put a second copy of PoPo on the PC.
+fn updates_url(packaged: bool) -> &'static str {
+    if packaged {
+        STORE_PRODUCT_URI
+    } else {
+        GITHUB_RELEASES_URL
+    }
+}
+
+/// Open the page that offers PoPo updates for this kind of install. The
+/// frontend supplies no URL; only the two constants above can be opened.
+#[tauri::command]
+pub fn cmd_open_updates(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url(updates_url(crate::startup::is_packaged()), None::<&str>)
+        .map_err(|_| "The updates page could not be opened".to_string())
 }
 
 /// Open the Windows microphone privacy panel. The frontend supplies no URL;
@@ -135,7 +160,19 @@ pub async fn cmd_launch_uninstaller(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::mic_settings_allowed_window;
+    use super::{mic_settings_allowed_window, updates_url};
+
+    #[test]
+    fn store_installs_update_through_the_store() {
+        assert_eq!(
+            updates_url(true),
+            "ms-windows-store://pdp/?productid=9MVFK1RFMD2X"
+        );
+        assert_eq!(
+            updates_url(false),
+            "https://github.com/Cryptobitsbee/PoPo/releases"
+        );
+    }
 
     #[test]
     fn microphone_settings_action_is_limited_to_popo_windows() {
