@@ -67,6 +67,13 @@
     "active": true,
     "targets": "all",
     "publisher": "PoPo",
+    "copyright": "Copyright 2026 Tiwari Naga Ganesh Prasad and the PoPo contributors",
+    "license": "Apache-2.0",
+    "resources": {
+      "../../../LICENSE": "LICENSE.txt",
+      "../../../NOTICE": "NOTICE.txt",
+      "../../../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

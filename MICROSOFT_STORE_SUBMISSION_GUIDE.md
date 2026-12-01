@@ -30,8 +30,8 @@ Make sure these are ready BEFORE you open Partner Center:
 
 | # | Prerequisite | Status | Notes |
 |---|-------------|--------|-------|
-| 1 | **Microsoft Developer Account** | Required | One-time fee: $19 (individual) or $99 (company). Sign up at [Partner Center](https://partner.microsoft.com/dashboard). |
-| 2 | **MSIX Package Built** | Required | Run `pnpm --filter desktop tauri build`. You need the `.msix` or `.msixbundle` file from `src-tauri/target/release/bundle/msix/`. |
+| 1 | **Microsoft Developer Account** | Required | Free for individual developers; company accounts pay a one-time fee. Register at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com/), then use [Partner Center](https://partner.microsoft.com/dashboard). |
+| 2 | **MSIX Package Built** | Required | Tauri v2 does not build MSIX itself. Run `pnpm --filter desktop tauri:build:msix` (see `docs/MICROSOFT_PARTNER_CENTER_TESTING.md`). The package is written to `src-tauri/target/release/bundle/msix/`. |
 | 3 | **App Manifest Correct** | Required | Check `tauri.conf.json` → `identifier` = `ai.popo.desktop`, `productName` = `PoPo`, version matches what you want to publish. |
 | 4 | **Privacy Policy URL** | Required | PoPo collects/transmits personal data (Firebase Auth, voice audio to Vertex AI for transcription, optional cloud sync). You **MUST** provide a privacy policy URL. See section 3.3. |
 | 5 | **Screenshots (4+ recommended)** | Required | At least 1 screenshot mandatory. 4+ recommended. Size: 1366×768 or 1920×1080 (16:9). PNG or JPEG. See section 3.6. |
@@ -527,7 +527,7 @@ Microsoft's testers are human. If they can't figure out how to test your app, th
 
 Use this checklist before hitting "Submit for certification":
 
-- [ ] Developer account active and paid ($19 or $99)
+- [ ] Developer account active (free for individuals)
 - [ ] App name reserved ("PoPo" or similar)
 - [ ] MSIX package built and tested on a clean Windows install
 - [ ] `tauri.conf.json` version is correct (e.g., `0.1.0`)

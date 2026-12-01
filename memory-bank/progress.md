@@ -261,9 +261,12 @@
   successful unsigned NSIS build, and two independent reviews with no blocking
   findings. The generated installer was explicitly verified `NotSigned`; its
   local SHA-256 was `9C6AF98BE88F35DB72E46ED88AD708B595557D71FDA570B49E28B995C89FB564`.
-- [ ] Owner release gates: select OSI license; add publisher legal/privacy
-  contact; deploy/test production rules; disposable-account OAuth/deletion and
-  full feature smoke; obtain Store/Artifact Signing identity; sign/timestamp,
+- [x] OSI license selected: Apache-2.0 (Session 67), with generated
+  `THIRD_PARTY_NOTICES.txt` shipped in the installer and MSIX.
+- [ ] Owner release gates: add publisher legal/privacy
+  contact; disposable-account OAuth/deletion and
+  full feature smoke; obtain Store and/or SignPath Foundation/OV signing
+  identity (`docs/CODE_SIGNING.md`); sign/timestamp,
   Defender-scan, hash, and verify exact release artifacts.
 
 ## Session 60 — Compact Quick Switcher and backlog reconciliation

@@ -4,6 +4,45 @@
 
 ## Current phase
 
+**SESSION 67 — Public repository, release v0.1.0, Apache-2.0 license, code-signing plan.**
+
+- `main` holds all Session 65–66 work (PRs #25–#46). Every PR is merged or
+  closed with a reason; only `main` exists. Security PR #41 moved to Tauri
+  2.13, rust-version 1.90, Vite 6 and grouped Dependabot updates.
+- README, `docs/USER_GUIDE.md`, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY,
+  issue/PR templates and CODEOWNERS were rewritten or added (PR #45).
+- Release **v0.1.0** (pre-release) at
+  `https://github.com/Cryptobitsbee/PoPo/releases/tag/v0.1.0`, built from
+  `cc06168`: `PoPo_0.1.0_x64-setup.exe`, SHA-256
+  `edea2cb5b5fb0087344437a90a8cba1fd3d42c6a0528e4195b35eb7a27e4611a`,
+  unsigned. Never replace that asset; ship fixes as a new version.
+- Owner confirmed: Firebase rules deployed; social preview uploaded.
+- **License: Apache-2.0** (patent grant, trademark carve-out for the name
+  and logo, matches the Firebase/Google SDKs, and qualifies for SignPath
+  Foundation). Audit: 329 Rust crates and 97 npm packages, all permissive
+  (MIT, Apache-2.0, BSD, ISC, Zlib, BSL, Unicode-3.0, MPL-2.0, CDLA, OFL for
+  the Geist fonts); no GPL/LGPL/AGPL. `scripts/gen-third-party-notices.mjs`
+  (cargo-about 0.9 + `pnpm licenses`) writes `THIRD_PARTY_NOTICES.txt`; the
+  installer and MSIX ship it with `LICENSE.txt` and `NOTICE.txt`, and the
+  exe's LegalCopyright comes from `bundle.copyright`.
+- **Code signing** is not done; it needs the owner's accounts. Plan in
+  `docs/CODE_SIGNING.md`: Microsoft Store MSIX (free, no SmartScreen
+  warning) first, then SignPath Foundation (free for OSS, publisher shows
+  as "SignPath Foundation"; needs a CI release workflow, MFA and a code
+  signing policy section) or an OV certificate (~$150–300/yr). Azure
+  Artifact Signing is closed to individuals outside the USA/Canada; EV has
+  given no SmartScreen advantage since 2024.
+
+### Next
+
+1. Owner: register at storedeveloper.microsoft.com and submit the MSIX,
+   and/or apply to SignPath Foundation.
+2. After that: a tag-triggered, approval-gated GitHub Actions release
+   workflow and the matching `bundle.windows.signCommand`.
+3. The real-machine checks listed under Session 66 below are still open.
+
+---
+
 **SESSION 66 — UI correctness pass, Quick Switcher override, multi-monitor pill, documentation reconciliation; then #5 recovery, #10 vocabulary learning, the long-dictation fix, Opus storage, and a storage-rules fix.**
 
 Everything after `947407f` is uncommitted.
