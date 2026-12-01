@@ -63,7 +63,10 @@ if (!src) {
 }
 
 mkdirSync(DEST, { recursive: true });
-const files = readdirSync(src).filter((f) => f.endsWith(".woff2"));
+// Only the static pixel faces the app loads (see src/styles/fonts.css).
+// geist 1.9 also ships a variable font, GeistPixelVF.woff2, which PoPo
+// doesn't use; copying it left an untracked file in every checkout.
+const files = readdirSync(src).filter((f) => /^GeistPixel-[A-Za-z]+\.woff2$/.test(f));
 for (const f of files) {
   cpSync(join(src, f), join(DEST, f));
 }
