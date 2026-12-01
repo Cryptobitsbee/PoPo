@@ -92,7 +92,7 @@ This is where most people get stuck. Here's exactly what to fill:
 | Field | What to Fill | Notes |
 |-------|-------------|-------|
 | **Privacy policy URL** | **REQUIRED** — You MUST have this. | PoPo collects: Firebase Auth data, optional cloud-synced history/settings, audio sent to Gemini 3.5 Transcribe Live on Vertex AI, transcripts sent to Gemini for optional formatting. See section 3.3 for what URL to use. |
-| **Website** | Optional but recommended | Your GitHub repo URL: `https://github.com/Ganesh540-crypto/PoPo` or a landing page if you have one. |
+| **Website** | Optional but recommended | Your GitHub repo URL: `https://github.com/Cryptobitsbee/PoPo` or a landing page if you have one. |
 | **Support contact info** | **Required if company account** | Your email address where users can reach you for support. |
 | **Contact details** | **Required for company accounts** | Business address, contact person, etc. |
 
@@ -395,10 +395,10 @@ Microsoft Store categories:
 **Quick Privacy Policy Options:**
 
 **Option A: Use GitHub Pages (Free)**
-1. Create a file `PRIVACY.md` in your repo (you already have one).
-2. Enable GitHub Pages for your repo (Settings → Pages → Source: main branch).
-3. Your privacy policy will be at: `https://ganesh540-crypto.github.io/PoPo/PRIVACY.md`
-4. Use this URL in Partner Center.
+1. `PRIVACY.md` already exists in the repo.
+2. Use its GitHub address in Partner Center: `https://github.com/Cryptobitsbee/PoPo/blob/main/PRIVACY.md`.
+   (Optional: enable GitHub Pages under Settings → Pages to serve it at
+   `https://cryptobitsbee.github.io/PoPo/PRIVACY` instead.)
 
 **Option B: Use a Simple Landing Page**
 If you have a custom domain, host a simple privacy page there.

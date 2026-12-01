@@ -1,7 +1,19 @@
-<!-- This file is automatically added by @npmcli/template-oss. Do not edit. -->
+# Code of conduct
 
-All interactions in this repo are covered by the [npm Code of
-Conduct](https://docs.npmjs.com/policies/conduct)
+PoPo follows the [Contributor Covenant](https://www.contributor-covenant.org/version/2/1/code_of_conduct/),
+version 2.1.
 
-The npm cli team may, at its own discretion, moderate, remove, or edit
-any interactions such as pull requests, issues, and comments.
+In short: be respectful, assume good intent, and keep discussion about the
+work. Harassment, insults, and personal or political attacks are not
+accepted in issues, pull requests, discussions or any other project space.
+
+## Reporting
+
+If someone's behaviour concerns you, contact the maintainer privately
+through the contact details on the [owner's GitHub
+profile](https://github.com/Cryptobitsbee). Reports are handled in
+confidence.
+
+Maintainers may edit or remove comments, commits, issues and other
+contributions that break these rules, and may block people who repeatedly
+do.

@@ -1,0 +1,163 @@
+# PoPo user guide
+
+How to set up PoPo and get the most out of it. For an overview, see the
+[README](../README.md).
+
+- [Connect Google Cloud](#connect-google-cloud)
+- [Dictating](#dictating)
+- [Modes](#modes)
+- [Dictionary and snippets](#dictionary-and-snippets)
+- [History, recordings and recovery](#history-recordings-and-recovery)
+- [Sync and privacy](#sync-and-privacy)
+- [Troubleshooting](#troubleshooting)
+- [Uninstall](#uninstall)
+
+## Connect Google Cloud
+
+PoPo transcribes with Gemini 3.5 Transcribe Live in **your own** Google
+Cloud project. You pay Google directly, about $0.009 per minute of speech,
+and audio goes from your machine straight to Google.
+
+1. Open **Settings → GCP Setup → Run setup wizard**. Each step links to the
+   right page of the Google Cloud console.
+2. Create a project, or pick an existing one. Billing must be enabled.
+3. Enable the **Vertex AI API** (`aiplatform.googleapis.com`). It covers
+   both transcription and AI formatting.
+4. Create a service account, grant it **Vertex AI User**
+   (`roles/aiplatform.user`), and download a JSON key.
+5. Choose the key file in PoPo and enter your project ID.
+
+PoPo stores only the key file's **path**, in
+`%APPDATA%\ai.popo.desktop\gcp.json`. It never copies the key, so keep the
+file where it is. Until setup is done, the hotkey pastes a short reminder
+instead of failing silently.
+
+## Dictating
+
+1. Click into any text field: a browser, an editor, a chat app, a document.
+2. Hold **Ctrl + Shift + Space** and speak.
+3. Release. The text is pasted at the cursor.
+
+**Push to talk** (default) records while you hold the hotkey. **Toggle**
+starts on one press and stops on the next, or after a stretch of silence
+you set in **Settings → Recording**. Press **Esc** to cancel a dictation.
+You can change the hotkey in **Settings → Recording → Hotkey**.
+
+**The pill** at the bottom of the screen shows what PoPo is doing:
+
+| State | What you see |
+|---|---|
+| Sleep | A faint bar. It lets clicks through, and you can drag it. |
+| Listening | The pill opens and the waveform follows your voice. |
+| Processing | A dot-matrix loader, usually for under a second. |
+| Done | A check, then back to sleep. |
+| Error | A message above the pill that says what to do. |
+
+The pill appears on the monitor of the window you're dictating into.
+
+**Long dictations.** A single dictation can run up to **2 hours**. PoPo
+splits it into segments of about three minutes behind the scenes, cutting
+in natural pauses, so nothing is lost and the text is ready about a second
+after you release. You'll see a warning one minute before the limit.
+
+**Languages.** Leave **Settings → Transcription → Language** on
+*Auto-detect*, or pick a language for better accuracy. Auto-detect follows
+you if you switch languages mid-sentence. 29 languages are rated Supported
+by Google and 57 Experimental.
+
+## Modes
+
+A mode decides how your words are formatted. Pick the default in
+**Settings → Transcription**, or press **Ctrl + Shift + M** to open the
+Quick Switcher and pick one for the next dictation.
+
+| Mode | What it does |
+|---|---|
+| **Auto** | Removes filler words, resolves spoken corrections ("Tuesday, no, Wednesday"), and adds punctuation, lists and number formatting while it transcribes. No extra AI step. |
+| **Casual, Professional, Email, Code** | Transcribes word for word, then reformats with Gemini 3.5 Flash-Lite using the mode's prompt. |
+| **Your own** | Write any prompt on the **Modes** page. |
+
+Formatting only runs when **Auto-format** is on in Settings; with it off,
+you get an exact transcript. A mode can be **bound to apps** (for example,
+Code mode whenever VS Code is focused) or given **its own hotkey**.
+
+Prompted modes need an AI provider in **Settings → Transcription**: Vertex
+AI (uses your service account) or Google AI Studio (uses an API key, stored
+encrypted with Windows DPAPI).
+
+## Dictionary and snippets
+
+**Dictionary.** Add names and terms the model should get right:
+*Kubernetes*, *Bengaluru*, your colleagues' names. Up to 1,000 entries;
+best results under about 100. When you correct the same word in History in
+three different dictations, PoPo offers to add it.
+
+**Snippets.** Say a trigger phrase and get saved text instead: "my
+address", "sign off", "calendar link". Triggers match whole words,
+ignoring case.
+
+## History, recordings and recovery
+
+**History** lists every dictation, newest first. Search it, copy a
+transcript, edit it, or delete it. Filter by day or by app.
+
+**Recordings** are kept only if you turn on **Settings → Privacy → Store
+audio**. They're saved as compact Ogg Opus files in
+`%APPDATA%\ai.popo.desktop\audio\` and play back in History.
+
+**Recovery.** While you dictate, PoPo keeps a crash-safe copy of the audio.
+If the app closes or transcription fails, the recording appears at the top
+of History with **Transcribe** and **Discard** buttons. Unused copies are
+deleted after 7 days. If a paste fails, the text is still in History and on
+the clipboard.
+
+## Sync and privacy
+
+Signing in with Google is optional. When signed in, PoPo syncs your
+history, modes, snippets, dictionary and settings to Firebase, and your
+recordings if Store audio is on. **Privacy mode** keeps new dictations and
+their recordings on this machine while settings still sync.
+
+**Settings → Account → Delete all my data** removes everything from Firebase
+and from this machine, then deletes the account.
+
+PoPo has no analytics, ads or crash reporters, and the microphone is only
+open while you dictate. Full details: [`PRIVACY.md`](../PRIVACY.md).
+
+## Troubleshooting
+
+**The text didn't appear at my cursor.** It's on the clipboard and in
+History, so press **Ctrl + V**. Windows doesn't allow pasting into windows
+running as administrator, and fullscreen DirectX games ignore it. Windows
+Terminal needs *Paste with Ctrl+V* enabled in its own settings. Some editors
+want **Ctrl + Shift + V**: add them in **Settings → Paste → App-specific
+shortcuts**.
+
+**Wrong language or poor accuracy.** Choose your language instead of
+Auto-detect, add names to the Dictionary, and check the microphone on the
+**Test** page. Experimental languages are less accurate than Supported ones.
+
+**"Permission denied" or a role error.** The Vertex AI API must be enabled
+and the service account needs `roles/aiplatform.user`. Keys made for older
+PoPo versions may only have `roles/speech.client`.
+
+**Vertex AI returns HTTP 404.** Gemini 3.5 Flash-Lite is served from
+`global`, `us` and `eu`. Choose `global` in **Settings → Transcription**.
+
+**Windows shows "Windows protected your PC".** Preview builds aren't
+code-signed yet. Click **More info → Run anyway**, after checking the
+download's SHA-256 against the release notes.
+
+**Recordings don't reach my other computer.** If you run your own Firebase
+project, deploy the Storage Rules from this repository
+(`firebase deploy --only storage`).
+
+**Logs.** `%APPDATA%\popo\popo.log`. They're designed never to contain
+transcripts or keys, but read them before sharing.
+
+## Uninstall
+
+Uninstall from **Settings → Apps → Installed apps** (or right-click PoPo in
+the Start menu → **Uninstall**). The uninstaller asks whether to delete
+local data too. It never deletes your service-account key, and it doesn't
+touch cloud data: use **Delete all my data** first if you want that gone.
