@@ -96,6 +96,21 @@ Where they conflict with this block, THIS BLOCK WINS.
   PowerShell. Check before chaining with `;` vs `&&`, and use `git grep`
   for repo-wide searches (recursive filesystem walks hit broken
   `node_modules/.pnpm` links and report false zero hits).
+- **License is Apache-2.0** (Session 67; `LICENSE`, `NOTICE`). Every
+  shipped dependency must be permissive: `src-tauri/about.toml`
+  (`accepted`) and `NPM_ACCEPTED` in `scripts/gen-third-party-notices.mjs`
+  are the allowlists, and copyleft is deliberately absent. Regenerate
+  `THIRD_PARTY_NOTICES.txt` with that script before every release and
+  commit it; never edit it by hand. The NSIS installer
+  (`bundle.resources`) and `build-msix.ps1` ship it with `LICENSE.txt` and
+  `NOTICE.txt`. If the generator warns about a crate without a copyright
+  line, add a checksummed `clarify` entry to `about.toml`.
+- **Code signing:** the installer is unsigned. Options, eligibility and
+  the plan are in `docs/CODE_SIGNING.md` (Store MSIX first, then SignPath
+  Foundation or an OV certificate; Azure Artifact Signing is closed to
+  individuals outside the USA/Canada). Never create, commit or log
+  signing credentials; signing belongs only in a protected,
+  tag-triggered release workflow.
 
 ## Learned Patterns (append discoveries here as work progresses):
 - POPO_BRIEF.md (project root) is the single source of truth — every design/tech

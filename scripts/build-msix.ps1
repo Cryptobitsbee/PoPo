@@ -180,6 +180,10 @@ $assetsDir = Join-Path $stageRoot "Assets"
 New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
 
 Copy-Item $releaseExe (Join-Path $stageRoot "PoPo.exe")
+# The same license files the NSIS installer ships (bundle.resources).
+Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageRoot "LICENSE.txt")
+Copy-Item (Join-Path $repoRoot "NOTICE") (Join-Path $stageRoot "NOTICE.txt")
+Copy-Item (Join-Path $repoRoot "THIRD_PARTY_NOTICES.txt") (Join-Path $stageRoot "THIRD_PARTY_NOTICES.txt")
 Write-SquarePng $sourceIcon (Join-Path $assetsDir "StoreLogo.png") 50
 Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.png") 44
 Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square150x150Logo.png") 150

@@ -75,6 +75,15 @@ fix(paste): restore the clipboard after a failed paste
 - **Logs** must never contain transcripts, prompts, tokens, keys or
   service-account contents.
 
+## License of contributions
+
+PoPo is licensed under the [Apache License 2.0](LICENSE). Unless you state
+otherwise, a contribution you submit is licensed under the same terms, as
+section 5 of the license says. Keep new dependencies under a permissive
+license that `apps/desktop/src-tauri/about.toml` or
+`scripts/gen-third-party-notices.mjs` already accepts; a copyleft license
+needs a discussion first.
+
 ## Code of conduct
 
 Everyone taking part is expected to follow the

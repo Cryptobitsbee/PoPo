@@ -1,0 +1,104 @@
+# cargo-about configuration, used by scripts/gen-third-party-notices.mjs to
+# list the licenses of every Rust crate compiled into the Windows binary.
+#
+# `accepted` is a priority list: for "MIT OR Apache-2.0" crates the first
+# match is the one reproduced. Adding a license here is a licensing decision,
+# so check that it is compatible with distributing PoPo under Apache-2.0
+# before extending it. Copyleft licenses (GPL, LGPL, AGPL) are deliberately
+# absent, so a dependency that needs one fails the generator.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+    "CC0-1.0",
+    "MIT-0",
+    "0BSD",
+    "Unlicense",
+]
+
+# PoPo ships for Windows x64 only. Crates pulled in solely for other
+# platforms are not in the binary.
+targets = ["x86_64-pc-windows-msvc"]
+
+# Build scripts and dev/test tooling are not shipped in the installer.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Built-in clarifications for crates that package their licenses in a
+# form cargo-about cannot read on its own.
+workarounds = ["ring", "rustls"]
+
+# Clarifications for crates whose copyright line cargo-about cannot find on
+# its own. Each one pins a SHA-256 of the license file. If a crate update
+# changes that file, cargo-about ignores the clarification, and the generator
+# warns and prints the crate's Cargo.toml authors until it is updated here.
+# `git` files come from the crate's repository at the commit recorded in its
+# .cargo_vcs_info.json; `files` come from the published crate itself.
+
+# Published without a license file.
+[alloc-stdlib.clarify]
+license = "BSD-3-Clause"
+[[alloc-stdlib.clarify.git]]
+path = "LICENSE"
+checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+
+# Dual "BSD-3-Clause/MIT"; the crate only ships the BSD text, so PoPo takes
+# the BSD option.
+[brotli-decompressor.clarify]
+license = "BSD-3-Clause"
+[[brotli-decompressor.clarify.files]]
+path = "LICENSE"
+checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+
+# Published without a license file.
+[clipboard-win.clarify]
+license = "BSL-1.0"
+[[clipboard-win.clarify.git]]
+path = "LICENSE"
+checksum = "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+
+# Ships its MIT LICENSE, but with extra copyright lines that keep it under
+# the detection threshold.
+[gcp_auth.clarify]
+license = "MIT"
+[[gcp_auth.clarify.files]]
+path = "LICENSE"
+checksum = "237ec726e9527fe7122d0c940b4193e7250090def4a3c3dee14ecdd85e241062"
+
+# Apache-2.0 for the crate, plus MIT for code derived from libm.
+[dpi.clarify]
+license = "Apache-2.0 AND MIT"
+[[dpi.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
+[[dpi.clarify.files]]
+path = "LICENSE-LIBM-MIT"
+license = "MIT"
+checksum = "9eff396a99bafd208e7126602420d6864f6066c08b84485a5b032320a9c01997"
+
+# The webview2-com crates are published without a license file.
+[webview2-com.clarify]
+license = "MIT"
+[[webview2-com.clarify.git]]
+path = "LICENSE"
+checksum = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+
+[webview2-com-sys.clarify]
+license = "MIT"
+[[webview2-com-sys.clarify.git]]
+path = "LICENSE"
+checksum = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+
+[webview2-com-macros.clarify]
+license = "MIT"
+[[webview2-com-macros.clarify.git]]
+path = "LICENSE"
+checksum = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"

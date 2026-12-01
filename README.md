@@ -109,4 +109,6 @@ Bug reports, fixes and ideas are welcome. Please read [`CONTRIBUTING.md`](CONTRI
 
 ## License
 
-A license has not been chosen yet. Until one is added, the source is available to read, but not licensed for reuse.
+PoPo is licensed under the [Apache License 2.0](LICENSE). The installer also contains open-source components under their own licenses, listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+
+The license does not grant use of the PoPo name or logo (section 6), so please give a modified version you distribute a different name.

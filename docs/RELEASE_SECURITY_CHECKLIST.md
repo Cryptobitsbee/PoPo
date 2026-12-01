@@ -6,13 +6,13 @@ This is a release gate, not a claim of certification or legal compliance. Check 
 
 Do not call an official build release-ready until all are resolved:
 
-- [ ] Choose and add an OSI-approved `LICENSE`. Source visibility without a license is **not** an open-source grant.
+- [x] Choose and add an OSI-approved `LICENSE`. Apache-2.0 was added after v0.1.0 was tagged; the v0.1.0 release notes say that release is offered under it too.
 - [ ] Add the production publisher's legal identity, country, and private privacy email to `PRIVACY.md`; obtain qualified privacy/legal review for actual markets and users.
 - [ ] Enable GitHub private vulnerability reporting, secret scanning/push protection, Dependabot alerts, and protected `main` with required CI/security reviews.
-- [ ] Obtain/validate the publisher identity for Microsoft Store and/or Artifact Signing/a trusted Authenticode CA.
+- [ ] Obtain/validate the publisher identity for Microsoft Store and/or a code-signing service or trusted Authenticode CA. Options and their eligibility are compared in [`CODE_SIGNING.md`](CODE_SIGNING.md).
 - [ ] Deploy the reviewed Firebase Rules and complete disposable-account deletion tests using owner credentials. The Session 66 `storage.rules` and `firestore.rules` must be live **before** this client ships: earlier storage rules failed to evaluate and denied every audio upload, earlier Firestore rules reject an `.opus` cloud path, and their 10 MiB recording and 100,000-character transcript limits are too small for the 2-hour dictations this client allows (now 24 MiB and 200,000).
 - [x] `apps/desktop/src-tauri/Cargo.lock` is committed (Session 66; it was gitignored, so `--locked` had nothing to hold to and the scheduled RustSec job failed to load it). Compatible updates cleared all 17 RustSec vulnerabilities, and raising the `undici` and `@grpc/grpc-js` overrides cleared the OSV findings; both audits pass locally. Re-run them for every release.
-- [ ] Ship third-party license notices with the binary (for example generated with `cargo about` and a JS equivalent). BSD-3-Clause crates such as `opus-rs` and `ogg` require their copyright notice in the documentation of a binary distribution.
+- [x] Ship third-party license notices with the binary. `node scripts/gen-third-party-notices.mjs` writes `THIRD_PARTY_NOTICES.txt` (Rust crates via `cargo about`, npm production packages via `pnpm licenses`), and the NSIS installer and MSIX install it next to `popo.exe` with `LICENSE.txt` and `NOTICE.txt`. Regenerate and commit it for every release (section 1). BSD-3-Clause crates such as `opus-rs` and `ogg` require their copyright notice in the documentation of a binary distribution.
 - [ ] Complete the manual end-to-end matrix below on a clean supported Windows machine.
 - [ ] Decide and disclose the launch-stage risk of the core path. Dictation runs on `gemini-3.5-transcribe-live-preview`, a **Preview** model; language auto-detect and custom vocabulary are **Preview**; the `SMART` formatting mode used by the Auto mode is **Experimental**. Google may change or withdraw Preview/Experimental features without the notice given for GA. Release notes and the Store listing must not describe transcription as GA-backed, and there must be a plan for a model ID change (it is one constant, `MODEL_ID` in `gcp/transcribe_live.rs`).
 
@@ -21,6 +21,14 @@ Do not call an official build release-ready until all are resolved:
 - [ ] Release from a protected tag/commit with reviewed changes only; do not build from an unexplained dirty tree.
 - [ ] Confirm no `.env.local`, service-account/Admin JSON, Gemini/API key, OAuth secret, PFX/P12/PVK/P8/JKS/keystore, password, token, or Store credential is tracked or present in the build context.
 - [ ] Review every dependency/lockfile change and any `pnpm.overrides` acceptance.
+- [ ] Regenerate the license notices and commit any change before tagging. The generator stops on a license that is not on its accepted list, and warns about a crate with no copyright line; resolve both rather than editing the output by hand:
+
+  ```powershell
+  cargo install cargo-about --locked --features cli   # once
+  node scripts/gen-third-party-notices.mjs
+  git diff --exit-code THIRD_PARTY_NOTICES.txt
+  ```
+
 - [ ] Run:
 
   ```powershell
@@ -95,14 +103,14 @@ The Store is the strongest path for reducing download warnings. Microsoft states
 - [ ] Run Windows App Certification Kit/Partner Center preflight as applicable, submit a private flight, install from the Store, and repeat the smoke/deletion matrix.
 - [ ] Do not assume Store acceptance validates privacy, backend Rules, or all malware/security behavior; retain the independent gates above.
 
-### Direct download: Artifact Signing or trusted Authenticode certificate
+### Direct download: signing service or trusted Authenticode certificate
 
-For GitHub/direct installers, sign consistently under one validated publisher identity. Microsoft Artifact Signing is the preferred managed-key option when available; a reputable OV/EV Authenticode certificate is an alternative.
+For GitHub/direct installers, sign consistently under one validated publisher identity. Microsoft Artifact Signing is Microsoft's preferred managed-key option, but individual developers must be in the USA or Canada. Open to PoPo today are SignPath Foundation (free for qualifying open-source projects; the certificate names SignPath Foundation as publisher) and an OV certificate from a CA. EV gives no SmartScreen advantage over OV since 2024. See [`CODE_SIGNING.md`](CODE_SIGNING.md) for the comparison and the SignPath requirements.
 
 - [Set up integrations for Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/how-to-signing-integrations)
 - [Sign an app package with SignTool](https://learn.microsoft.com/windows/msix/package/sign-app-package-using-signtool)
 
-- [ ] Complete identity validation and create the Artifact Signing account/certificate profile, or acquire an OV/EV certificate under the production publisher.
+- [ ] Be accepted by SignPath Foundation, or complete a CA's identity validation and acquire an OV certificate under the production publisher (or an Artifact Signing certificate profile, if eligible).
 - [ ] Keep keys non-exportable where possible. For Artifact Signing, use short-lived CI identity/OIDC/RBAC; for hardware/CA certificates, use the provider-backed key store. Never put a PFX or password in the repo, artifact, command line, or plaintext CI log.
 - [ ] Restrict signing permission to the protected release workflow/environment with required human approval. Contributors and pull requests must never have signing access.
 - [ ] Pin and verify signing tools/integrations. Record tool versions and the certificate/profile used.

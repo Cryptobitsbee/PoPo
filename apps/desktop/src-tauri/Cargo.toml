@@ -3,6 +3,8 @@ name = "popo"
 version = "0.1.0"
 description = "PoPo — system-wide AI voice dictation for Windows"
 authors = ["PoPo"]
+license = "Apache-2.0"
+repository = "https://github.com/Cryptobitsbee/PoPo"
 edition = "2021"
 # 1.90: required by Tauri 2.11.1+ (tauri-build, -runtime, -utils), which
 # fixes GHSA origin confusion. 1.85 was the floor for opus-rs (edition
