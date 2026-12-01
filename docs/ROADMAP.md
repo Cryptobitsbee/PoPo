@@ -54,6 +54,7 @@ the status here AND at the source when something ships.
 | Voice-pick inside Quick Switcher | `progress.md` Deferred | Open |
 | Always-on Gemini fallback | `progress.md` Deferred | Open, conditional |
 | Release blockers (LICENSE, publisher identity, signing, rules deploy) | `docs/RELEASE_SECURITY_CHECKLIST.md` §0 | Owner action |
+| Major dependency upgrades | Dependabot #7–#9, #13, #18–#20, #22, #23 (closed) | Planned. Each needs code changes and a real-machine test: React 19, Firebase 12+, Framer Motion 12+, Vite 7+ with `@vitejs/plugin-react` 5+, `reqwest` 0.13, `windows` 0.6x+ (focus and paste), `cpal` 0.18 (microphone), `enigo` 0.6 (paste keystrokes). Dependabot no longer proposes major versions; see `.github/dependabot.yml`. |
 | Store listing and submission | `MICROSOFT_STORE_SUBMISSION_GUIDE.md` | Owner action |
 | Marketing landing page | `docs/LANDING_PAGE_RESEARCH.md` | Research only, nothing built |
 | Pro tier ($5–8/mo, managed sync + polish) | `docs/COMPETITIVE_ANALYSIS.md` | Proposal only |

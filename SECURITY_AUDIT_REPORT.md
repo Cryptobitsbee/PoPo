@@ -169,6 +169,28 @@ The same run against the July ruleset fails both owner uploads with the
   the complete raw transcript is used instead. Its output ceiling and
   timeout scale with the transcript (to 65,536 tokens and 240 s).
 
+### Dependency security updates (Session 66, after the long-dictation merge)
+
+GitHub listed 32 open Dependabot alerts on `main`. All are resolved:
+
+- **Tauri 2.11.0 → 2.13.0** (origin confusion that could let a remote page
+  invoke app commands, fixed in 2.11.1). Cargo's resolver had held Tauri
+  back because Tauri 2.11.1+ needs Rust 1.90 and `rust-version` said 1.85;
+  it is now 1.90. The npm `@tauri-apps/*` packages were moved to the same
+  minor versions (Tauri refuses mismatches). `serde_with` 3.19 → 3.22.
+- **Vite 5.4 → 6.4.6** (dev-server path traversal, `fs.deny` bypass and
+  launch-editor issues; dev only, never shipped), which also brings
+  esbuild 0.25. postcss 8.5.34, react-router 7.18.7, sharp 0.35.6 and the
+  transitive nanoid, source-map-js, browserslist, baseline-browser-mapping
+  and `@babel/core` are at or past their fixed versions.
+- **`glib` 0.18 → 0.22.11** (unsound iterator impls, fixed in 0.20). This
+  came with Tauri 2.13, which moved its Linux GTK stack to gtk 0.19. It is
+  a Linux-only dependency (`cargo tree --target x86_64-pc-windows-msvc -i
+  glib` finds nothing), so the Windows build never contained it.
+
+`cargo audit` and `pnpm security:audit:npm` pass; the OSV acceptance for
+react-router was retired because the fix is now installed.
+
 ### Stored audio is Ogg Opus (Session 66)
 
 - With Store audio on, recordings are now Ogg Opus (`{sessionId}.opus`,
@@ -181,7 +203,7 @@ The same run against the July ruleset fails both owner uploads with the
   no dependencies, BSD-3-Clause, pinned exactly because it is young) and
   `ogg = "0.9.2"` (BSD-3-Clause, depends only on `byteorder`). Neither has
   a build script or links C code. Lockfile checksums were compared with
-  crates.io. `rust-version` rose from 1.80 to 1.85 because `opus-rs` uses
+  crates.io. `rust-version` rose from 1.80 to 1.85 (later 1.90, for Tauri 2.13) because `opus-rs` uses
   edition 2024. Rejected alternatives: `audiopus_sys` (builds libopus C
   with CMake) and `rusty-opus` (a newer fork with `unsafe` SIMD).
 - Playback is decoded by WebView2's own media stack. Rust decodes only to
