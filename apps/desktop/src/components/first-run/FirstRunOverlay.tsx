@@ -1,48 +1,40 @@
-import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import {
-  ArrowRight,
-  ArrowLeft,
-  GoogleLogo,
-  CaretUp,
-} from "@phosphor-icons/react";
+import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, ArrowRight, Check } from "@phosphor-icons/react";
 import Button from "../shared/Button";
-import PopoIcon from "../shared/PopoIcon";
-import { useAuthStore } from "../../store/authStore";
-import { signInWithGoogle, isFirebaseConfigured } from "../../lib/firebase";
-import HotkeyDemo from "./HotkeyDemo";
+import PopoMark from "../layout/PopoMark";
+import { useSettingsStore } from "../../store/settingsStore";
+import { hotkeyKeys } from "./setupParts";
+import { useCloudConnection } from "./useCloudConnection";
+import WelcomeStep from "./WelcomeStep";
+import CloudStep from "./CloudStep";
+import TryItStep from "./TryItStep";
+import FinishStep from "./FinishStep";
 
 /**
- * FirstRunOverlay — the first-launch welcome experience.
+ * FirstRunOverlay — the setup assistant shown on first launch.
  *
- * Four calm steps (Session 30 redesign aligned with impeccable +
- * minimalist-skill):
+ * A two-pane layout in the familiar shape of a Windows setup: the steps
+ * on the left, the current step on the right, Back and Continue at the
+ * bottom right. Each step does real work rather than describing it:
  *
- *   1. welcome — the mark + name + one-line description. No tagline,
- *      no benefit-row SaaS clichés.
- *   2. demo    — the animated hotkey demonstration (key chips + pill
- *      + mock text field), showing the idle → recording → processing
- *      → success loop.
- *   3. tray    — "popo runs quietly in the background" with a small
- *      illustration of the Windows tray up-arrow + icon, so users
- *      know where to find it when the main window is closed.
- *   4. signin  — optional Google sign-in for cross-device sync, with
- *      a clearly-visible Skip / Get started path.
+ *   1. Welcome      what PoPo does (a short demo) and what setup needs
+ *   2. Google Cloud the key file and project ID, checked with Google
+ *   3. Try it       one real dictation into a box on the page
+ *   4. Finish       start with Windows, optional sync, the shortcuts
  *
- * Navigation: Back / Continue buttons + a small phase indicator.
- * Dismiss any time via "Get started" on step 4, Escape, or clicking
- * outside the content column. Keyboard: ← Back, → Continue, Esc skip.
+ * Every step can be reached from the list, and "Skip setup" leaves at any
+ * time; everything here is also in Settings. No global key handlers: the
+ * steps contain text fields and dropdowns, which own the arrow keys and
+ * Escape.
  *
  * Persistence:
  *   - Rust `%APPDATA%\ai.popo.desktop\.installed` marker (gates show_main).
  *   - React `localStorage["popo:first-run-complete"]` (gates this overlay).
- * Both must be cleared for the overlay to appear on the next launch.
- * The NSIS installer clears the Rust marker; in-app "reset welcome" is
- * a dev-only affordance (clear the localStorage key manually).
  */
 
 const FIRST_RUN_KEY = "popo:first-run-complete";
-const EASE = [0.22, 1, 0.36, 1] as const;
+const EASE_OUT = [0.25, 1, 0.5, 1] as const;
 
 export function shouldShowFirstRun(): boolean {
   try {
@@ -60,717 +52,400 @@ function markFirstRunComplete(): void {
   }
 }
 
-type Step = "welcome" | "demo" | "tray" | "signin";
-const STEP_ORDER: Step[] = ["welcome", "demo", "tray", "signin"];
+type StepId = "welcome" | "cloud" | "try" | "finish";
+
+const STEPS: { id: StepId; label: string }[] = [
+  { id: "welcome", label: "Welcome" },
+  { id: "cloud", label: "Google Cloud" },
+  { id: "try", label: "Try it" },
+  { id: "finish", label: "Finish" },
+];
+
+const RAIL_WIDTH = 248;
 
 export default function FirstRunOverlay({
   onDismiss,
 }: {
   onDismiss: () => void;
 }) {
-  const [step, setStep] = useState<Step>("welcome");
-  const status = useAuthStore((s) => s.status);
+  const hotkey = useSettingsStore((s) => s.settings.hotkey);
+  const keys = hotkeyKeys(hotkey);
+  const cloud = useCloudConnection();
+  const reduceMotion = useReducedMotion() ?? false;
 
-  // Auto-dismiss if the user's already signed in (happens when the
-  // Google handshake completed on a previous run and this install is
-  // on the same profile).
-  useEffect(() => {
-    if (status === "signed-in") {
-      markFirstRunComplete();
-      onDismiss();
-    }
-  }, [status, onDismiss]);
+  const [index, setIndex] = useState(0);
+  const [furthest, setFurthest] = useState(0);
+  const [dictated, setDictated] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const handleDismiss = () => {
+  const step = STEPS[index].id;
+  const isFirst = index === 0;
+  const isLast = index === STEPS.length - 1;
+
+  const goTo = useCallback((next: number) => {
+    setIndex(next);
+    setFurthest((f) => Math.max(f, next));
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, []);
+
+  const finish = useCallback(() => {
     markFirstRunComplete();
     onDismiss();
+  }, [onDismiss]);
+
+  const onDictated = useCallback(() => setDictated(true), []);
+
+  const isComplete = (id: StepId): boolean => {
+    if (id === "welcome") return furthest > 0;
+    if (id === "cloud") return cloud.state === "connected";
+    if (id === "try") return dictated;
+    return false;
   };
 
-  const currentIndex = STEP_ORDER.indexOf(step);
-  const isFirst = currentIndex === 0;
-  const isLast = currentIndex === STEP_ORDER.length - 1;
-
-  const goNext = () => {
-    if (isLast) {
-      handleDismiss();
-      return;
+  // Keep Tab inside the assistant while it covers the window.
+  const trapFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || !rootRef.current) return;
+    const focusable = Array.from(
+      rootRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
     }
-    setStep(STEP_ORDER[currentIndex + 1]);
   };
 
-  const goBack = () => {
-    if (isFirst) return;
-    setStep(STEP_ORDER[currentIndex - 1]);
-  };
-
-  // Keyboard shortcuts: ← → for nav, Esc to skip.
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        handleDismiss();
-      } else if (e.key === "ArrowRight") {
-        goNext();
-      } else if (e.key === "ArrowLeft") {
-        goBack();
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
+  const primaryLabel = isFirst ? "Get started" : isLast ? "Finish" : "Continue";
 
   return (
     <motion.div
+      ref={rootRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="setup-step-title"
+      onKeyDown={trapFocus}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.3, ease: EASE }}
+      transition={{ duration: 0.2, ease: EASE_OUT }}
       style={{
         position: "fixed",
         inset: 0,
         zIndex: 100,
-        background: "var(--bg-base)",
         display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
+        background: "var(--bg-base)",
       }}
     >
-      {/* Frameless-window drag strip */}
-      <div
-        data-tauri-drag-region
+      {/* ── Step list ─────────────────────────────────────────────── */}
+      <nav
+        aria-label="Setup steps"
         style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 40,
-          zIndex: 200,
-        }}
-        aria-hidden
-      />
-
-      {/* Skip — top-right, just left of the window controls. Hidden on
-          the last step (whose primary "Get started" button already
-          dismisses). Sits above the drag strip so it stays clickable.
-          Data-tauri-drag-region is OFF on this button so it's a real
-          click target.
-
-          Session 66: was at `right: 16`, directly underneath the
-          minimize / maximize / close buttons (WindowControls: top 8,
-          right 12, three 24 px buttons, 76 px wide), so the two drew on
-          top of each other. `right: 100` clears them by 12 px; `top: 8`
-          and `height: 24` line it up with them. */}
-      {!isLast && (
-        <button
-          type="button"
-          onClick={handleDismiss}
-          aria-label="Skip onboarding"
-          style={{
-            position: "absolute",
-            top: 8,
-            right: 100,
-            height: 24,
-            display: "inline-flex",
-            alignItems: "center",
-            zIndex: 210,
-            background: "transparent",
-            border: "none",
-            padding: "0 10px",
-            color: "var(--text-ghost)",
-            fontFamily: "var(--font-pixel-line)",
-            fontSize: 12,
-            letterSpacing: 0.4,
-            cursor: "pointer",
-          }}
-          onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.color =
-              "var(--text-secondary)";
-          }}
-          onMouseLeave={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.color =
-              "var(--text-ghost)";
-          }}
-        >
-          Skip
-        </button>
-      )}
-
-      {/* Ambient radial bloom */}
-      <div
-        aria-hidden
-        style={{
-          position: "absolute",
-          inset: 0,
-          background:
-            "radial-gradient(ellipse 60% 40% at 50% 30%, rgba(237, 235, 230, 0.035), transparent 70%)",
-          pointerEvents: "none",
-        }}
-      />
-
-      {/* Content column */}
-      <div
-        style={{
-          position: "relative",
-          zIndex: 1,
-          width: "100%",
-          maxWidth: 520,
-          padding: "0 32px",
+          width: RAIL_WIDTH,
+          flexShrink: 0,
           display: "flex",
           flexDirection: "column",
-          alignItems: "center",
-          flex: 1,
-          justifyContent: "center",
-          minHeight: 0,
+          background: "var(--bg-void)",
         }}
       >
-        <AnimatePresence mode="wait">
-          {step === "welcome" && <WelcomeStep key="welcome" />}
-          {step === "demo" && <DemoStep key="demo" />}
-          {step === "tray" && <TrayStep key="tray" />}
-          {step === "signin" && (
-            <SigninStep key="signin" onDismiss={handleDismiss} />
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* Footer: step dots + back / continue / skip */}
-      <div
-        style={{
-          width: "100%",
-          padding: "0 32px 32px",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 20,
-        }}
-      >
-        {/* Step dots */}
         <div
+          data-tauri-drag-region
           style={{
+            height: 72,
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
+            gap: 10,
+            padding: "0 24px",
+            flexShrink: 0,
+          }}
+        >
+          <PopoMark size={24} />
+          <span
+            style={{
+              fontFamily: "var(--font-pixel-square)",
+              fontSize: "var(--text-base)",
+              color: "var(--text-primary)",
+              pointerEvents: "none",
+            }}
+          >
+            PoPo setup
+          </span>
+        </div>
+
+        <ol
+          style={{
+            listStyle: "none",
+            margin: "var(--sp-4) 0 0",
+            padding: "0 12px",
+            display: "flex",
+            flexDirection: "column",
             gap: 6,
           }}
         >
-          {STEP_ORDER.map((s) => (
-            <motion.div
-              key={s}
-              animate={{
-                width: s === step ? 18 : 5,
-                opacity: s === step ? 1 : 0.25,
-              }}
-              transition={{ duration: 0.3, ease: EASE }}
-              style={{
-                height: 5,
-                background: "var(--text-primary)",
-                borderRadius: 3,
-              }}
+          {STEPS.map((s, i) => (
+            <StepItem
+              key={s.id}
+              number={i + 1}
+              label={s.label}
+              current={i === index}
+              complete={isComplete(s.id)}
+              hasNext={i < STEPS.length - 1}
+              onSelect={() => goTo(i)}
             />
           ))}
+        </ol>
+
+        <div style={{ marginTop: "auto", padding: "0 24px 24px" }}>
+          <SkipButton onClick={finish} />
+          <p
+            style={{
+              margin: "6px 0 0",
+              fontFamily: "var(--font-pixel-line)",
+              fontSize: "var(--text-xs)",
+              lineHeight: 1.5,
+              color: "var(--text-ghost)",
+            }}
+          >
+            Everything here is also in Settings.
+          </p>
+        </div>
+      </nav>
+
+      {/* ── Current step ──────────────────────────────────────────── */}
+      <main
+        style={{
+          position: "relative",
+          flex: 1,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {/* Frameless-window drag strip. The window controls sit above it. */}
+        <div
+          data-tauri-drag-region
+          aria-hidden
+          style={{ position: "absolute", top: 0, left: 0, right: 0, height: 40, zIndex: 1 }}
+        />
+
+        <div
+          ref={scrollRef}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            padding: "64px 56px 32px",
+          }}
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={step}
+              initial={{ opacity: 0, x: reduceMotion ? 0 : 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: reduceMotion ? 0 : -8 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              style={{ maxWidth: 580 }}
+            >
+              {step === "welcome" && <WelcomeStep keys={keys} />}
+              {step === "cloud" && <CloudStep connection={cloud} />}
+              {step === "try" && (
+                <TryItStep
+                  cloudState={cloud.state}
+                  keys={keys}
+                  onConnectCloud={() => goTo(1)}
+                  onSuccess={onDictated}
+                />
+              )}
+              {step === "finish" && <FinishStep keys={keys} />}
+            </motion.div>
+          </AnimatePresence>
         </div>
 
-        {/* Nav row: Back ↔ Continue. Skip lives in the top-right
-            corner of the overlay (see above) so it stays out of the
-            primary action's footprint. */}
-        <div
+        <footer
           style={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            width: "100%",
-            maxWidth: 320,
+            gap: "var(--sp-3)",
+            padding: "14px 56px",
+            borderTop: "1px solid var(--border-faint)",
+            flexShrink: 0,
           }}
         >
-          {/* Back — visible after step 1 */}
-          {!isFirst ? (
+          <span
+            style={{
+              flex: 1,
+              fontFamily: "var(--font-pixel-line)",
+              fontSize: "var(--text-xs)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            Step {index + 1} of {STEPS.length}
+          </span>
+          {!isFirst && (
             <Button
               variant="ghost"
-              onClick={goBack}
+              onClick={() => goTo(index - 1)}
               iconLeft={<ArrowLeft size={13} weight="regular" />}
             >
               Back
             </Button>
-          ) : (
-            <span style={{ width: 80 }} />
           )}
-
-          {/* Continue / Get started */}
-          {!isLast ? (
-            <Button
-              variant="primary"
-              onClick={goNext}
-              iconRight={<ArrowRight size={13} weight="regular" />}
-            >
-              Continue
-            </Button>
-          ) : (
-            <span style={{ width: 80 }} />
-          )}
-        </div>
-      </div>
+          <Button
+            variant="primary"
+            onClick={isLast ? finish : () => goTo(index + 1)}
+            iconRight={
+              isLast ? (
+                <Check size={13} weight="bold" />
+              ) : (
+                <ArrowRight size={13} weight="regular" />
+              )
+            }
+          >
+            {primaryLabel}
+          </Button>
+        </footer>
+      </main>
     </motion.div>
   );
 }
 
-// ── Step 1: Welcome ──────────────────────────────────────────────────
+function StepItem({
+  number,
+  label,
+  current,
+  complete,
+  hasNext,
+  onSelect,
+}: {
+  number: number;
+  label: string;
+  current: boolean;
+  complete: boolean;
+  hasNext: boolean;
+  onSelect: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const marker = current ? "current" : complete ? "complete" : "upcoming";
 
-function WelcomeStep() {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.35, ease: EASE }}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        textAlign: "center",
-      }}
-    >
-      <div
-        style={{
-          filter: "drop-shadow(0 10px 28px rgba(0, 0, 0, 0.4))",
-        }}
-      >
-        <PopoIcon size={56} />
-      </div>
-      <h1
-        style={{
-          margin: "24px 0 0",
-          fontFamily: "var(--font-pixel-square)",
-          fontSize: 40,
-          fontWeight: 500,
-          letterSpacing: 2,
-          color: "var(--text-primary)",
-          lineHeight: 1,
-        }}
-      >
-        popo
-      </h1>
-      <p
-        style={{
-          margin: "14px 0 0",
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: 14,
-          color: "var(--text-secondary)",
-          lineHeight: 1.5,
-          maxWidth: 340,
-        }}
-      >
-        A voice keyboard for Windows. Hold a hotkey, speak, and your words
-        appear at the cursor.
-      </p>
-    </motion.div>
-  );
-}
-
-// ── Step 2: Hotkey demo ──────────────────────────────────────────────
-
-function DemoStep() {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.35, ease: EASE }}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        textAlign: "center",
-        width: "100%",
-      }}
-    >
-      <h2
-        style={{
-          margin: 0,
-          fontFamily: "var(--font-pixel-square)",
-          fontSize: 24,
-          fontWeight: 500,
-          color: "var(--text-primary)",
-          lineHeight: 1.15,
-        }}
-      >
-        Hold. Speak. Release.
-      </h2>
-      <p
-        style={{
-          margin: "12px 0 34px",
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: 13,
-          color: "var(--text-secondary)",
-          lineHeight: 1.5,
-          maxWidth: 380,
-        }}
-      >
-        Works in any Windows app — email, chat, editors, browsers.
-      </p>
-
-      <HotkeyDemo />
-    </motion.div>
-  );
-}
-
-// ── Step 3: Tray / background runner ─────────────────────────────────
-
-function TrayStep() {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.35, ease: EASE }}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        textAlign: "center",
-        maxWidth: 460,
-      }}
-    >
-      <h2
-        style={{
-          margin: 0,
-          fontFamily: "var(--font-pixel-square)",
-          fontSize: 24,
-          fontWeight: 500,
-          color: "var(--text-primary)",
-          lineHeight: 1.2,
-        }}
-      >
-        popo runs quietly.
-      </h2>
-      <p
-        style={{
-          margin: "12px 0 36px",
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: 13,
-          color: "var(--text-secondary)",
-          lineHeight: 1.55,
-        }}
-      >
-        Closing this window doesn't close popo. The hotkey keeps working in the
-        background. Find the icon in your taskbar's hidden-tray area to open
-        this page again or quit.
-      </p>
-
-      <TrayIllustration />
-
-      <p
-        style={{
-          margin: "24px 0 0",
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: 12,
-          color: "var(--text-ghost)",
-          lineHeight: 1.55,
-          maxWidth: 360,
-          letterSpacing: 0.3,
-        }}
-      >
-        Click the up-arrow near the clock, then left-click popo to open the main
-        window. Right-click for Quit.
-      </p>
-    </motion.div>
-  );
-}
-
-function TrayIllustration() {
-  // A tiny faux-taskbar strip with the up-arrow button and a
-  // highlighted popo icon that gently pulses so the eye lands on it.
-  return (
-    <div
-      style={{
-        width: "100%",
-        maxWidth: 380,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 18,
-      }}
-    >
-      {/* Floating callout popover that would "appear" from the up-arrow */}
-      <motion.div
-        initial={{ opacity: 0, y: 4 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15, duration: 0.4, ease: EASE }}
-        style={{
-          padding: "10px 14px",
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          background: "var(--bg-elevated)",
-          border: "1px solid var(--border-subtle)",
-          borderRadius: "var(--radius-card)",
-        }}
-      >
-        {/* Mini popo icon, pulsing */}
-        <motion.div
-          animate={{
-            scale: [1, 1.06, 1],
-            opacity: [0.85, 1, 0.85],
-          }}
-          transition={{
-            duration: 2.4,
-            repeat: Infinity,
-            ease: [0.4, 0, 0.4, 1],
-          }}
+    <li style={{ position: "relative" }}>
+      {/* Connector to the next step's marker. */}
+      {hasNext && (
+        <span
+          aria-hidden
           style={{
-            padding: 4,
-            background: "var(--bg-high)",
-            border: "1px solid var(--border-default)",
-            borderRadius: 6,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <PopoIcon size={18} />
-        </motion.div>
-        <div
-          style={{
-            fontFamily: "var(--font-pixel-line)",
-            fontSize: 12,
-            color: "var(--text-primary)",
-            letterSpacing: 0.2,
-          }}
-        >
-          popo
-        </div>
-      </motion.div>
-
-      {/* Downward arrow connecting popover to the taskbar strip */}
-      <div
-        aria-hidden
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 0,
-          color: "var(--text-ghost)",
-        }}
-      >
-        <div
-          style={{
+            position: "absolute",
+            left: 23,
+            top: 31,
             width: 1,
-            height: 12,
+            height: 24,
             background: "var(--border-default)",
           }}
         />
-      </div>
-
-      {/* Mock Windows taskbar strip */}
-      <div
+      )}
+      <button
+        type="button"
+        onClick={onSelect}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        aria-current={current ? "step" : undefined}
+        aria-label={`Step ${number}, ${label}${complete ? ", done" : ""}`}
         style={{
+          position: "relative",
           width: "100%",
-          height: 44,
-          padding: "0 12px",
-          background: "var(--bg-surface)",
-          border: "1px solid var(--border-subtle)",
-          borderRadius: "var(--radius-card)",
+          height: 40,
           display: "flex",
           alignItems: "center",
-          justifyContent: "flex-end",
-          gap: 10,
+          gap: 12,
+          padding: "0 12px",
+          background: current || hovered ? "var(--bg-surface)" : "transparent",
+          border: "none",
+          borderRadius: "var(--radius-button)",
+          cursor: "pointer",
+          textAlign: "left",
+          transition: "background-color 120ms ease",
         }}
       >
-        {/* Placeholder app icons to the left */}
-        <div
+        <span
+          aria-hidden
           style={{
-            flex: 1,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            paddingLeft: 2,
-          }}
-        >
-          <TaskbarDot />
-          <TaskbarDot />
-          <TaskbarDot />
-        </div>
-
-        {/* The up-arrow — the thing the user needs to find */}
-        <motion.div
-          animate={{
-            y: [0, -2, 0],
-          }}
-          transition={{
-            duration: 1.8,
-            repeat: Infinity,
-            ease: [0.4, 0, 0.4, 1],
-          }}
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 4,
-            background: "var(--bg-high)",
-            border: "1px solid var(--border-default)",
+            width: 22,
+            height: 22,
+            flexShrink: 0,
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
-            color: "var(--text-primary)",
+            borderRadius: 9999,
+            fontFamily: "var(--font-pixel-square)",
+            fontSize: "var(--text-xs)",
+            lineHeight: 1,
+            background:
+              marker === "current"
+                ? "var(--text-primary)"
+                : marker === "complete"
+                  ? "var(--bg-high)"
+                  : "var(--bg-void)",
+            color:
+              marker === "current" ? "var(--bg-void)" : "var(--text-secondary)",
+            border:
+              marker === "upcoming"
+                ? "1px solid var(--border-strong)"
+                : marker === "complete"
+                  ? "1px solid var(--border-default)"
+                  : "1px solid var(--text-primary)",
+            transition: "background-color 150ms ease, color 150ms ease, border-color 150ms ease",
           }}
         >
-          <CaretUp size={12} weight="bold" />
-        </motion.div>
-
-        {/* Clock placeholder */}
-        <div
+          {marker === "complete" ? (
+            <Check size={11} weight="bold" color="var(--text-primary)" />
+          ) : (
+            number
+          )}
+        </span>
+        <span
           style={{
-            fontFamily: "var(--font-pixel-grid)",
-            fontSize: 11,
-            color: "var(--text-ghost)",
-            letterSpacing: 0.4,
-            fontVariantNumeric: "tabular-nums",
+            fontFamily: "var(--font-pixel-square)",
+            fontSize: "var(--text-sm)",
+            color: current ? "var(--text-primary)" : "var(--text-secondary)",
           }}
         >
-          12:45
-        </div>
-      </div>
-    </div>
+          {label}
+        </span>
+      </button>
+    </li>
   );
 }
 
-function TaskbarDot() {
+function SkipButton({ onClick }: { onClick: () => void }) {
+  const [hovered, setHovered] = useState(false);
   return (
-    <div
-      aria-hidden
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       style={{
-        width: 22,
-        height: 22,
-        borderRadius: 4,
-        background: "var(--bg-elevated)",
-        border: "1px solid var(--border-subtle)",
-      }}
-    />
-  );
-}
-
-// ── Step 4: Sign in / get started ────────────────────────────────────
-
-function SigninStep({ onDismiss }: { onDismiss: () => void }) {
-  const [signingIn, setSigningIn] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSignIn = async () => {
-    setSigningIn(true);
-    setError(null);
-    try {
-      await signInWithGoogle();
-      onDismiss();
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Sign-in failed. Try again or skip.",
-      );
-      setSigningIn(false);
-    }
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.35, ease: EASE }}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        textAlign: "center",
-        maxWidth: 440,
+        padding: 0,
+        background: "transparent",
+        border: "none",
+        fontFamily: "var(--font-pixel-square)",
+        fontSize: "var(--text-sm)",
+        color: hovered ? "var(--text-primary)" : "var(--text-secondary)",
+        textDecoration: "underline",
+        textDecorationColor: hovered ? "var(--text-secondary)" : "var(--border-strong)",
+        textUnderlineOffset: 3,
+        cursor: "pointer",
+        transition: "color 120ms ease, text-decoration-color 120ms ease",
       }}
     >
-      <h2
-        style={{
-          margin: 0,
-          fontFamily: "var(--font-pixel-square)",
-          fontSize: 24,
-          fontWeight: 500,
-          color: "var(--text-primary)",
-          lineHeight: 1.2,
-        }}
-      >
-        Sign in, or start now.
-      </h2>
-      <p
-        style={{
-          margin: "12px 0 32px",
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: 13,
-          color: "var(--text-secondary)",
-          lineHeight: 1.55,
-        }}
-      >
-        Signing in syncs your history, modes, and settings across devices. You
-        can always sign in later from Settings.
-      </p>
-
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-          width: 280,
-        }}
-      >
-        {isFirebaseConfigured && (
-          <Button
-            variant="primary"
-            fullWidth
-            disabled={signingIn}
-            onClick={handleSignIn}
-            iconLeft={<GoogleLogo size={13} weight="bold" />}
-          >
-            {signingIn ? "Opening browser…" : "Continue with Google"}
-          </Button>
-        )}
-
-        <Button
-          variant={isFirebaseConfigured ? "ghost" : "primary"}
-          fullWidth
-          onClick={onDismiss}
-          iconRight={<ArrowRight size={13} weight="regular" />}
-        >
-          Get started
-        </Button>
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          style={{
-            marginTop: 14,
-            fontFamily: "var(--font-pixel-line)",
-            fontSize: 12,
-            color: "var(--accent-error)",
-            lineHeight: 1.45,
-            maxWidth: 340,
-          }}
-        >
-          {error}
-        </div>
-      )}
-
-      <p
-        style={{
-          margin: "28px 0 0",
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: 11,
-          color: "var(--text-ghost)",
-          letterSpacing: 0.3,
-          lineHeight: 1.55,
-          maxWidth: 360,
-        }}
-      >
-        You still need to add Google Cloud credentials in{" "}
-        <span style={{ color: "var(--text-secondary)" }}>
-          Settings → GCP Setup
-        </span>{" "}
-        before your first dictation.
-      </p>
-    </motion.div>
+      Skip setup
+    </button>
   );
 }

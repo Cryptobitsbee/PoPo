@@ -50,6 +50,8 @@ Tauri signs Windows executables during `tauri build` when `bundle.windows` has e
 
 Put that in a separate config file used only by the release job (as `src-tauri/tauri.store.conf.json` is for the Store), so local and pull-request builds stay unsigned and never need credentials.
 
+The file people download is PoPo Setup (`apps/setup`), which contains the NSIS installer. Sign in this order: `popo.exe` and the NSIS installer during `tauri build`, then build Setup (`scripts/build-setup.mjs --skip-app`), then sign Setup itself. Setup's own window does not change what SmartScreen shows; only the signature and its reputation do.
+
 Signing must run only in a protected GitHub Actions release workflow:
 
 - triggered by a version tag, in a GitHub environment that requires your approval;

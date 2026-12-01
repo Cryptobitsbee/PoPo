@@ -1,36 +1,36 @@
 import { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Microphone, Check } from "@phosphor-icons/react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { ArrowCounterClockwise, Check } from "@phosphor-icons/react";
 import WaveformCanvas from "../pill/WaveformCanvas";
 import DotMatrix from "../pill/DotMatrix";
 
 /**
- * HotkeyDemo — the interactive loop that demonstrates what popo
- * feels like. A 4-beat animation:
+ * HotkeyDemo — a short demonstration of one dictation, shown on the
+ * Welcome step of the setup assistant:
  *
- *   idle       → Ctrl Shift Space key chips, pill sleeping
- *   recording  → chips press down, pill expands, waveform pumps
- *   processing → DotMatrix loader replaces the waveform
- *   success    → checkmark, mock text types into a target input
+ *   idle       → the shortcut's keys, pill asleep, empty text field
+ *   recording  → keys press down, pill opens, waveform moves
+ *   processing → DotMatrix loader in the pill
+ *   success    → check mark, the sentence types into the text field
  *
- * Loops continuously with a rest beat at the end. Pure local state,
- * no touches to popo's Rust pipeline or Zustand stores.
- *
- * Respects `prefers-reduced-motion`: the underlying Framer Motion
- * components already honor it, and the waveform timeline naturally
- * reads as a gentle pulse rather than high-frequency motion.
+ * It plays once and stops on the finished state (no perpetual motion,
+ * DESIGN_SYSTEM §6), with a Replay button. With reduced motion it shows
+ * the finished state straight away. Pure local state: it never touches
+ * the Rust pipeline or any store.
  */
 
 type Stage = "idle" | "recording" | "processing" | "success";
 
-const SAMPLE_TEXT = "hey team, just finished the draft.";
+const SAMPLE_TEXT = "Hey team, I just finished the draft.";
 
-const STAGE_MS: Record<Stage, number> = {
-  idle: 700,
+const STAGE_MS: Record<Exclude<Stage, "success">, number> = {
+  idle: 600,
   recording: 2000,
   processing: 850,
-  success: 1600,
 };
+
+const TYPE_INTERVAL_MS = 28;
+const EASE_OUT = [0.25, 1, 0.5, 1] as const;
 
 function computeBars(t: number): number[] {
   return Array.from({ length: 16 }, (_, i) => {
@@ -42,78 +42,77 @@ function computeBars(t: number): number[] {
   });
 }
 
-export default function HotkeyDemo() {
-  const [stage, setStage] = useState<Stage>("idle");
+export interface HotkeyDemoProps {
+  /** Keys of the user's dictation shortcut, e.g. ["Ctrl", "Shift", "Space"]. */
+  keys: string[];
+}
+
+export default function HotkeyDemo({ keys }: HotkeyDemoProps) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const [run, setRun] = useState(0);
+  const [stage, setStage] = useState<Stage>(reduceMotion ? "success" : "idle");
   const [bars, setBars] = useState<number[]>(() => new Array(16).fill(0));
-  const [typed, setTyped] = useState("");
-  const startRef = useRef(0);
+  const [typed, setTyped] = useState(reduceMotion ? SAMPLE_TEXT : "");
   const rafRef = useRef<number | null>(null);
-  const typeRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (reduceMotion) {
+      setStage("success");
+      setTyped(SAMPLE_TEXT);
+      return;
+    }
+
     let cancelled = false;
-    const sequence: Stage[] = ["idle", "recording", "processing", "success"];
-    let i = 0;
-    const cleanups: Array<() => void> = [];
+    const timers: number[] = [];
+    const later = (fn: () => void, ms: number) =>
+      timers.push(window.setTimeout(() => !cancelled && fn(), ms));
 
-    const next = () => {
-      if (cancelled) return;
-      const s = sequence[i % sequence.length];
-      setStage(s);
+    setStage("idle");
+    setTyped("");
+    setBars(new Array(16).fill(0));
 
-      if (s === "recording") {
-        startRef.current = performance.now();
-        const tick = () => {
-          if (cancelled) return;
-          const t = (performance.now() - startRef.current) / 1000;
-          setBars(computeBars(t));
-          rafRef.current = window.requestAnimationFrame(tick);
-        };
+    later(() => {
+      setStage("recording");
+      const start = performance.now();
+      const tick = () => {
+        if (cancelled) return;
+        setBars(computeBars((performance.now() - start) / 1000));
         rafRef.current = window.requestAnimationFrame(tick);
-      } else {
-        if (rafRef.current !== null) {
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
-        }
-        setBars(new Array(16).fill(0));
-      }
+      };
+      rafRef.current = window.requestAnimationFrame(tick);
+    }, STAGE_MS.idle);
 
-      if (s === "success") {
-        setTyped("");
-        let idx = 0;
-        typeRef.current = window.setInterval(() => {
-          if (cancelled) return;
-          idx++;
-          setTyped(SAMPLE_TEXT.slice(0, idx));
-          if (idx >= SAMPLE_TEXT.length) {
-            if (typeRef.current !== null) {
-              window.clearInterval(typeRef.current);
-              typeRef.current = null;
-            }
-          }
-        }, 32);
-      } else if (s === "idle") {
-        setTyped("");
-      }
+    later(() => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      setBars(new Array(16).fill(0));
+      setStage("processing");
+    }, STAGE_MS.idle + STAGE_MS.recording);
 
-      const timeout = window.setTimeout(() => {
-        i++;
-        next();
-      }, STAGE_MS[s]);
-      cleanups.push(() => window.clearTimeout(timeout));
-    };
-
-    next();
+    later(() => {
+      setStage("success");
+      let index = 0;
+      const typing = window.setInterval(() => {
+        if (cancelled) return;
+        index += 1;
+        setTyped(SAMPLE_TEXT.slice(0, index));
+        if (index >= SAMPLE_TEXT.length) window.clearInterval(typing);
+      }, TYPE_INTERVAL_MS);
+      timers.push(typing);
+    }, STAGE_MS.idle + STAGE_MS.recording + STAGE_MS.processing);
 
     return () => {
       cancelled = true;
-      cleanups.forEach((fn) => fn());
+      timers.forEach((id) => {
+        window.clearTimeout(id);
+        window.clearInterval(id);
+      });
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (typeRef.current !== null) window.clearInterval(typeRef.current);
     };
-  }, []);
+  }, [run, reduceMotion]);
 
   const pressed = stage === "recording" || stage === "processing";
+  const finished = stage === "success" && typed.length === SAMPLE_TEXT.length;
 
   const pillWidth =
     stage === "idle"
@@ -127,41 +126,66 @@ export default function HotkeyDemo() {
 
   return (
     <div
+      role="img"
+      aria-label={`Demonstration: hold ${keys.join(" + ")}, speak, and let go. The words appear in the text field.`}
       style={{
+        position: "relative",
         width: "100%",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: 26,
+        gap: 22,
       }}
     >
-      {/* Key chips */}
+      {/* The shortcut's keys */}
       <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-        }}
+        aria-hidden
+        style={{ display: "flex", alignItems: "center", gap: 8 }}
       >
-        <KeyChip label="Ctrl" pressed={pressed} delay={0} />
-        <Plus />
-        <KeyChip label="Shift" pressed={pressed} delay={60} />
-        <Plus />
-        <KeyChip label="Space" pressed={pressed} delay={120} wide />
+        {keys.map((key, i) => (
+          <span
+            key={`${key}-${i}`}
+            style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+          >
+            {i > 0 && (
+              <span
+                style={{
+                  fontFamily: "var(--font-pixel-line)",
+                  fontSize: "var(--text-sm)",
+                  color: "var(--text-ghost)",
+                }}
+              >
+                +
+              </span>
+            )}
+            <KeyCap
+              label={key}
+              pressed={pressed}
+              delay={i * 60}
+              animate={!reduceMotion}
+            />
+          </span>
+        ))}
       </div>
 
       {/* The pill */}
       <div
+        aria-hidden
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          height: 48,
+          height: 44,
         }}
       >
         <motion.div
+          initial={false}
           animate={{ width: pillWidth, height: pillHeight }}
-          transition={{ type: "spring", stiffness: 420, damping: 34 }}
+          transition={
+            reduceMotion
+              ? { duration: 0 }
+              : { type: "spring", stiffness: 420, damping: 34 }
+          }
           style={{
             borderRadius: 9999,
             overflow: "hidden",
@@ -173,19 +197,18 @@ export default function HotkeyDemo() {
             border: `1px solid ${
               stage === "idle"
                 ? "var(--pill-sleep-border)"
-                : "var(--border-subtle)"
+                : "var(--border-default)"
             }`,
-            backdropFilter: "blur(var(--pill-blur))",
           }}
         >
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             {stage === "recording" && (
               <motion.div
                 key="rec"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.18 }}
+                transition={{ duration: 0.15 }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -203,7 +226,7 @@ export default function HotkeyDemo() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.18 }}
+                transition={{ duration: 0.15 }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -215,10 +238,9 @@ export default function HotkeyDemo() {
                 <span
                   style={{
                     fontFamily: "var(--font-pixel-line)",
-                    fontSize: 11,
+                    fontSize: "var(--text-xs)",
                     color: "var(--text-secondary)",
                     whiteSpace: "nowrap",
-                    letterSpacing: 1,
                   }}
                 >
                   transcribing
@@ -228,10 +250,11 @@ export default function HotkeyDemo() {
             {stage === "success" && (
               <motion.div
                 key="ok"
-                initial={{ opacity: 0, scale: 0.7 }}
+                initial={reduceMotion ? false : { opacity: 0, scale: 0.7 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.7 }}
-                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.22, ease: EASE_OUT }}
+                style={{ display: "flex" }}
               >
                 <Check size={18} weight="bold" color="var(--text-primary)" />
               </motion.div>
@@ -240,127 +263,146 @@ export default function HotkeyDemo() {
         </motion.div>
       </div>
 
-      {/* Mock target text field */}
+      {/* A text field in some other app, where the words land */}
       <div
+        aria-hidden
         style={{
           width: "100%",
-          maxWidth: 360,
-          height: 42,
-          borderRadius: "var(--radius-card)",
-          border: "1px solid var(--border-subtle)",
-          background: "var(--bg-surface)",
+          maxWidth: 380,
+          height: 40,
+          borderRadius: "var(--radius-button)",
+          border: "1px solid var(--border-default)",
+          background: "var(--bg-elevated)",
           display: "flex",
           alignItems: "center",
-          gap: 10,
-          padding: "0 14px",
+          padding: "0 12px",
+          gap: 2,
         }}
       >
-        <Microphone
-          size={13}
-          weight="regular"
-          color={
-            stage === "idle" ? "var(--text-ghost)" : "var(--text-secondary)"
-          }
-        />
+        {/* Caret: before the placeholder while waiting, after the text
+            while typing, gone once the sentence is in. */}
+        {!typed && <Caret dim={stage === "idle"} />}
         <span
           style={{
             fontFamily: "var(--font-pixel-line)",
-            fontSize: 13,
-            color:
-              typed.length > 0 ? "var(--text-primary)" : "var(--text-ghost)",
+            fontSize: "var(--text-sm)",
+            color: typed ? "var(--text-primary)" : "var(--text-ghost)",
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
           }}
         >
-          {typed.length > 0 ? typed : "your cursor is here…"}
+          {typed || "Message"}
         </span>
-        {typed.length > 0 && typed.length < SAMPLE_TEXT.length && (
-          <span
-            style={{
-              display: "inline-block",
-              width: 2,
-              height: 14,
-              background: "var(--text-primary)",
-              animation: "popo-blink 1s steps(2) infinite",
-            }}
-          />
-        )}
+        {typed && !finished && <Caret dim={false} />}
       </div>
 
-      <style>{`
-        @keyframes popo-blink {
-          0%, 50% { opacity: 1; }
-          51%, 100% { opacity: 0; }
-        }
-      `}</style>
+      {/* Replay, once the demo has finished. Reserves its height so the
+          layout does not shift when it appears. */}
+      <div style={{ height: 24, display: "flex", alignItems: "center" }}>
+        {!reduceMotion && finished && (
+          <ReplayButton onClick={() => setRun((n) => n + 1)} />
+        )}
+      </div>
     </div>
   );
 }
 
-// ── Key chip ─────────────────────────────────────────────────────────
+function Caret({ dim }: { dim: boolean }) {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        flexShrink: 0,
+        width: 1.5,
+        height: 15,
+        margin: "0 1px",
+        background: "var(--text-primary)",
+        opacity: dim ? 0.6 : 1,
+      }}
+    />
+  );
+}
 
-function KeyChip({
+function ReplayButton({ onClick }: { onClick: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        height: 24,
+        padding: "0 8px",
+        background: "transparent",
+        border: "none",
+        borderRadius: "var(--radius-badge)",
+        fontFamily: "var(--font-pixel-square)",
+        fontSize: "var(--text-xs)",
+        color: hovered ? "var(--text-primary)" : "var(--text-secondary)",
+        cursor: "pointer",
+        transition: "color 120ms ease",
+      }}
+    >
+      <ArrowCounterClockwise size={12} weight="regular" aria-hidden />
+      Replay
+    </motion.button>
+  );
+}
+
+// ── Key cap ──────────────────────────────────────────────────────────
+
+function KeyCap({
   label,
   pressed,
   delay,
-  wide,
+  animate,
 }: {
   label: string;
   pressed: boolean;
   delay: number;
-  wide?: boolean;
+  animate: boolean;
 }) {
   return (
-    <motion.div
-      animate={{
-        y: pressed ? 2 : 0,
-        scale: pressed ? 0.97 : 1,
-      }}
-      transition={{
-        duration: 0.18,
-        delay: pressed ? delay / 1000 : 0,
-        ease: [0.16, 1, 0.3, 1],
-      }}
+    <motion.kbd
+      initial={false}
+      animate={{ y: pressed ? 2 : 0 }}
+      transition={
+        animate
+          ? {
+              duration: 0.16,
+              delay: pressed ? delay / 1000 : 0,
+              ease: [0.16, 1, 0.3, 1],
+            }
+          : { duration: 0 }
+      }
       style={{
-        minWidth: wide ? 74 : 50,
+        minWidth: label.length > 4 ? 72 : 48,
         height: 34,
         padding: "0 12px",
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
         borderRadius: "var(--radius-button)",
+        // Depth from surface steps and border, not shadows (§10): the key
+        // drops a surface and gains a stronger edge while held.
         background: pressed ? "var(--bg-surface)" : "var(--bg-elevated)",
-        border: `1px solid ${
-          pressed ? "var(--border-default)" : "var(--border-subtle)"
-        }`,
-        // DESIGN_SYSTEM §10 bans decorative box-shadow. We rely on the
-        // background-surface step (elevated → surface on press) + the
-        // border-color step (subtle → default on press) to communicate
-        // depressed-key feel. No drop shadows needed.
+        border: `1px solid ${pressed ? "var(--border-control)" : "var(--border-default)"}`,
         fontFamily: "var(--font-pixel-square)",
-        fontSize: 12,
+        fontSize: "var(--text-xs)",
         color: pressed ? "var(--text-primary)" : "var(--text-secondary)",
-        letterSpacing: 1,
+        transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
         userSelect: "none",
       }}
     >
       {label}
-    </motion.div>
-  );
-}
-
-function Plus() {
-  return (
-    <span
-      aria-hidden
-      style={{
-        fontFamily: "var(--font-pixel-line)",
-        fontSize: 13,
-        color: "var(--text-ghost)",
-      }}
-    >
-      +
-    </span>
+    </motion.kbd>
   );
 }

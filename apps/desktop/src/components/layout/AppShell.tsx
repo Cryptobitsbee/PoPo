@@ -155,8 +155,8 @@ export default function AppShell() {
         </div>
       </main>
 
-      {/* First-run welcome overlay — covers the entire main window on
-          fresh installs. Dismissed by Skip or successful sign-in. */}
+      {/* First-run setup assistant — covers the entire main window on
+          fresh installs. Dismissed by Skip setup or Finish. */}
       <AnimatePresence>
         {showFirstRun && (
           <FirstRunOverlay

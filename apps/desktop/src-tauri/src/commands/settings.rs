@@ -284,39 +284,23 @@ pub fn cmd_set_sound_effects(state: State<'_, PopoState>, enabled: bool) -> Resu
 
 // ── cmd_set_start_at_login ─────────────────────────────
 
-/// Enable or disable autostart at login via tauri-plugin-autostart.
-/// On Windows this writes / removes the HKCU\\Software\\Microsoft\\
-/// Windows\\CurrentVersion\\Run entry.
+/// Enable or disable start at login. See `crate::startup` for the two
+/// mechanisms (HKCU Run value for the NSIS install, the MSIX startup task
+/// for the Store package). Ignored in debug builds.
 #[tauri::command]
 pub async fn cmd_set_start_at_login(app: AppHandle, enabled: bool) -> Result<(), String> {
-    // Never let a development run register target\debug\popo.exe in
-    // HKCU\...\Run. That binary remains in the source tree after an
-    // installed copy is removed and opens a console plus the pill at
-    // the next login. Release builds retain normal toggle behavior.
-    #[cfg(debug_assertions)]
-    {
-        let _ = app;
-        tracing::info!("cmd_set_start_at_login ignored in debug build (requested: {enabled})");
-        return Ok(());
-    }
+    // The packaged path waits on a WinRT async operation, so keep it off
+    // the async runtime's worker threads.
+    let result =
+        tauri::async_runtime::spawn_blocking(move || crate::startup::set_enabled(&app, enabled))
+            .await
+            .map_err(|e| format!("start at login task failed: {e}"))?;
 
-    #[cfg(not(debug_assertions))]
-    {
-        use tauri_plugin_autostart::ManagerExt;
-        let mgr = app.autolaunch();
-        let result = if enabled { mgr.enable() } else { mgr.disable() };
-        match result {
-            Ok(()) => {
-                tracing::info!("cmd_set_start_at_login: {enabled}");
-                Ok(())
-            }
-            Err(e) => {
-                let msg = format!("autostart update failed: {e}");
-                tracing::error!("{msg}");
-                Err(msg)
-            }
-        }
+    match &result {
+        Ok(()) => tracing::info!("cmd_set_start_at_login: {enabled}"),
+        Err(msg) => tracing::error!("cmd_set_start_at_login({enabled}): {msg}"),
     }
+    result
 }
 
 // ── Phase D: Gemini auto-format commands ───────────────────────

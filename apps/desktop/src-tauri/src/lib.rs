@@ -24,6 +24,7 @@ mod commands;
 mod focus;
 mod gcp;
 mod hotkey;
+mod startup;
 
 use std::fs;
 use std::path::PathBuf;
@@ -179,6 +180,7 @@ pub fn run() {
                 gcp_cmds::cmd_set_gcp_config,
                 gcp_cmds::cmd_get_gcp_config,
                 gcp_cmds::cmd_gcp_test_connection,
+                gcp_cmds::cmd_gcp_key_project_id,
                 gcp_cmds::cmd_gemini_test_connection,
                 gcp_cmds::cmd_update_language,
                 oauth_cmds::cmd_start_oauth_listener,
@@ -305,19 +307,21 @@ pub fn run() {
                 // whether to render the overlay.
                 show_main(&app.handle());
 
-                // Enable autostart on first install for release builds.
-                // Development binaries must never register
-                // target\debug\popo.exe: that file survives an installed
-                // app uninstall and would reopen a console + pill at login.
-                // Users can still opt out in Settings → System.
-                #[cfg(all(desktop, not(debug_assertions)))]
+                // Turn on start at login on first install for release
+                // builds (`startup::set_enabled` ignores debug builds, so
+                // target\debug\popo.exe is never registered). Users can
+                // turn it off in onboarding or Settings → System. Off the
+                // main thread: the MSIX path waits on a WinRT call.
                 {
-                    use tauri_plugin_autostart::ManagerExt;
-                    if let Err(e) = app.autolaunch().enable() {
-                        tracing::warn!("failed to enable autostart on first run: {e}");
-                    } else {
-                        tracing::info!("autostart enabled on first run");
-                    }
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        match crate::startup::set_enabled(&handle, true) {
+                            Ok(()) => tracing::info!("start at login enabled on first run"),
+                            Err(e) => {
+                                tracing::warn!("could not enable start at login on first run: {e}")
+                            }
+                        }
+                    });
                 }
 
                 // Drop the marker file so the next launch is silent.
@@ -962,6 +966,13 @@ mod ipc_origin_tests {
     fn main_can_use_registered_custom_commands() {
         assert!(custom_command_allowed("main", "cmd_get_gemini_api_key"));
         assert!(custom_command_allowed("main", "cmd_clear_local_user_data"));
+        // Onboarding reads the project ID from the picked key file.
+        assert!(custom_command_allowed("main", "cmd_gcp_key_project_id"));
+        assert!(!custom_command_allowed("pill", "cmd_gcp_key_project_id"));
+        assert!(!custom_command_allowed(
+            "switcher",
+            "cmd_gcp_key_project_id"
+        ));
     }
 
     #[test]

@@ -279,6 +279,72 @@ pub async fn cmd_gemini_test_connection(
 
 // ─── Disk persistence ─────────────────────────────────────────
 
+/// Largest file accepted as a service-account key. Real keys are ~2.4 KB.
+const MAX_KEY_FILE_BYTES: u64 = 64 * 1024;
+
+/// Read only the `project_id` from a service-account key the user picked,
+/// so onboarding can fill in the Project ID field. Nothing else from the
+/// file leaves Rust, and the key is not stored by this call.
+#[tauri::command]
+pub fn cmd_gcp_key_project_id(path: String) -> Result<String, String> {
+    let path = PathBuf::from(path.trim());
+    let is_json = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    if !is_json {
+        return Err("Choose the .json key file you downloaded.".into());
+    }
+    let size = std::fs::metadata(&path)
+        .map_err(|_| "The key file could not be read.".to_string())?
+        .len();
+    if size > MAX_KEY_FILE_BYTES {
+        return Err("That file is too large to be a service-account key.".into());
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| "The key file could not be read.".to_string())?;
+    project_id_from_key_json(&text)
+}
+
+/// Parse the `project_id` of a service-account key. Rejects other JSON so a
+/// wrong file fails here rather than on the first dictation.
+fn project_id_from_key_json(text: &str) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct KeyFields {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+        project_id: Option<String>,
+    }
+    let key: KeyFields = serde_json::from_str(text)
+        .map_err(|_| "That file is not a service-account key.".to_string())?;
+    if key.kind.as_deref() != Some("service_account") {
+        return Err("That JSON file is not a service-account key.".into());
+    }
+    key.project_id
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| "The key file has no project ID.".to_string())
+}
+
+#[cfg(test)]
+mod key_project_id_tests {
+    use super::project_id_from_key_json;
+
+    #[test]
+    fn reads_the_project_id_of_a_service_account_key() {
+        let key =
+            r#"{"type":"service_account","project_id":" popo-dictation-1 ","private_key":"x"}"#;
+        assert_eq!(project_id_from_key_json(key).unwrap(), "popo-dictation-1");
+    }
+
+    #[test]
+    fn rejects_other_json_and_keys_without_a_project() {
+        assert!(project_id_from_key_json(r#"{"type":"authorized_user"}"#).is_err());
+        assert!(project_id_from_key_json(r#"{"type":"service_account"}"#).is_err());
+        assert!(project_id_from_key_json(r#"{"type":"service_account","project_id":""}"#).is_err());
+        assert!(project_id_from_key_json("not json").is_err());
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct DiskConfig {
     service_account_path: String,

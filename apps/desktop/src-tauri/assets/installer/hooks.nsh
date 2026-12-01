@@ -5,16 +5,35 @@
 ; run inside installer sections, so finish-page language belongs in English.nsh.
 ;
 
+; 1 when this install found no earlier PoPo for this user (set in PREINSTALL,
+; read in POSTINSTALL). Declared here because hooks.nsh is included at the
+; top level of the generated installer script.
+Var PopoFreshInstall
+
 !macro NSIS_HOOK_PREINSTALL
   ; Session 25 wrote metadata to a bundle-id key that Tauri never owned.
   ; Remove only that stale uninstall-list entry; application data is untouched.
   DeleteRegKey SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\ai.popo.desktop"
+
+  ; Tauri writes this key later in the same section, so reading it here
+  ; tells a fresh install apart from an update or repair.
+  ReadRegStr $PopoFreshInstall SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "UninstallString"
+  ${If} $PopoFreshInstall == ""
+    StrCpy $PopoFreshInstall 1
+  ${Else}
+    StrCpy $PopoFreshInstall 0
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Always show onboarding after a fresh NSIS install. The external GCP JSON is
-  ; never touched; this removes only PoPo's first-run marker.
-  Delete "$APPDATA\ai.popo.desktop\.installed"
+  ; Show onboarding after a fresh install by removing PoPo's first-run
+  ; marker (the external GCP JSON is never touched). Only on a fresh
+  ; install: the app turns on start at login when the marker is missing,
+  ; so deleting it on every update re-enabled start at login for users who
+  ; had turned it off.
+  ${If} $PopoFreshInstall = 1
+    Delete "$APPDATA\ai.popo.desktop\.installed"
+  ${EndIf}
 
   ; Tauri creates the main shortcut under startMenuFolder. Add the direct
   ; uninstaller shortcut beside it so Start Menu search can find it.

@@ -198,7 +198,8 @@ $manifest = @"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap10 rescap">
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap uap10 rescap desktop">
   <Identity
     Name="$xmlName"
     Publisher="$xmlPublisher"
@@ -214,9 +215,12 @@ $manifest = @"
     <Resource Language="en-us" />
   </Resources>
   <Dependencies>
+    <!-- Windows 11 and later: WebView2 is part of the OS there. The MSIX
+         does not install WebView2 the way the NSIS installer does, and
+         Windows 10 reached end of support in October 2025. -->
     <TargetDeviceFamily
       Name="Windows.Desktop"
-      MinVersion="10.0.19044.0"
+      MinVersion="10.0.22000.0"
       MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Applications>
@@ -231,6 +235,21 @@ $manifest = @"
         BackgroundColor="transparent"
         Square44x44Logo="Assets\Square44x44Logo.png"
         Square150x150Logo="Assets\Square150x150Logo.png" />
+      <Extensions>
+        <!-- Start at login. HKCU Run values are virtualized per package,
+             so PoPo switches this task with the StartupTask API instead
+             (src-tauri/src/startup.rs, same TaskId). Disabled until the
+             app turns it on from the user's Start at login setting. -->
+        <desktop:Extension
+          Category="windows.startupTask"
+          Executable="PoPo.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask
+            TaskId="PoPoStartup"
+            Enabled="false"
+            DisplayName="PoPo" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

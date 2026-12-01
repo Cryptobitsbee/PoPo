@@ -56,3 +56,22 @@ jobs:
         run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
       - name: Check release profile
         run: cargo check --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+  setup-windows:
+    name: Setup installer (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install stable Rust with rustfmt and clippy
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Check formatting
+        run: cargo fmt --manifest-path apps/setup/Cargo.toml -- --check
+      # Built without POPO_SETUP_PAYLOAD, so the installer inside is empty;
+      # release builds embed it through scripts/build-setup.mjs.
+      - name: Lint
+        run: cargo clippy --locked --release --manifest-path apps/setup/Cargo.toml -- -D warnings
+      - name: Run tests
+        run: cargo test --locked --manifest-path apps/setup/Cargo.toml

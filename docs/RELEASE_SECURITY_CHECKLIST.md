@@ -114,7 +114,7 @@ For GitHub/direct installers, sign consistently under one validated publisher id
 - [ ] Keep keys non-exportable where possible. For Artifact Signing, use short-lived CI identity/OIDC/RBAC; for hardware/CA certificates, use the provider-backed key store. Never put a PFX or password in the repo, artifact, command line, or plaintext CI log.
 - [ ] Restrict signing permission to the protected release workflow/environment with required human approval. Contributors and pull requests must never have signing access.
 - [ ] Pin and verify signing tools/integrations. Record tool versions and the certificate/profile used.
-- [ ] Build unsigned artifacts reproducibly in a clean runner; scan them; then sign the inner `popo.exe` and each distributed installer/package. Ensure bundling does not invalidate an inner signature.
+- [ ] Build unsigned artifacts reproducibly in a clean runner; scan them; then sign the inner `popo.exe` and each distributed installer/package. The download is PoPo Setup, which embeds the NSIS installer: sign `popo.exe` and the NSIS installer during `tauri build`, build Setup with `node scripts/build-setup.mjs --skip-app`, then sign Setup. Ensure bundling does not invalidate an inner signature.
 - [ ] Use SHA-256 file digest and an RFC 3161 timestamp with SHA-256 (`/fd SHA256`, `/tr <provider timestamp URL>`, `/td SHA256`) when using SignTool/CA signing. Follow Artifact Signing's current integration command rather than inventing a local certificate export.
 - [ ] Verify every final file independently:
 

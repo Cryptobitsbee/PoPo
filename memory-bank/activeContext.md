@@ -41,6 +41,30 @@
    workflow and the matching `bundle.windows.signCommand`.
 3. The real-machine checks listed under Session 66 below are still open.
 
+### Session 67, part 2: Store readiness, setup assistant, PoPo Setup
+
+- **Store (MSIX) answer:** installs from the Microsoft Store show no
+  SmartScreen warning (Microsoft signs them). Only the Store install path;
+  the GitHub download still warns until signed.
+- **Start at login in MSIX** was broken by design (HKCU Run is
+  virtualized per package). New `startup.rs` + manifest
+  `windows.startupTask`. Verified with a developer-mode loose
+  registration on this machine: task State 2, no Run value written,
+  package removed cleanly afterwards. Store package now Windows 11 only.
+  In-app uninstall opens Settings → Apps when packaged.
+- **Onboarding redesigned** as a two-pane setup assistant with real
+  Google Cloud connection and a real test dictation; see `.clinerules`
+  CURRENT STATE. Screens checked in headless Edge at 1080×680 and
+  800×520, with reduced motion, and in the real packaged WebView2.
+- **PoPo Setup** (`apps/setup`): branded installer window like Claude's
+  (dark, the mark assembled cell by cell, status line, thin bar), runs the
+  embedded NSIS silently. Tested for real on this machine as an update of
+  the installed 0.1.0: files replaced, license files added, PoPo
+  relaunched, `.installed` kept, no temp folder left. A fresh install
+  (first run, onboarding) was not tested here; it needs a clean user or VM.
+- Not published: there is no new release yet. The next release should
+  ship Setup as `PoPo_<version>_x64-setup.exe`.
+
 ---
 
 **SESSION 66 — UI correctness pass, Quick Switcher override, multi-monitor pill, documentation reconciliation; then #5 recovery, #10 vocabulary learning, the long-dictation fix, Opus storage, and a storage-rules fix.**
