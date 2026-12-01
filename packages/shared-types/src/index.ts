@@ -121,7 +121,11 @@ export interface Settings {
   soundEffects: boolean;
 
   // System
-  /** Register as a Windows startup app via HKCU\Run. */
+  /**
+   * Start PoPo when the user signs in to Windows: an HKCU\Run value for the
+   * NSIS install, the MSIX startup task for the Store package (see
+   * src-tauri/src/startup.rs). Shown on the setup assistant's last step.
+   */
   startAtLogin: boolean;
 
   // Pill appearance (Session 49 — feature #20)
@@ -159,9 +163,9 @@ export const DEFAULT_SETTINGS: Settings = {
   privacyMode: false,
   soundEffects: true,
   // A background daemon should start with Windows by default. On first
-  // install, lib.rs also calls autolaunch().enable() explicitly so the
-  // registry entry is written even before the frontend mounts. Users
-  // can still opt out in Settings → System → Start at login.
+  // install, lib.rs also turns it on (startup::set_enabled) before the
+  // frontend mounts. The setup assistant shows the choice on its last
+  // step, and Settings → System → Start at login changes it.
   startAtLogin: true,
 
   // Pill appearance — see Settings interface for rationale.

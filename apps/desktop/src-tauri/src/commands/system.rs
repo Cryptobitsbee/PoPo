@@ -16,6 +16,7 @@ use tauri::{AppHandle, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
 const MICROPHONE_SETTINGS_URI: &str = "ms-settings:privacy-microphone";
+const INSTALLED_APPS_URI: &str = "ms-settings:appsfeatures";
 
 fn mic_settings_allowed_window(label: &str) -> bool {
     matches!(label, "main" | "pill")
@@ -70,6 +71,16 @@ fn uninstaller_path() -> Result<PathBuf, String> {
 /// before the response round-trips back, which is fine.
 #[tauri::command]
 pub async fn cmd_launch_uninstaller(app: AppHandle) -> Result<(), String> {
+    // A Store (MSIX) install has no uninstall.exe: Windows removes the
+    // package, including its virtualized data, from Settings → Apps.
+    if crate::startup::is_packaged() {
+        tracing::info!("packaged install: opening Settings → Apps → Installed apps");
+        return app
+            .opener()
+            .open_url(INSTALLED_APPS_URI, None::<&str>)
+            .map_err(|_| "Windows Settings could not be opened".to_string());
+    }
+
     let path = uninstaller_path()?;
     tracing::info!("launching uninstaller: {}", path.display());
 
@@ -78,8 +89,7 @@ pub async fn cmd_launch_uninstaller(app: AppHandle) -> Result<(), String> {
     // flows launched from Start Menu / Installed Apps.
     #[cfg(desktop)]
     {
-        use tauri_plugin_autostart::ManagerExt;
-        if let Err(e) = app.autolaunch().disable() {
+        if let Err(e) = crate::startup::set_enabled(&app, false) {
             tracing::warn!("could not disable autostart before uninstall (NSIS will retry): {e}");
         } else {
             tracing::info!("autostart disabled before uninstall");

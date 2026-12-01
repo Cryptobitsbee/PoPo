@@ -54,6 +54,21 @@ updates:
       - dependency-name: "tauri-plugin-*"
         update-types: ["version-update:semver-minor"]
 
+  - package-ecosystem: cargo
+    directory: /apps/setup
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: deps
+    groups:
+      setup:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

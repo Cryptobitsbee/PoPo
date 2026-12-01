@@ -41,7 +41,7 @@
 
 ## Installation
 
-Download the installer from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. PoPo installs for the current user, with no administrator rights needed, and starts from the Start menu or the system tray.
+Download the installer from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. Setup installs PoPo for the current user, with no administrator rights needed, then starts it.
 
 > [!NOTE]
 > PoPo is in **preview**. The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**, after checking the file's SHA-256 against the one in the release notes.
@@ -50,9 +50,13 @@ Download the installer from the [latest release](https://github.com/Cryptobitsbe
 
 ## Getting started
 
-1. **Connect Google Cloud.** Open **Settings → GCP Setup → Run setup wizard**. It walks you through enabling the Vertex AI API and creating a service-account key. Transcription is billed to you by Google at about **$0.009 per minute** of speech.
-2. **Dictate.** Click into any text field, hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, say a sentence, and let go.
-3. **Make it yours.** Choose a mode, add names to the Dictionary, or sign in with Google to sync across machines.
+When PoPo first opens, a short setup assistant walks you through it:
+
+1. **Connect Google Cloud.** Choose your service-account key file; PoPo fills in the project ID from it and checks the key with Google. The assistant links each console step if you don't have a key yet. Transcription is billed to you by Google at about **$0.009 per minute** of speech.
+2. **Try it.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, say a sentence, and let go. The text appears in a box on the page, the same way it does in any other app.
+3. **Finish.** Choose whether PoPo starts with Windows, and optionally sign in with Google to sync across machines.
+
+Everything in the assistant is also in **Settings**, so you can skip it and come back later.
 
 The [user guide](docs/USER_GUIDE.md) covers every setting, the Quick Switcher, recovery and troubleshooting.
 

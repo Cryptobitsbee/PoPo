@@ -18,14 +18,17 @@ PoPo transcribes with Gemini 3.5 Transcribe Live in **your own** Google
 Cloud project. You pay Google directly, about $0.009 per minute of speech,
 and audio goes from your machine straight to Google.
 
-1. Open **Settings → GCP Setup → Run setup wizard**. Each step links to the
-   right page of the Google Cloud console.
-2. Create a project, or pick an existing one. Billing must be enabled.
-3. Enable the **Vertex AI API** (`aiplatform.googleapis.com`). It covers
+The setup assistant that opens after installing does this in its **Google
+Cloud** step, and lists the console pages below. You can also do it later
+in **Settings → GCP Setup**, which has a step-by-step wizard.
+
+1. Create a project, or pick an existing one. Billing must be enabled.
+2. Enable the **Vertex AI API** (`aiplatform.googleapis.com`). It covers
    both transcription and AI formatting.
-4. Create a service account, grant it **Vertex AI User**
+3. Create a service account, grant it **Vertex AI User**
    (`roles/aiplatform.user`), and download a JSON key.
-5. Choose the key file in PoPo and enter your project ID.
+4. Choose the key file in PoPo. The project ID is filled in from the key;
+   PoPo then checks the key with Google.
 
 PoPo stores only the key file's **path**, in
 `%APPDATA%\ai.popo.desktop\gcp.json`. It never copies the key, so keep the

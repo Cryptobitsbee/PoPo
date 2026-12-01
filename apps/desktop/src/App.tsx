@@ -21,10 +21,10 @@ import AccountPage from "./pages/AccountPage";
  *   - everything else → AppShell (frameless main window with sidebar +
  *     content). Pages render inside <Outlet />.
  *
- * The first-run welcome experience (splash + hotkey demo + sign-in
- * prompt) is an in-app overlay rendered by AppShell on top of the
- * page content — not a separate route or window. See
- * components/first-run/FirstRunOverlay.tsx.
+ * The first-run setup assistant (welcome, Google Cloud, a test
+ * dictation, start-at-login and sync) is an in-app overlay rendered by
+ * AppShell on top of the page content, not a separate route or window.
+ * See components/first-run/FirstRunOverlay.tsx.
  *
  * AnimatePresence for route transitions lives in AppShell, so the pill
  * route bypasses it entirely.

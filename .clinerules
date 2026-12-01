@@ -111,6 +111,28 @@ Where they conflict with this block, THIS BLOCK WINS.
   individuals outside the USA/Canada). Never create, commit or log
   signing credentials; signing belongs only in a protected,
   tag-triggered release workflow.
+- **Start at login has two mechanisms** (`src-tauri/src/startup.rs`): the
+  HKCU Run value via tauri-plugin-autostart for the NSIS install, and the
+  MSIX `windows.startupTask` (TaskId `PoPoStartup`, declared in
+  `build-msix.ps1`) via the StartupTask WinRT API when
+  `startup::is_packaged()`. Never call `app.autolaunch()` directly; go
+  through `startup::set_enabled`. The Store package needs Windows 11
+  (`MinVersion` 10.0.22000.0).
+- **First run is a setup assistant** (`components/first-run/`):
+  Welcome (HotkeyDemo, plays once) → Google Cloud (real
+  `cmd_set_gcp_config` + `cmd_gcp_test_connection`; project ID read from
+  the key by `cmd_gcp_key_project_id`) → Try it (real hotkey dictation
+  into a textarea, confirmed by `session:created`) → Finish (start at
+  login toggle, optional sign-in, shortcuts). No global key handlers in
+  the overlay. Preview UI with `node scripts/screenshot-ui.mjs` (headless
+  Edge over CDP, no packages).
+- **The download is PoPo Setup** (`apps/setup`, separate Cargo project):
+  a Direct2D window that embeds the Tauri NSIS installer and runs it with
+  `/S /R`. Build with `pnpm --filter desktop tauri:build:setup`; try the
+  UI with `popo-setup.exe --demo` / `--demo-fail`. The mark is drawn from
+  `src/logo.rs` (regenerate with `scripts/gen-setup-logo.mjs`).
+  `hooks.nsh` deletes the `.installed` marker only on a fresh install, so
+  updates keep the user's start-at-login choice.
 
 ## Learned Patterns (append discoveries here as work progresses):
 - POPO_BRIEF.md (project root) is the single source of truth — every design/tech

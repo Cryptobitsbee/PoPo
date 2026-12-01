@@ -103,6 +103,36 @@ Add-AppxPackage `
 
 Do not run this over an important developer profile. Test install, launch, OAuth, global hotkeys, microphone access, tray, startup behavior, update behavior, and clean uninstall in the disposable VM. The MSIX package relies on the supported machine's WebView2 Runtime; unlike the standalone NSIS profile, it does not embed the 200 MiB WebView2 offline installer.
 
+### Developer-mode loose registration
+
+With Windows Developer Mode on, the staged folder can be registered without signing or administrator rights, which is quicker for checking packaged-only behavior. The special-OID publisher is rejected for loose registration, so copy the stage and give it an ordinary test identity:
+
+```powershell
+$stage = "apps\desktop\src-tauri\target\release\msix\local-unsigned"
+$loose = Join-Path $env:TEMP "popo-msix-loose"
+Copy-Item $stage $loose -Recurse
+$manifest = Join-Path $loose "AppxManifest.xml"
+$xml = Get-Content $manifest -Raw
+$xml = $xml.Replace("CN=PoPo Local Test, OID.2.25.311729368913984317654407730594956997722=1", "CN=PoPo Loose Test")
+$xml = $xml.Replace('Name="PoPo.LocalTest"', 'Name="PoPo.LooseTest"')
+Set-Content $manifest $xml -Encoding utf8
+Add-AppxPackage -Register $manifest
+# ... test ...
+Get-AppxPackage -Name PoPo.LooseTest | Remove-AppxPackage
+```
+
+Quit any NSIS-installed PoPo first: both copies share the single-instance lock, so the packaged one would only focus the other and exit.
+
+### Start at login in the package
+
+A packaged app's HKCU writes go to a private per-package hive that Explorer never reads, so the NSIS build's `HKCU\...\Run` value cannot work in the Store version. The manifest declares a `windows.startupTask` (`TaskId="PoPoStartup"`, `Enabled="false"`), and `src-tauri/src/startup.rs` switches it with the `Windows.ApplicationModel.StartupTask` API when the app runs with package identity. The user's **Start at login** setting stays the single source of truth: onboarding shows it on its last step, and Settings → System changes it. If the user turns PoPo off in Task Manager or Settings → Apps → Startup, Windows reports `DisabledByUser` and only the user can turn it back on.
+
+Verified on December 1, 2026 (Windows 11 26H2, build 26320) with the loose registration above: the packaged release build enabled the task on first launch (`State` 2 under `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\<package family>\PoPoStartup`), wrote no `Run` value, and showed the new setup assistant when its window opened. Removing the package removed the task and its data.
+
+### Windows 11 minimum
+
+The manifest's `MinVersion` is `10.0.22000.0`. WebView2 is part of Windows 11, and the MSIX does not install it the way the NSIS installer does. Windows 10 users keep the GitHub installer.
+
 ## Direct-download NSIS path
 
 The standalone NSIS installer remains available for local/direct testing:

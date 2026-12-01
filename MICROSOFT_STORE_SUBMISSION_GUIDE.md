@@ -32,7 +32,7 @@ Make sure these are ready BEFORE you open Partner Center:
 |---|-------------|--------|-------|
 | 1 | **Microsoft Developer Account** | Required | Free for individual developers; company accounts pay a one-time fee. Register at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com/), then use [Partner Center](https://partner.microsoft.com/dashboard). |
 | 2 | **MSIX Package Built** | Required | Tauri v2 does not build MSIX itself. Run `pnpm --filter desktop tauri:build:msix` (see `docs/MICROSOFT_PARTNER_CENTER_TESTING.md`). The package is written to `src-tauri/target/release/bundle/msix/`. |
-| 3 | **App Manifest Correct** | Required | Check `tauri.conf.json` → `identifier` = `ai.popo.desktop`, `productName` = `PoPo`, version matches what you want to publish. |
+| 3 | **App Manifest Correct** | Required | `scripts/build-msix.ps1` writes the manifest. Its identity comes from Partner Center (see `docs/MICROSOFT_PARTNER_CENTER_TESTING.md`), not from `tauri.conf.json`'s `identifier`. Check `productName` = `PoPo` and the package version you want to publish. |
 | 4 | **Privacy Policy URL** | Required | PoPo collects/transmits personal data (Firebase Auth, voice audio to Vertex AI for transcription, optional cloud sync). You **MUST** provide a privacy policy URL. See section 3.3. |
 | 5 | **Screenshots (4+ recommended)** | Required | At least 1 screenshot mandatory. 4+ recommended. Size: 1366×768 or 1920×1080 (16:9). PNG or JPEG. See section 3.6. |
 | 6 | **Store Logo (300×300 PNG)** | Required | A square icon. Use your existing `icons/128x128.png` but upscale cleanly to 300×300. |
@@ -182,15 +182,15 @@ This is a **questionnaire** you must complete. Microsoft's certifiers use this t
 
 | Field | What to Do |
 |-------|-----------|
-| **Device family availability** | Check **"Windows 10/11"** (default). PoPo targets Windows 10 21H2+ and Windows 11. |
+| **Device family availability** | Windows desktop. The Store package requires **Windows 11** (manifest `MinVersion` 10.0.22000.0), where WebView2 is part of the OS; the GitHub installer still covers Windows 10 21H2+. |
 | **App package upload** | Click **"Upload"** and select your `.msix` or `.msixbundle` file from `apps/desktop/src-tauri/target/release/bundle/msix/`. |
 
 **About your package:**
-- PoPo is built with Tauri, which outputs an MSIX. The package contains the Rust binary + WebView2 frontend.
+- Tauri does not build MSIX; `scripts/build-msix.ps1` packages the Tauri release binary (`pnpm --filter desktop tauri:build:msix`). The package declares a `windows.startupTask` so "Start at login" works in the Store version.
 - You likely only need **x64** architecture (most modern Windows PCs). If you also want to support older 32-bit Windows, build an x86 version too and bundle them into a `.msixbundle`.
 - The package will be validated by Partner Center automatically after upload. Wait for "Validated" status.
 
-> **Important:** The 4th digit of the version (e.g., `0.1.0.0`) is reserved for the Store. In your `tauri.conf.json`, keep the version as something like `"0.1.0"`. The Store may modify the 4th digit.
+> **Important:** The 4th digit of the package version is reserved for the Store, and the first must be at least 1, so the first Store package is `1.0.0.0` (set with `-PackageVersion` or `packageVersion` in the identity file). Each new submission needs a higher version.
 
 > ✅ **After upload + validation, this section shows green checkmark.**
 
@@ -428,7 +428,7 @@ Last updated: July 2026
 - Google Gemini / Vertex AI (optional, for transcript formatting)
 
 ## Data deletion
-Use Settings → Account → Delete all my data to remove cloud data. Uninstalling removes local data.
+Use Settings → Account → Delete all my data to remove cloud data. Uninstalling the Store version removes its local data.
 
 ## Contact
 [YOUR_EMAIL]
