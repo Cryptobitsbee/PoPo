@@ -6,7 +6,7 @@ This notice describes the current PoPo desktop application's technical behavior.
 
 ## Who publishes PoPo
 
-The official PoPo builds, from the GitHub releases page and the Microsoft Store, are published by **Tiwari Naga Ganesh Prasad**, an individual developer based in India. For these builds the publisher operates the Firebase project used for optional sign-in and sync. Speech is transcribed in the Google Cloud project that you configure, not one run by the publisher.
+The official PoPo builds, from the GitHub releases page and the Microsoft Store, are published by **Tiwari Naga Ganesh Prasad**, an individual developer based in India, under the publisher name **Cryptobitsbee** (the name shown on the Microsoft Store). For these builds the publisher operates the Firebase project used for optional sign-in and sync. Speech is transcribed in the Google Cloud project that you configure, not one run by the publisher.
 
 Privacy contact: **ganeshprasadrock.tiwari@gmail.com**. Send questions and requests to access, correct, export, or delete your data to this address. Do not post privacy requests in public GitHub issues.
 
