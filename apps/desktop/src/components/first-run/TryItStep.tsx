@@ -70,12 +70,15 @@ export default function TryItStep({
     listen<Session>("session:created", (event) => {
       if (cancelled) return;
       const transcript = (event.payload.rawTranscript ?? "").trim();
-      if (!transcript || transcript.startsWith(SETUP_PLACEHOLDER_PREFIX)) return;
+      if (!transcript || transcript.startsWith(SETUP_PLACEHOLDER_PREFIX))
+        return;
       // Rust pastes before it emits this event. If the paste did not
       // reach the box (focus moved, or a paste override), add the text.
       const probe = transcript.slice(0, 24);
       if (!textRef.current.includes(probe)) {
-        setText((current) => (current ? `${current} ${transcript}` : transcript));
+        setText((current) =>
+          current ? `${current} ${transcript}` : transcript,
+        );
       }
       setResult("done");
       onSuccess();
@@ -119,8 +122,8 @@ export default function TryItStep({
           </>
         ) : (
           <>
-            Click in the box, hold {combo} and say a sentence, then let go.
-            PoPo types what you said where the cursor is.
+            Click in the box, hold {combo} and say a sentence, then let go. PoPo
+            types what you said where the cursor is.
           </>
         )}
       </StepHeader>
@@ -150,12 +153,16 @@ export default function TryItStep({
         </div>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
+      <div
+        style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}
+      >
         <Field label="Microphone">
           <Select
             value={micDeviceId ?? ""}
             options={micOptions}
-            onChange={(value) => update({ micDeviceId: value === "" ? null : value })}
+            onChange={(value) =>
+              update({ micDeviceId: value === "" ? null : value })
+            }
             aria-label="Microphone"
             minWidth={280}
             disabled={!ready}
@@ -170,7 +177,11 @@ export default function TryItStep({
             value={text}
             onChange={(e) => setText(e.target.value)}
             disabled={!ready}
-            placeholder={ready ? "Your words appear here" : "Connect Google Cloud to try dictation"}
+            placeholder={
+              ready
+                ? "Your words appear here"
+                : "Connect Google Cloud to try dictation"
+            }
             style={{ resize: "none", opacity: ready ? 1 : 0.6 }}
           />
         </Field>

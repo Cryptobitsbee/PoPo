@@ -24,8 +24,8 @@ export default function FinishStep({ keys }: { keys: string[] }) {
   return (
     <>
       <StepHeader title="PoPo is ready">
-        PoPo keeps running after you close this window, so your shortcut
-        works in every app.
+        PoPo keeps running after you close this window, so your shortcut works
+        in every app.
       </StepHeader>
 
       <div>
@@ -49,7 +49,10 @@ export default function FinishStep({ keys }: { keys: string[] }) {
         />
       </div>
 
-      <section aria-labelledby="setup-shortcuts" style={{ marginTop: "var(--sp-8)" }}>
+      <section
+        aria-labelledby="setup-shortcuts"
+        style={{ marginTop: "var(--sp-8)" }}
+      >
         <h2
           id="setup-shortcuts"
           style={{
@@ -95,7 +98,9 @@ function SyncRow() {
     try {
       await signInWithGoogle();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Sign-in did not finish. Try again.");
+      setError(
+        e instanceof Error ? e.message : "Sign-in did not finish. Try again.",
+      );
     } finally {
       setSigningIn(false);
     }
@@ -156,7 +161,15 @@ function Row({
         borderBottom: last ? "none" : "1px solid var(--border-faint)",
       }}
     >
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+        }}
+      >
         <span
           style={{
             fontFamily: "var(--font-pixel-square)",

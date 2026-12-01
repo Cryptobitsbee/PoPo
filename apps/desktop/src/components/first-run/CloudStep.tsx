@@ -15,9 +15,7 @@ import { ExternalLink, Field, StatusLine, StepHeader } from "./setupParts";
  */
 
 type Attempt =
-  | { kind: "idle" }
-  | { kind: "testing" }
-  | { kind: "failed"; message: string };
+  { kind: "idle" } | { kind: "testing" } | { kind: "failed"; message: string };
 
 const GUIDE: { text: string; link: string; url: string }[] = [
   {
@@ -124,9 +122,8 @@ export default function CloudStep({
   return (
     <>
       <StepHeader title="Connect Google Cloud">
-        PoPo sends your speech to Gemini on Vertex AI, in a Google Cloud
-        project you own. It needs that project's ID and a service-account
-        key file.
+        PoPo sends your speech to Gemini on Vertex AI, in a Google Cloud project
+        you own. It needs that project's ID and a service-account key file.
       </StepHeader>
 
       {connection.state === "checking" && (
@@ -179,7 +176,11 @@ export default function CloudStep({
       {showForm && connection.state !== "checking" && (
         <form
           onSubmit={connect}
-          style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--sp-5)",
+          }}
         >
           <Field
             label="Service-account key"
@@ -220,7 +221,10 @@ export default function CloudStep({
           <Field
             label="Project ID"
             htmlFor="setup-project-id"
-            hint={projectNote ?? "Found on the project's dashboard, for example popo-dictation-1234."}
+            hint={
+              projectNote ??
+              "Found on the project's dashboard, for example popo-dictation-1234."
+            }
           >
             <Input
               id="setup-project-id"
@@ -249,13 +253,19 @@ export default function CloudStep({
               {attempt.kind === "testing" ? "Connecting…" : "Connect"}
             </Button>
             {editing && attempt.kind !== "testing" && (
-              <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setEditing(false)}
+              >
                 Cancel
               </Button>
             )}
             <div style={{ flex: 1, minWidth: 0, paddingTop: 6 }}>
               {attempt.kind === "testing" && (
-                <StatusLine tone="busy">Checking the key with Google…</StatusLine>
+                <StatusLine tone="busy">
+                  Checking the key with Google…
+                </StatusLine>
               )}
               {attempt.kind === "failed" && (
                 <StatusLine tone="error">{attempt.message}</StatusLine>
@@ -299,7 +309,11 @@ export default function CloudStep({
             {GUIDE.map((item, index) => (
               <li
                 key={item.url}
-                style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-3)" }}
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: "var(--sp-3)",
+                }}
               >
                 <span
                   aria-hidden

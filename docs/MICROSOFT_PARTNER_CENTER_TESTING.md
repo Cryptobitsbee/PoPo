@@ -28,7 +28,7 @@ Copy-Item `
   apps/desktop/src-tauri/msix/partner-center-identity.local.json
 ```
 
-Replace every `COPY ...` value in the local file. These identity values are public package metadata, not signing credentials, but the local file is ignored so an unreviewed account-specific identity is not accidentally committed.
+Replace every `COPY ...` value in the local file. These identity values are public package metadata, not signing credentials, but the local file is ignored so an unreviewed account-specific identity is not accidentally committed. If the name you reserved is not `PoPo`, set `displayName` to it: the manifest's display name must match a reserved name.
 
 Do not substitute `ai.popo.desktop`: that is PoPo's Tauri identifier, not the identity reserved by Partner Center.
 

@@ -8,8 +8,8 @@ export default function WelcomeStep({ keys }: { keys: string[] }) {
   return (
     <>
       <StepHeader title="Welcome to PoPo">
-        PoPo types what you say into any app on your PC. Hold a shortcut,
-        speak, and let go.
+        PoPo types what you say into any app on your PC. Hold a shortcut, speak,
+        and let go.
       </StepHeader>
 
       <div
@@ -34,15 +34,18 @@ export default function WelcomeStep({ keys }: { keys: string[] }) {
           gap: "var(--sp-5) var(--sp-6)",
         }}
       >
-        <Fact icon={<Clock size={16} weight="regular" />} title="About three minutes">
+        <Fact
+          icon={<Clock size={16} weight="regular" />}
+          title="About three minutes"
+        >
           Connect Google Cloud, try one dictation, and you are done.
         </Fact>
         <Fact
           icon={<CloudCheck size={16} weight="regular" />}
           title="Your own Google Cloud project"
         >
-          Speech is transcribed by Gemini in your project. Google bills it
-          about $0.009 a minute.
+          Speech is transcribed by Gemini in your project. Google bills it about
+          $0.009 a minute.
         </Fact>
       </ul>
     </>

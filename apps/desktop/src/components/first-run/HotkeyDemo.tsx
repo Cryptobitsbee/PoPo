@@ -89,17 +89,20 @@ export default function HotkeyDemo({ keys }: HotkeyDemoProps) {
       setStage("processing");
     }, STAGE_MS.idle + STAGE_MS.recording);
 
-    later(() => {
-      setStage("success");
-      let index = 0;
-      const typing = window.setInterval(() => {
-        if (cancelled) return;
-        index += 1;
-        setTyped(SAMPLE_TEXT.slice(0, index));
-        if (index >= SAMPLE_TEXT.length) window.clearInterval(typing);
-      }, TYPE_INTERVAL_MS);
-      timers.push(typing);
-    }, STAGE_MS.idle + STAGE_MS.recording + STAGE_MS.processing);
+    later(
+      () => {
+        setStage("success");
+        let index = 0;
+        const typing = window.setInterval(() => {
+          if (cancelled) return;
+          index += 1;
+          setTyped(SAMPLE_TEXT.slice(0, index));
+          if (index >= SAMPLE_TEXT.length) window.clearInterval(typing);
+        }, TYPE_INTERVAL_MS);
+        timers.push(typing);
+      },
+      STAGE_MS.idle + STAGE_MS.recording + STAGE_MS.processing,
+    );
 
     return () => {
       cancelled = true;
@@ -398,7 +401,8 @@ function KeyCap({
         fontFamily: "var(--font-pixel-square)",
         fontSize: "var(--text-xs)",
         color: pressed ? "var(--text-primary)" : "var(--text-secondary)",
-        transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
+        transition:
+          "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
         userSelect: "none",
       }}
     >

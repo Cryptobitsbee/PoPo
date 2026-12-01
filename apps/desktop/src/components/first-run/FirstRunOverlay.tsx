@@ -62,6 +62,8 @@ const STEPS: { id: StepId; label: string }[] = [
 ];
 
 const RAIL_WIDTH = 248;
+/** Width of the step column; centred in the pane on large windows. */
+const COLUMN_WIDTH = 640;
 
 export default function FirstRunOverlay({
   onDismiss,
@@ -232,7 +234,14 @@ export default function FirstRunOverlay({
         <div
           data-tauri-drag-region
           aria-hidden
-          style={{ position: "absolute", top: 0, left: 0, right: 0, height: 40, zIndex: 1 }}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 40,
+            zIndex: 1,
+          }}
         />
 
         <div
@@ -251,7 +260,7 @@ export default function FirstRunOverlay({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: reduceMotion ? 0 : -8 }}
               transition={{ duration: 0.16, ease: EASE_OUT }}
-              style={{ maxWidth: 580 }}
+              style={{ maxWidth: COLUMN_WIDTH, margin: "0 auto" }}
             >
               {step === "welcome" && <WelcomeStep keys={keys} />}
               {step === "cloud" && <CloudStep connection={cloud} />}
@@ -270,46 +279,55 @@ export default function FirstRunOverlay({
 
         <footer
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "var(--sp-3)",
             padding: "14px 56px",
             borderTop: "1px solid var(--border-faint)",
             flexShrink: 0,
           }}
         >
-          <span
+          {/* Same column as the step, so Continue stays near the content
+              when the window is maximized. */}
+          <div
             style={{
-              flex: 1,
-              fontFamily: "var(--font-pixel-line)",
-              fontSize: "var(--text-xs)",
-              color: "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              gap: "var(--sp-3)",
+              maxWidth: COLUMN_WIDTH,
+              margin: "0 auto",
             }}
           >
-            Step {index + 1} of {STEPS.length}
-          </span>
-          {!isFirst && (
-            <Button
-              variant="ghost"
-              onClick={() => goTo(index - 1)}
-              iconLeft={<ArrowLeft size={13} weight="regular" />}
+            <span
+              style={{
+                flex: 1,
+                fontFamily: "var(--font-pixel-line)",
+                fontSize: "var(--text-xs)",
+                color: "var(--text-secondary)",
+              }}
             >
-              Back
+              Step {index + 1} of {STEPS.length}
+            </span>
+            {!isFirst && (
+              <Button
+                variant="ghost"
+                onClick={() => goTo(index - 1)}
+                iconLeft={<ArrowLeft size={13} weight="regular" />}
+              >
+                Back
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              onClick={isLast ? finish : () => goTo(index + 1)}
+              iconRight={
+                isLast ? (
+                  <Check size={13} weight="bold" />
+                ) : (
+                  <ArrowRight size={13} weight="regular" />
+                )
+              }
+            >
+              {primaryLabel}
             </Button>
-          )}
-          <Button
-            variant="primary"
-            onClick={isLast ? finish : () => goTo(index + 1)}
-            iconRight={
-              isLast ? (
-                <Check size={13} weight="bold" />
-              ) : (
-                <ArrowRight size={13} weight="regular" />
-              )
-            }
-          >
-            {primaryLabel}
-          </Button>
+          </div>
         </footer>
       </main>
     </motion.div>
@@ -400,7 +418,8 @@ function StepItem({
                 : marker === "complete"
                   ? "1px solid var(--border-default)"
                   : "1px solid var(--text-primary)",
-            transition: "background-color 150ms ease, color 150ms ease, border-color 150ms ease",
+            transition:
+              "background-color 150ms ease, color 150ms ease, border-color 150ms ease",
           }}
         >
           {marker === "complete" ? (
@@ -439,7 +458,9 @@ function SkipButton({ onClick }: { onClick: () => void }) {
         fontSize: "var(--text-sm)",
         color: hovered ? "var(--text-primary)" : "var(--text-secondary)",
         textDecoration: "underline",
-        textDecorationColor: hovered ? "var(--text-secondary)" : "var(--border-strong)",
+        textDecorationColor: hovered
+          ? "var(--text-secondary)"
+          : "var(--border-strong)",
         textUnderlineOffset: 3,
         cursor: "pointer",
         transition: "color 120ms ease, text-decoration-color 120ms ease",
