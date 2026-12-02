@@ -1,8 +1,8 @@
 # Publishing PoPo on the Microsoft Store
 
-People who install PoPo from the Microsoft Store see no SmartScreen warning, because Microsoft signs Store packages. The GitHub download still warns until it is signed ([`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md)).
+People who install PoPo from the Microsoft Store see no SmartScreen warning, because Microsoft signs Store packages. The GitHub download still warns until it is signed ([`docs/CODE_SIGNING.md`](CODE_SIGNING.md)).
 
-This is the whole route, in order. Steps marked **You** need your Microsoft account or a decision only you can make; the rest is already done in the repository or is a command to run. Engineering details (packaging, start at login, local testing) are in [`docs/MICROSOFT_PARTNER_CENTER_TESTING.md`](docs/MICROSOFT_PARTNER_CENTER_TESTING.md).
+This is the whole route, in order. Steps marked **You** need your Microsoft account or a decision only you can make; the rest is already done in the repository or is a command to run. Engineering details (packaging, start at login, local testing) are in [`docs/MICROSOFT_PARTNER_CENTER_TESTING.md`](MICROSOFT_PARTNER_CENTER_TESTING.md).
 
 | # | Step | Who |
 | --- | --- | --- |

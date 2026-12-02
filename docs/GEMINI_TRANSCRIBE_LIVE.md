@@ -1,8 +1,8 @@
 # GEMINI_TRANSCRIBE_LIVE.md — STT engine reference + Chirp 3 migration spec
 
 > **Status**: Spec approved, implementation not started.
-> **Supersedes**: `docs/CHIRP_3_TRANSCRIPTION.md` and
-> `docs/GOOGLE_SPEECH_V2_API.md`. Both remain in the repo as historical
+> **Supersedes**: `docs/archive/CHIRP_3_TRANSCRIPTION.md` and
+> `docs/archive/GOOGLE_SPEECH_V2_API.md`. Both remain in the repo as historical
 > record until this migration lands, then are marked superseded.
 > **Owner decisions recorded**: full Chirp removal with no fallback
 > engine; Preview/Experimental launch stage accepted; Tamil loss

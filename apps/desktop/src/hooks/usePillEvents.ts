@@ -11,7 +11,7 @@ import type {
  * usePillEvents — subscribes to the Tauri event protocol from Rust and
  * dispatches into pillStore. Mounted once inside PillPage.
  *
- * Event contract (see memory-bank/systemPatterns.md §"Tauri event protocol"):
+ * Event contract:
  *   pill:state:sleep      | {}
  *   pill:state:ready      | {}
  *   pill:state:active     | {}

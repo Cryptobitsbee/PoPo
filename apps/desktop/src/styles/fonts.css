@@ -9,7 +9,7 @@
  * The `geist` npm package is Next.js-only (uses `next/font/local`).
  * In Vite we load the .woff2 files directly. `scripts/copy-geist-fonts.mjs`
  * copies them from node_modules to apps/desktop/public/fonts/ on
- * `pnpm predev` / `pnpm prebuild`. See .clinerules Session 4 entry.
+ * `pnpm predev` / `pnpm prebuild`.
  */
 
 @font-face {

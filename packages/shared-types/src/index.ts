@@ -133,8 +133,8 @@ export interface Settings {
    * Pill opacity when in `sleep` state. Range 0.0–1.0.
    * Default 0.78 — the value the pill had hardcoded since the
    * pill was first drafted. The original Session 49 value of 0.18
-   * was a typo on my part: I confused it with a comment in earlier
-   * memory-bank notes that mentioned 0.18. The real previous
+   * was a typo on my part: I confused it with an older note that
+   * mentioned 0.18. The real previous
    * default was always 0.78. Set to 0.0 to make the sleep pill
    * fully invisible (some users want zero visual presence at
    * idle); set lower than 0.78 for quieter ambient presence.

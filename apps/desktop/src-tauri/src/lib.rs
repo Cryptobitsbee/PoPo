@@ -765,8 +765,8 @@ fn pill_origin_in_work_area(
 /// The pill was placed once at boot on the PRIMARY monitor and never
 /// moved. On a multi-monitor desk that means dictating into an app on a
 /// secondary screen showed feedback — waveform, processing, errors — on a
-/// different screen from the one you are looking at. POPO_BRIEF §8 lists
-/// "multi-monitor support (pill on active monitor)" as a v0.3 item; this
+/// different screen from the one you are looking at. Multi-monitor
+/// support (the pill on the active monitor) was planned for v0.3; this
 /// is that.
 ///
 /// Why it is conditional

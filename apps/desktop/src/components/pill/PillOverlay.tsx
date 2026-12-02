@@ -20,7 +20,6 @@ import type { PillState } from "@popo/shared-types";
  *   - hooks/usePillDemo (dev cycle when VITE_PILL_DEMO=1 or ?demo=1)
  *
  * See:
- *   - POPO_BRIEF §2
  *   - docs/DESIGN_SYSTEM.md §7 (state→size table, transitions, waveform spec)
  *   - docs/DESIGN_SYSTEM.md §12 (skill reconciliation; pill is brief-blessed
  *     rounded-full exception; backdrop-filter is only purposeful glassmorphism)
