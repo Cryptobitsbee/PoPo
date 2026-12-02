@@ -4,7 +4,7 @@ import type { PillState, PillErrorPayload } from "@popo/shared-types";
 /**
  * pillStore — the sole render cache for pill state on the React side.
  *
- * Rust is the state machine authority (see memory-bank/systemPatterns.md).
+ * Rust is the state machine authority.
  * React only listens to `pill:state:*` and `pill:waveform` Tauri events
  * and mirrors them here.
  *

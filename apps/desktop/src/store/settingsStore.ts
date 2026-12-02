@@ -37,8 +37,8 @@ import {
  *   - The public hook shape (settings / gcp / update / updateGcp) does
  *     NOT change — consumers stay unchanged.
  *
- * Intentionally no zustand persist middleware. Per .clinerules
- * "Zustand stores are thin — no middleware". Hand-rolled persistence
+ * Intentionally no zustand persist middleware: Zustand stores stay thin,
+ * with no middleware. Hand-rolled persistence
  * keeps the swap to Rust trivial.
  */
 

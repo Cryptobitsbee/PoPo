@@ -640,10 +640,9 @@ Four external skills ship with this project:
   `industrial-brutalist-ui` (Swiss print / tactical telemetry).
 
 Each has been read. This section records which of their principles apply
-to popo, which are selectively borrowed, and where POPO_BRIEF.md
-deliberately overrides a skill. The brief remains single source of
-truth; this matrix exists so no future session re-opens a resolved
-conflict.
+to popo, which are selectively borrowed, and where popo's product brief
+deliberately overrides a skill. The brief wins; this matrix exists so no
+future session re-opens a resolved conflict.
 
 ### 12.1 Register
 

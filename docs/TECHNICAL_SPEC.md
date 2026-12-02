@@ -8,10 +8,9 @@
 
 ## 0. Reading order
 
-Treat this spec as the authoritative architecture reference alongside
-`POPO_BRIEF.md`. Both are single sources of truth; the brief covers
-*what popo is*, this spec covers *how it's built*. When they disagree, the
-brief wins, and this spec is updated to match.
+Treat this spec as the authoritative reference for *how popo is built*.
+The [README](../README.md) and the [user guide](USER_GUIDE.md) cover
+*what it does*.
 
 ## 1. Process model
 

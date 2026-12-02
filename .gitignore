@@ -76,6 +76,11 @@ tap-testdir*/
 coverage/
 .nyc_output/
 
+# ─── Local AI-assistant notes (kept on the maintainer's machine) ──────
+.clinerules
+memory-bank/
+POPO_BRIEF.md
+
 # ─── Misc ─────────────────────────────────────────────────────────────
 *.log
 *.bak

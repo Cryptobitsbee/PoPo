@@ -4,7 +4,7 @@ import { useMemo } from "react";
 /**
  * WaveformCanvas — the 16-bar live waveform. Reusable.
  *
- * Per POPO_BRIEF §2:
+ * Spec:
  *   16 bars total · bar width 3px · gap 2px · total width 78px centered
  *   max bar height 24px (peak voice) · min 3px (silence)
  *   bar-radius 2px top, 0 bottom

@@ -2,7 +2,7 @@
 >
 > This document describes the Google Speech-to-Text v2 API, which PoPo **no longer uses**.
 > Speech-to-text moved to `gemini-3.5-transcribe-live-preview` on the
-> Vertex AI Live API. See **[GEMINI_TRANSCRIBE_LIVE.md](./GEMINI_TRANSCRIBE_LIVE.md)**
+> Vertex AI Live API. See **[GEMINI_TRANSCRIBE_LIVE.md](../GEMINI_TRANSCRIBE_LIVE.md)**
 > for the current engine reference.
 >
 > Kept as historical record: the reasoning here explains why several

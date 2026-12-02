@@ -51,7 +51,7 @@ import {
  *     small gap when an error is active; otherwise the top ~60px
  *     is transparent empty space.
  *
- * See POPO_BRIEF §2 + docs/DESIGN_SYSTEM.md §7.
+ * See docs/DESIGN_SYSTEM.md §7.
  */
 export default function PillPage() {
   const state = usePillStore((s) => s.state);

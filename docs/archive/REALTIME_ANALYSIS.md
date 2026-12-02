@@ -190,5 +190,5 @@ From `RecognitionFeatures`:
 - `src-tauri/src/gcp/streaming.rs` — `StreamingRecognize` client + response collector
 - `src-tauri/src/gcp/chirp.rs` — synchronous `Recognize` fallback
 - `src-tauri/src/hotkey/mod.rs` — `on_press` (Phase 1 sync / Phase 2 async) + `on_release`
-- `docs/CHIRP_3_TRANSCRIPTION.md` — official Chirp 3 docs (feature support matrix)
-- `docs/GOOGLE_SPEECH_V2_API.md` — Speech v2 RPC + message reference
+- `docs/archive/CHIRP_3_TRANSCRIPTION.md` — official Chirp 3 docs (feature support matrix)
+- `docs/archive/GOOGLE_SPEECH_V2_API.md` — Speech v2 RPC + message reference
