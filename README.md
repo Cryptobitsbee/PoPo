@@ -13,7 +13,14 @@
 [![CI](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0d0d0d)](#installation)
 
-[Download](https://github.com/Cryptobitsbee/PoPo/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md)
+<a href="https://apps.microsoft.com/detail/9MVFK1RFMD2X">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg">
+    <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" width="200">
+  </picture>
+</a>
+
+[Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X) · [Download for Windows 10](https://github.com/Cryptobitsbee/PoPo/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -41,12 +48,13 @@
 
 ## Installation
 
-Download the installer from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. Setup installs PoPo for the current user, with no administrator rights needed, then starts it.
+**Windows 11: [get PoPo from the Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X).** Microsoft signs it, so Windows shows no warning, and the Store keeps PoPo up to date.
 
-> [!NOTE]
-> PoPo is in **preview**. The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**, after checking the file's SHA-256 against the one in the release notes.
+**Windows 10, or without the Store:** download the installer from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. Setup installs PoPo for the current user, with no administrator rights needed, then starts it. The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**, after checking the file's SHA-256 against the one in the release notes.
 
-**Requirements:** Windows 10 21H2 or later, or Windows 11; a microphone; and a Google Cloud project with billing enabled.
+Install one or the other. Both share PoPo's single-instance lock, so only one copy runs at a time.
+
+**Requirements:** Windows 11 for the Store version, or Windows 10 21H2 or later for the installer; a microphone; and a Google Cloud project with billing enabled.
 
 ## Getting started
 
