@@ -188,8 +188,20 @@ Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageRoot "LICENSE.txt")
 Copy-Item (Join-Path $repoRoot "NOTICE") (Join-Path $stageRoot "NOTICE.txt")
 Copy-Item (Join-Path $repoRoot "THIRD_PARTY_NOTICES.txt") (Join-Path $stageRoot "THIRD_PARTY_NOTICES.txt")
 Write-SquarePng $sourceIcon (Join-Path $assetsDir "StoreLogo.png") 50
+Write-SquarePng $sourceIcon (Join-Path $assetsDir "StoreLogo.scale-200.png") 100
 Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.png") 44
+Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.scale-200.png") 88
 Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square150x150Logo.png") 150
+Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square150x150Logo.scale-200.png") 300
+# Taskbar, Start and Alt+Tab use exact-size icons. Without the unplated
+# variants Windows shrinks the icon onto a plate in the accent colour
+# (BackgroundColor="transparent"). The shell only finds them through
+# resources.pri, generated below with MakePri.
+foreach ($size in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
+  foreach ($variant in "", "_altform-unplated", "_altform-lightunplated") {
+    Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.targetsize-$size$variant.png") $size
+  }
+}
 
 $xmlName = [System.Security.SecurityElement]::Escape($IdentityName)
 $xmlPublisher = [System.Security.SecurityElement]::Escape($Publisher)
@@ -268,6 +280,21 @@ $manifest = @"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $stageRoot "AppxManifest.xml"), $manifest, $utf8NoBom)
 
+# Index the qualified assets (targetsize, altform, scale) so the shell can
+# resolve them. The config lives outside the staged folder so it is not packed.
+$makePri = Find-WindowsSdkTool "makepri.exe"
+$priConfig = Join-Path $tauriRoot "target\release\msix\priconfig-$modeName.xml"
+& $makePri createconfig /cf $priConfig /dq en-US /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "MakePri createconfig failed with exit code $LASTEXITCODE." }
+# The default config splits scale-200 resources into a separate PRI for
+# resource packages. PoPo ships one .msix, so keep everything in one index.
+[xml]$priXml = Get-Content $priConfig -Raw
+$packaging = $priXml.SelectSingleNode("/resources/packaging")
+if ($packaging) { [void]$packaging.ParentNode.RemoveChild($packaging) }
+$priXml.Save($priConfig)
+& $makePri new /pr $stageRoot /cf $priConfig /mn (Join-Path $stageRoot "AppxManifest.xml") /of (Join-Path $stageRoot "resources.pri") /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "MakePri new failed with exit code $LASTEXITCODE." }
+
 $suffix = if ($LocalUnsigned) { "_LocalTest" } else { "" }
 $outputPath = Join-Path $OutputDirectory "PoPo_${PackageVersion}_x64${suffix}.msix"
 if (Test-Path $outputPath) { Remove-Item $outputPath -Force }
@@ -299,6 +326,9 @@ if ($verifiedIdentity.Name -cne $IdentityName -or
 }
 if (-not (Test-Path (Join-Path $verifyRoot "PoPo.exe"))) {
   throw "Generated MSIX does not contain PoPo.exe."
+}
+if (-not (Test-Path (Join-Path $verifyRoot "resources.pri"))) {
+  throw "Generated MSIX does not contain resources.pri; the taskbar icon would be plated."
 }
 $signatureStatus = if (Test-Path (Join-Path $verifyRoot "AppxSignature.p7x")) {
   "SignaturePresent"
