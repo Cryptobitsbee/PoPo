@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useSettingsStore } from "../store/settingsStore";
+import { useSettingsStore, rustLanguageCode } from "../store/settingsStore";
+import { useHotkeyStatusStore } from "../store/hotkeyStatusStore";
+import {
+  useModeHotkeyStatusStore,
+  type SkippedModeHotkey,
+} from "../store/modeHotkeyStatusStore";
 import { useModesStore } from "../store/modesStore";
 import { useSnippetsStore } from "../store/snippetsStore";
 import { useDictionaryStore } from "../store/dictionaryStore";
@@ -34,7 +39,6 @@ import { useDictionaryStore } from "../store/dictionaryStore";
  *      either the default mode changes or its prompt is edited)
  *
  * Fields NOT pushed (front-end only):
- *   - language          → SettingsPage calls cmd_update_language directly
  *   - defaultModeId     → consumed via the modes lookup for Gemini above
  *   - privacyMode       → gates Firestore writes in useSessionSave
  *
@@ -55,7 +59,7 @@ export function useApplySettingsToRust() {
   const restoreClipboard = useSettingsStore((s) => s.settings.restoreClipboard);
   const storeAudio = useSettingsStore((s) => s.settings.storeAudio);
   const soundEffects = useSettingsStore((s) => s.settings.soundEffects);
-  const startAtLogin = useSettingsStore((s) => s.settings.startAtLogin);
+  const language = useSettingsStore((s) => s.settings.language);
 
   // Phase D
   const autoFormat = useSettingsStore((s) => s.settings.autoFormat);
@@ -115,12 +119,17 @@ export function useApplySettingsToRust() {
     // to "default" on the Rust side via `resolve_sound_preset`.
     soundPreset: m.soundPreset ?? "default",
   }));
-  const modeBindingsKey = modeBindingsPayload
-    .map(
-      (m) =>
-        `${m.id}␟${m.name}␟${m.systemPrompt}␟${m.apps.join("|")}␟${m.isDefault}␟${m.hotkey}␟${m.soundPreset}`,
-    )
-    .join("\n");
+  // The main shortcut is part of the key: a mode shortcut skipped for
+  // clashing with the old one is registered once the main one changes.
+  const modeBindingsKey =
+    hotkey +
+    "\n" +
+    modeBindingsPayload
+      .map(
+        (m) =>
+          `${m.id}␟${m.name}␟${m.systemPrompt}␟${m.apps.join("|")}␟${m.isDefault}␟${m.hotkey}␟${m.soundPreset}`,
+      )
+      .join("\n");
 
   // Paste overrides (Feature 1) — pushed whenever Settings → Paste →
   // App-specific shortcuts changes.
@@ -159,6 +168,7 @@ export function useApplySettingsToRust() {
         }
         if (!cancelled) {
           updateGcp({ geminiApiKey: protectedKey });
+          migrateProviderDefault(Boolean(protectedKey?.trim()));
           setGeminiSecretReady(true);
         }
       } catch (error) {
@@ -180,7 +190,9 @@ export function useApplySettingsToRust() {
   const geminiProvider = useSettingsStore((s) => s.gcp.geminiProvider);
   const vertexLocation = useSettingsStore((s) => s.gcp.vertexLocation);
 
-  useDebouncedInvoke("cmd_set_hotkey", { hotkey }, [hotkey]);
+  useDebouncedInvoke("cmd_set_hotkey", { hotkey }, [hotkey], 300, true, (error) =>
+    useHotkeyStatusStore.getState().setError(error),
+  );
   useDebouncedInvoke("cmd_set_mic", { id: micDeviceId ?? null }, [micDeviceId]);
   useDebouncedInvoke("cmd_set_recording_mode", { mode: recordingMode }, [
     recordingMode,
@@ -201,9 +213,16 @@ export function useApplySettingsToRust() {
   useDebouncedInvoke("cmd_set_sound_effects", { enabled: soundEffects }, [
     soundEffects,
   ]);
-  useDebouncedInvoke("cmd_set_start_at_login", { enabled: startAtLogin }, [
-    startAtLogin,
-  ]);
+  // Language: also after a sign-in loads it from the cloud. Rust keeps
+  // it in gcp.json, and ignores it until the Google Cloud key is set up.
+  useDebouncedInvoke(
+    "cmd_update_language",
+    { languageCode: rustLanguageCode(language) },
+    [language],
+  );
+  // Start at login is NOT pushed here. Pushing it on every launch turned
+  // it back on after the user switched PoPo off in Task Manager → Startup
+  // apps. It changes only when the user flips it (lib/startAtLogin.ts).
 
   // Phase D
   useDebouncedInvoke("cmd_set_auto_format", { enabled: autoFormat }, [
@@ -229,6 +248,16 @@ export function useApplySettingsToRust() {
     "cmd_set_mode_bindings",
     { bindings: modeBindingsPayload },
     [modeBindingsKey],
+    // After the main shortcut's push, which registers first.
+    400,
+    true,
+    (error, skipped) => {
+      if (!error) {
+        useModeHotkeyStatusStore
+          .getState()
+          .setSkipped((skipped as SkippedModeHotkey[] | undefined) ?? []);
+      }
+    },
   );
 
   // Paste overrides (Feature 1).
@@ -252,11 +281,33 @@ export function useApplySettingsToRust() {
   useDebouncedInvoke(
     "cmd_set_gemini_provider",
     {
-      provider: geminiProvider ?? "aistudio",
+      provider: geminiProvider ?? "vertex",
       location: vertexLocation ?? "global",
     },
-    [geminiProvider ?? "aistudio", vertexLocation ?? "global"],
+    [geminiProvider ?? "vertex", vertexLocation ?? "global"],
   );
+}
+
+const PROVIDER_DEFAULT_KEY = "popo:provider-default-vertex";
+
+/**
+ * One-time move to the new default provider. Vertex AI became the default
+ * because it reuses the service-account key transcription already needs.
+ * Builds before that stored "aistudio" for everyone, whether chosen or
+ * not; with no AI Studio key set that choice can never format, so it
+ * moves to Vertex. Runs once, so a later deliberate AI Studio pick stays.
+ */
+function migrateProviderDefault(hasAiStudioKey: boolean) {
+  try {
+    if (localStorage.getItem(PROVIDER_DEFAULT_KEY)) return;
+    localStorage.setItem(PROVIDER_DEFAULT_KEY, "1");
+  } catch {
+    return;
+  }
+  const { gcp, updateGcp } = useSettingsStore.getState();
+  if (gcp.geminiProvider === "aistudio" && !hasAiStudioKey) {
+    updateGcp({ geminiProvider: "vertex" });
+  }
 }
 
 /**
@@ -269,22 +320,47 @@ function useDebouncedInvoke(
   deps: ReadonlyArray<unknown>,
   delay = 300,
   enabled = true,
+  onResult?: (error: string | null, value?: unknown) => void,
 ) {
   const timer = useRef<number | null>(null);
   useEffect(() => {
     if (!enabled || !isTauriContext()) return;
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      invoke(command, args).catch((e) => {
-        // eslint-disable-next-line no-console
-        console.warn(`[popo] ${command} failed:`, e);
-      });
+      invoke(command, args)
+        .then((value) => {
+          onResult?.(null, value);
+          scheduleEngineSnapshot();
+        })
+        .catch((e) => {
+          onResult?.(String(e));
+          // eslint-disable-next-line no-console
+          console.warn(`[popo] ${command} failed:`, e);
+        });
     }, delay);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
+}
+
+let snapshotTimer: number | null = null;
+
+/**
+ * Ask Rust to save the settings it has, a moment after the last push, so
+ * they apply from the start next time PoPo launches (before this window
+ * has loaded). See commands/engine_snapshot.rs.
+ */
+function scheduleEngineSnapshot() {
+  if (snapshotTimer) window.clearTimeout(snapshotTimer);
+  snapshotTimer = window.setTimeout(() => {
+    snapshotTimer = null;
+    invoke("cmd_save_engine_snapshot").catch((e) => {
+      // eslint-disable-next-line no-console
+      console.warn("[popo] could not save dictation settings:", e);
+    });
+  }, 1000);
 }
 
 function isTauriContext(): boolean {

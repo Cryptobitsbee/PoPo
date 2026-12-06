@@ -168,7 +168,11 @@ export default function FirstRunOverlay({
             flexShrink: 0,
           }}
         >
-          <PopoMark size={24} />
+          {/* Tight mark: the padded PNG at 24 px drew the letters about
+              16 px wide, too small to read. "Getting started", not
+              "setup": PoPo is already installed when this opens, right
+              after PoPo Setup's own window. */}
+          <PopoMark tight size={32} />
           <span
             style={{
               fontFamily: "var(--font-pixel-square)",
@@ -177,7 +181,7 @@ export default function FirstRunOverlay({
               pointerEvents: "none",
             }}
           >
-            PoPo setup
+            Getting started
           </span>
         </div>
 

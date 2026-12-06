@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import type { Mode } from "@popo/shared-types";
 import { saveMode, deleteMode } from "../lib/firestore";
-import { useAuthStore } from "./authStore";
-import { isFirebaseConfigured } from "../lib/firebase";
-import { trackSync } from "./syncLogStore";
+import { syncRemove, syncUpsert } from "../lib/syncWrites";
 import {
   emitCrossWebview,
   MODES_CHANGED_EVENT,
@@ -183,6 +181,7 @@ function hydrate(): Mode[] {
     // First install — seeds are the starting point.
     localStorage.setItem(POPO_MODES_KEY, JSON.stringify(SEED_MODES));
     localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
+    writeKnownSeeds();
     return [...SEED_MODES];
   }
 
@@ -196,23 +195,9 @@ function hydrate(): Mode[] {
   })();
 
   if (storedVersion < SEED_MODE_VERSION) {
-    // Factory prompts updated — merge carefully. For each factory
-    // mode, apply the new systemPrompt while preserving every user-
-    // editable field (apps, name, language, outputFormat, isDefault,
-    // usageCount, createdAt).
-    const seedMap = new Map(SEED_MODES.map((m) => [m.id, m]));
-    const merged: Mode[] = existingModes.map((m) => {
-      const seed = seedMap.get(m.id);
-      if (!seed) return m; // user-created mode, untouched
-      return { ...m, systemPrompt: seed.systemPrompt };
-    });
-    // Add any seed modes missing from local state (could happen if
-    // user deleted a factory mode and we're backfilling).
-    for (const seed of SEED_MODES) {
-      if (!merged.some((m) => m.id === seed.id)) {
-        merged.push(seed);
-      }
-    }
+    // Factory prompts updated: refresh the ones still on an old stock
+    // prompt, keep the user's edits and deletions (normalizeModes).
+    const merged = normalizeModes(existingModes);
     localStorage.setItem(POPO_MODES_KEY, JSON.stringify(merged));
     localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
     return merged;
@@ -220,6 +205,83 @@ function hydrate(): Mode[] {
 
   // Version matches — use stored as-is
   return existingModes.length > 0 ? existingModes : [...SEED_MODES];
+}
+
+// ─── Factory modes: prompt updates and deletions ───────────────────
+
+/** True for the five built-in modes. */
+export function isFactoryMode(id: string): boolean {
+  return SEED_MODES.some((m) => m.id === id);
+}
+
+/**
+ * Factory prompts that shipped before today's, as cyrb53 hashes (taken
+ * from git history). A factory mode still on one of these gets today's
+ * prompt; any other prompt is the user's own edit and is kept. Before
+ * this, an edited factory prompt was reset on every start.
+ *
+ * When a factory prompt changes, add the hash of the prompt it replaces.
+ */
+const RETIRED_FACTORY_PROMPTS: Record<string, string[]> = {
+  "mode-auto": ["27c33jzpq0z"],
+};
+
+function cyrb53(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/**
+ * Factory modes this install already knows about. A factory mode missing
+ * from the list is one the user deleted, and stays deleted; only a
+ * factory mode added in a later release is added.
+ */
+const POPO_KNOWN_SEEDS_KEY = "popo:modes-known-seeds";
+
+function knownSeeds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(POPO_KNOWN_SEEDS_KEY);
+    // Installs from before this list existed knew every current seed.
+    if (!raw) return new Set(SEED_MODES.map((m) => m.id));
+    return new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return new Set(SEED_MODES.map((m) => m.id));
+  }
+}
+
+function writeKnownSeeds(): void {
+  try {
+    localStorage.setItem(POPO_KNOWN_SEEDS_KEY, JSON.stringify(SEED_MODES.map((m) => m.id)));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Refresh old stock factory prompts and add factory modes new in this release. */
+function normalizeModes(modes: Mode[]): Mode[] {
+  const seedMap = new Map(SEED_MODES.map((m) => [m.id, m]));
+  const known = knownSeeds();
+  const refreshed = modes.map((m) => {
+    const seed = seedMap.get(m.id);
+    if (!seed || m.systemPrompt === seed.systemPrompt) return m;
+    const retired = RETIRED_FACTORY_PROMPTS[m.id] ?? [];
+    return retired.includes(cyrb53(m.systemPrompt ?? ""))
+      ? { ...m, systemPrompt: seed.systemPrompt }
+      : m;
+  });
+  const added = SEED_MODES.filter(
+    (seed) => !known.has(seed.id) && !refreshed.some((m) => m.id === seed.id),
+  );
+  writeKnownSeeds();
+  return [...refreshed, ...added];
 }
 
 function persist(modes: Mode[]): void {
@@ -230,41 +292,18 @@ function persist(modes: Mode[]): void {
   }
 }
 
-/** Resolve the current signed-in uid, or null if not available. */
-function currentUid(): string | null {
-  if (!isFirebaseConfigured) return null;
-  return useAuthStore.getState().user?.uid ?? null;
-}
-
-/** Fire-and-forget Firestore write for a single mode. */
+// Every change is recorded until Firestore confirms it (lib/pendingSync),
+// so a failed write or a change made while signed out is not lost.
 function syncSave(mode: Mode): void {
-  const uid = currentUid();
-  if (!uid) return;
-  trackSync("write", `users/${uid}/modes/${mode.id}`, () =>
-    saveMode(uid, mode),
-  ).catch(() => {
-    // trackSync already logged to console.error + syncLogStore.
-  });
+  syncUpsert("modes", mode, saveMode);
 }
 
-/** Fire-and-forget Firestore delete for a single mode id. */
 function syncDelete(id: string): void {
-  const uid = currentUid();
-  if (!uid) return;
-  trackSync("delete", `users/${uid}/modes/${id}`, () =>
-    deleteMode(uid, id),
-  ).catch(() => {});
+  syncRemove("modes", id, deleteMode);
 }
 
-/** Fire-and-forget bulk save used by setDefault / reset. */
 function syncSaveAll(modes: Mode[]): void {
-  const uid = currentUid();
-  if (!uid) return;
-  for (const m of modes) {
-    trackSync("write", `users/${uid}/modes/${m.id}`, () =>
-      saveMode(uid, m),
-    ).catch(() => {});
-  }
+  for (const m of modes) syncSave(m);
 }
 
 interface ModesStore {
@@ -352,31 +391,11 @@ export const useModesStore = create<ModesStore>((set) => ({
 
   setAll: (modes) =>
     set(() => {
-      // Trust the remote as the source of truth for every
-      // user-editable field (apps, name, language, outputFormat,
-      // isDefault, usageCount, createdAt). Only overwrite
-      // `systemPrompt` on factory-id modes — that's the one field
-      // the SEED_MODE_VERSION mechanism exists to keep fresh when
-      // we ship prompt improvements.
-      //
-      // The previous implementation replaced factory modes whole
-      // with SEED_MODES (keeping only usageCount). That wiped any
-      // `apps` bindings the user had configured every time a
-      // Firestore snapshot arrived. Fixed Session 33 — the image
-      // in the bug report showed `mode-code.apps = ["Zed", "VS Code"]`
-      // in Firestore but the UI rendered "No app binding".
-      const seedMap = new Map(SEED_MODES.map((m) => [m.id, m]));
-      const merged: Mode[] = modes.map((m) => {
-        const seed = seedMap.get(m.id);
-        if (!seed) return m; // user-created mode, keep as-is
-        return { ...m, systemPrompt: seed.systemPrompt };
-      });
-      // If any SEED_MODE is missing from Firestore, add it
-      for (const seed of SEED_MODES) {
-        if (!merged.some((m) => m.id === seed.id)) {
-          merged.push(seed);
-        }
-      }
+      // `modes` is the cloud list with this PC's unconfirmed changes on
+      // top (hooks/useModesSync). Every field is the user's, including a
+      // factory mode's prompt; only an old stock prompt is refreshed, and
+      // factory modes the user deleted stay deleted (normalizeModes).
+      const merged = normalizeModes(modes);
       persist(merged);
       localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
       // Intentionally no Firestore sync here — used by useModesSync

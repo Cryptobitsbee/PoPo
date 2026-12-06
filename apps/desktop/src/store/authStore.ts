@@ -26,16 +26,23 @@ interface AuthStore {
   user: User | null;
   /** Last error from sign-in / sign-out, shown in the Account page. */
   error: string | null;
+  /**
+   * True while "Delete everything" runs. Sync hooks ignore snapshots and
+   * stores send no writes, so nothing deleted is written back.
+   */
+  deleting: boolean;
 
   setStatus: (status: AuthStatus) => void;
   setUser: (user: User | null) => void;
   setError: (error: string | null) => void;
+  setDeleting: (deleting: boolean) => void;
 }
 
 export const useAuthStore = create<AuthStore>((set) => ({
   status: "loading",
   user: null,
   error: null,
+  deleting: false,
   setStatus: (status) => set({ status }),
   setUser: (user) =>
     set({
@@ -43,4 +50,5 @@ export const useAuthStore = create<AuthStore>((set) => ({
       status: user ? "signed-in" : "signed-out",
     }),
   setError: (error) => set({ error }),
+  setDeleting: (deleting) => set({ deleting }),
 }));

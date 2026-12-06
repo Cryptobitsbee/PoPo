@@ -11,6 +11,7 @@ import AppPicker from "../shared/AppPicker";
 import HotkeyInput from "../shared/HotkeyInput";
 import InfoHint from "../shared/InfoHint";
 import { useAppIconsStore } from "../../store/appIconsStore";
+import { useModeHotkeyStatusStore } from "../../store/modeHotkeyStatusStore";
 import { useAuthStore } from "../../store/authStore";
 import { saveAppIcon } from "../../lib/firestore";
 import { trackSync } from "../../store/syncLogStore";
@@ -146,6 +147,10 @@ export default function ModeEditor({
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("paragraph");
   const [apps, setApps] = useState<string[]>([]);
   const [hotkey, setHotkey] = useState("");
+  // Why this mode's saved shortcut does nothing, if it doesn't.
+  const hotkeyProblem = useModeHotkeyStatusStore((s) =>
+    mode ? s.problems[mode.id] : undefined,
+  );
   const [soundPreset, setSoundPreset] = useState<SoundPreset>("default");
 
   // Shared icon cache (deduped + Firestore-synced). ModeCard reads
@@ -460,6 +465,11 @@ export default function ModeEditor({
 
         <Field
           label="Dedicated hotkey"
+          description={
+            hotkeyProblem && hotkey.trim() === (mode?.hotkey ?? "").trim()
+              ? `This shortcut ${hotkeyProblem}, so it does nothing. Pick another.`
+              : undefined
+          }
           hint="Press this shortcut from anywhere to record with this mode forced. Leave empty to only use the default hotkey + app bindings."
         >
           <HotkeyInput value={hotkey} onChange={setHotkey} />

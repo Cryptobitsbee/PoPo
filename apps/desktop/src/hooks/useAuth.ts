@@ -4,6 +4,7 @@ import { auth, isFirebaseConfigured } from "../lib/firebase";
 import { useAuthStore } from "../store/authStore";
 import { saveUserProfile, userProfileExists } from "../lib/firestore";
 import { trackSync } from "../store/syncLogStore";
+import { prepareAccountData } from "../lib/accountData";
 
 /**
  * useAuth — install the Firebase auth state listener once.
@@ -34,6 +35,9 @@ export function useAuth() {
     }
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      // Before setUser: the sync hooks start on the new user and must
+      // find this PC's data already sorted to the right account.
+      prepareAccountData(user?.uid ?? null);
       setUser(user);
 
       if (user?.uid) {

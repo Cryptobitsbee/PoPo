@@ -101,6 +101,34 @@ pub async fn cmd_delete_audio_file(
         .map_err(|e| format!("failed to delete audio file: {e}"))
 }
 
+/// Delete a session's local recording (`<id>.opus` or `<id>.wav` in the
+/// audio folder) by session id. A missing file is not an error.
+#[tauri::command]
+pub async fn cmd_delete_session_audio(
+    app: AppHandle,
+    window: WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    require_main_window(&window)?;
+    let valid = !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if !valid {
+        return Err("invalid session id".into());
+    }
+    let audio_dir = audio_dir_path(&app)?;
+    for ext in ["opus", "wav"] {
+        match tokio::fs::remove_file(audio_dir.join(format!("{id}.{ext}"))).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("failed to delete audio file: {e}")),
+        }
+    }
+    Ok(())
+}
+
 /// Compute normalized waveform peaks from a local PoPo recording.
 ///
 /// `async` so the file read and the Opus decode run off the IPC thread.

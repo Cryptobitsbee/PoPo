@@ -22,7 +22,7 @@ import SyncLogViewer from "../components/account/SyncLogViewer";
 import FirestoreTestButton from "../components/account/FirestoreTestButton";
 import PageShell from "../components/layout/PageShell";
 import { useAuthStore } from "../store/authStore";
-import { useHistoryStore } from "../store/historyStore";
+import { useAllSessions } from "../lib/allSessions";
 import {
   isFirebaseConfigured,
   isTauriContext,
@@ -312,7 +312,7 @@ function SignedInPanel() {
   };
 
   // Usage stats — computed from the current historyStore snapshot.
-  const sessions = useHistoryStore((s) => s.sessions);
+  const sessions = useAllSessions();
   const metrics = useMemo(() => computeMetrics(sessions), [sessions]);
 
   if (!user) return null;

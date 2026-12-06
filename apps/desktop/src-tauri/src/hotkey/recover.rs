@@ -24,8 +24,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
     apply_mode_polish, custom_vocabulary_snapshot, expand_snippets, format_error_chain,
-    is_prompt_echo, resolve_effective_prompt, select_transcribe_mode, ExpansionInstance, PopoState,
-    SessionPayload, SnippetEntry, MIN_SPEECH_AMPLITUDE,
+    is_prompt_echo, plan_format, ExpansionInstance, Polish, PopoState, SessionPayload,
+    SnippetEntry, MIN_SPEECH_AMPLITUDE,
 };
 use crate::audio::recovery::{self, JournalEntry, JournalStatus};
 use crate::gcp::{self, auth::Authenticator, GcpConfig};
@@ -223,16 +223,19 @@ pub async fn recover(app: &AppHandle, id: &str) -> Result<RecoveredSession, Stri
     //    through to the app binding and then the default mode.
     let (prompt, mode, vocabulary) = {
         let state = app.state::<PopoState>();
-        let (prompt, matched) = resolve_effective_prompt(
+        let plan = plan_format(
             state.inner(),
             meta.app_name.as_deref(),
             meta.mode_id.as_deref(),
         );
-        if let Some((mode_id, mode_name)) = &matched {
+        if let Some((mode_id, mode_name)) = &plan.mode {
             tracing::info!("recovery: formatting with mode {mode_name:?} ({mode_id})");
         }
-        let mode = select_transcribe_mode(state.inner(), &prompt);
-        (prompt, mode, custom_vocabulary_snapshot(state.inner()))
+        (
+            plan.prompt,
+            plan.transcribe_mode,
+            custom_vocabulary_snapshot(state.inner()),
+        )
     };
 
     // 5. Transcribe.
@@ -267,7 +270,8 @@ pub async fn recover(app: &AppHandle, id: &str) -> Result<RecoveredSession, Stri
 
     // 6. Tier-3 polish and snippets, exactly as on release.
     let raw_stt_transcript = transcript.clone();
-    let (transcript, polish_applied) = apply_mode_polish(app, &prompt, transcript).await;
+    let (transcript, polish) = apply_mode_polish(app, &prompt, transcript).await;
+    let polish_applied = polish == Polish::Applied;
     let (transcript, expansions) = expand_with_snippets(app, transcript);
 
     let session_id = uuid::Uuid::new_v4().to_string();

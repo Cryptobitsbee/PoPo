@@ -278,21 +278,28 @@ pub struct PopoState {
     /// otherwise we skip polish (the transcript passes through, with
     /// its own custom_prompt biasing if auto_format is on).
     pub gemini_api_key: Mutex<Option<String>>,
-    /// Which Gemini provider to use: "aistudio" (default) or "vertex".
-    /// Chosen explicitly in Settings; resolved once per dictation in
-    /// `on_release` — never auto-detected on the hot path.
+    /// Which Gemini provider to use: "vertex" (default) or "aistudio".
+    /// Vertex is the default because it reuses the service-account key
+    /// that transcription already needs, so it works without a second
+    /// credential. Chosen in Settings; never auto-detected on the hot path.
     pub gemini_provider: Mutex<String>,
     /// Vertex AI location (`global`, `us`, or `eu`). Only consulted when
     /// `gemini_provider == "vertex"`. Vertex reuses the GCP service
     /// account already in `gcp` for its OAuth token + project id.
     pub vertex_location: Mutex<String>,
+
+    /// Pill notices already shown (`FormatNotice::key`, polish failures).
+    /// Each shows once, then again only after the settings it is about
+    /// change (`forget_shown_notices`), so a standing rule such as "Zed
+    /// uses Code" does not raise the same note on every dictation.
+    pub shown_notices: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Rust-side representation of a Snippet. Mirrors
 /// `packages/shared-types/src/index.ts::Snippet` minus the fields
 /// the matcher doesn't need (createdAt / updatedAt / usageCount /
 /// label). Serde renames are camelCase so JSON round-trips cleanly.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnippetEntry {
     #[serde(default)]
@@ -305,7 +312,7 @@ pub struct SnippetEntry {
 /// as a whole-list replace via `cmd_set_mode_bindings`. Only the
 /// fields Rust needs at press time are included — `usageCount`,
 /// `createdAt`, `language`, `outputFormat`, etc. are frontend-only.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModeBinding {
     #[serde(default)]
@@ -342,7 +349,7 @@ pub struct ModeBinding {
 /// Rust-side representation of a per-app paste override. Pushed via
 /// `cmd_set_paste_overrides` whenever Settings changes. Consumed by
 /// `focus::paste::execute`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PasteOverride {
     /// Friendly name of the app this override applies to
@@ -398,8 +405,9 @@ impl Default for PopoState {
             pending_forced_mode_id: Mutex::new(None),
             switcher_caller_hwnd: Mutex::new(None),
             gemini_api_key: Mutex::new(None),
-            gemini_provider: Mutex::new("aistudio".to_string()),
+            gemini_provider: Mutex::new("vertex".to_string()),
             vertex_location: Mutex::new("global".to_string()),
+            shown_notices: Mutex::new(std::collections::HashSet::new()),
         }
     }
 }
@@ -448,10 +456,11 @@ pub struct RecordingSession {
     /// How many samples have been forwarded to streaming so far.
     /// Used by the chunk-forwarder to only send NEW samples each tick.
     sent_count: Arc<std::sync::atomic::AtomicUsize>,
-    /// When this recording was opened via a per-mode hotkey, the id
-    /// of that mode. `resolve_effective_prompt` uses it to skip the
-    /// normal app/default lookup chain. `None` for the primary hotkey.
-    forced_mode_id: Option<String>,
+    /// How this dictation formats its transcript, decided once at press
+    /// time (`plan_format`). Release uses the same plan, so changing a
+    /// setting mid-dictation cannot give a VERBATIM transcript without
+    /// the Gemini pass that was meant to follow it.
+    format_plan: FormatPlan,
     /// The mode id that actually won resolution at press time. Stored
     /// so the paste-success chime on release can look up the matched
     /// mode's `sound_preset` without re-running the resolver.
@@ -758,8 +767,39 @@ fn is_prompt_echo(transcript: &str, prompt: &str) -> bool {
     head.chars().count() >= 12 && prompt.to_lowercase().contains(&head)
 }
 
+/// What the Gemini pass did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Polish {
+    /// Not needed (no prompt, Auto-format off) or not possible.
+    Skipped,
+    Applied,
+    /// The call failed, for this reason (pill copy, lower case).
+    Failed(&'static str),
+}
+
+/// Pill copy for a failed Gemini call, from the error chain.
+fn polish_failure_reason(error: &anyhow::Error, vertex: bool) -> &'static str {
+    let text = format!("{error:#}");
+    if text.contains("HTTP 401") || text.contains("HTTP 403") {
+        if vertex {
+            "Vertex AI isn't enabled for your Google Cloud key"
+        } else {
+            "Google rejected the AI Studio key"
+        }
+    } else if text.contains("HTTP 404") {
+        "the Gemini model isn't available in this location"
+    } else if text.contains("HTTP 429") {
+        "the Gemini quota is used up for now"
+    } else if text.contains("finishReason") || text.contains("empty response") {
+        "Gemini's reply was incomplete"
+    } else if text.contains("request send failed") || text.contains("timed out") {
+        "Gemini didn't answer in time"
+    } else {
+        "Gemini returned an error"
+    }
+}
 /// Tier-3 formatting: run the transcript through Gemini 3.5 Flash-Lite
-/// with the resolved mode prompt. Returns `(text, polish_applied)`.
+/// with the resolved mode prompt. Returns the text and what happened.
 ///
 /// No-op `(transcript, false)` when Auto-format is off, the prompt or
 /// transcript is empty (tiers 1 and 2), or the selected provider has no
@@ -770,7 +810,7 @@ async fn apply_mode_polish(
     app: &AppHandle,
     sys_prompt: &str,
     transcript: String,
-) -> (String, bool) {
+) -> (String, Polish) {
     let st = app.state::<PopoState>();
     let auto_on = st
         .inner()
@@ -779,14 +819,17 @@ async fn apply_mode_polish(
         .map(|g| *g)
         .unwrap_or(false);
 
-    // Which provider? "aistudio" (default) or "vertex". Resolved here
+    // Which provider? "vertex" (default) or "aistudio". Resolved here
     // once, never auto-detected mid-paste.
     let provider = st
         .inner()
         .gemini_provider
         .lock()
         .map(|g| g.clone())
-        .unwrap_or_else(|_| "aistudio".to_string());
+        .unwrap_or_else(|_| "vertex".to_string());
+    let vertex = provider != "aistudio";
+    // Set when credentials exist but could not be used.
+    let mut unusable: Option<&'static str> = None;
 
     // Resolve owned credentials for the chosen provider. Snapshot
     // everything out from under the mutexes BEFORE any await (minting a
@@ -806,7 +849,7 @@ async fn apply_mode_polish(
         || sys_prompt.trim().is_empty()
     {
         None
-    } else if provider == "vertex" {
+    } else if vertex {
         // Vertex reuses the GCP service account already configured
         // for transcription. Snapshot (config, auth) then mint a token.
         let gcp_snap = st.inner().gcp.lock().ok().and_then(|g| g.clone());
@@ -827,6 +870,7 @@ async fn apply_mode_polish(
                     tracing::warn!(
                         "gemini(vertex): could not mint OAuth token ({e:#}); pasting raw"
                     );
+                    unusable = Some("PoPo couldn't sign in to Google Cloud");
                     None
                 }
             },
@@ -851,7 +895,7 @@ async fn apply_mode_polish(
     };
 
     let Some(creds) = creds else {
-        return (transcript, false);
+        return (transcript, unusable.map_or(Polish::Skipped, Polish::Failed));
     };
 
     // Reinforce the output contract so Gemini never prepends "Here's the
@@ -878,11 +922,17 @@ async fn apply_mode_polish(
     match gcp::gemini::polish(backend, &gemini_system, &transcript).await {
         Ok(polished) => {
             tracing::info!("gemini: smart-cleanup applied");
-            (polished, true)
+            (polished, Polish::Applied)
         }
-        Err(_) => {
-            tracing::warn!("gemini: smart-cleanup failed; pasting the raw transcript");
-            (transcript, false)
+        Err(e) => {
+            // The chain holds Google's status and error body, never the
+            // transcript. Truncated: the body can be a long JSON blob.
+            let detail: String = format!("{e:#}").chars().take(300).collect();
+            tracing::warn!("gemini: smart-cleanup failed ({detail}); pasting the raw transcript");
+            (
+                transcript,
+                Polish::Failed(polish_failure_reason(&e, vertex)),
+            )
         }
     }
 }
@@ -1037,7 +1087,38 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         .lock()
         .ok()
         .and_then(|g| g.clone());
-    let capture = match audio::capture::start(selected_mic.as_deref()) {
+    // A chosen mic that isn't connected (earbuds off, USB unplugged):
+    // record from the Windows default instead of refusing, and say so
+    // once. Settings keeps the choice for when it comes back.
+    let chosen_mic = selected_mic.as_deref().filter(|name| !name.is_empty());
+    let first_try = audio::capture::start(chosen_mic);
+    let first_try = match (first_try, chosen_mic) {
+        (Err(error), Some(name))
+            if matches!(
+                error.kind(),
+                MicErrorKind::Unplugged | MicErrorKind::Unknown
+            ) =>
+        {
+            tracing::info!(
+                "chosen mic not available ({}); using the default",
+                error.code()
+            );
+            let fallback = audio::capture::start(None);
+            if fallback.is_ok() {
+                show_notice_once(
+                    app,
+                    format!("mic_fallback:{name}"),
+                    ErrorPayload::info(
+                        "mic_fallback",
+                        format!("{name} isn't connected, so PoPo used the Windows default mic."),
+                    ),
+                );
+            }
+            fallback
+        }
+        (result, _) => result,
+    };
+    let capture = match first_try {
         Ok(capture) => capture,
         Err(error) => {
             tracing::warn!("microphone open failed: {}", error.code());
@@ -1074,17 +1155,20 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         .lock()
         .map(|g| *g)
         .unwrap_or(true);
-    // Resolve through the same master-gated path used for the prompt.
-    // When Auto-format is off this returns no mode, so per-mode sound
-    // presets cannot leak through a disabled mode either.
-    let press_mode_for_ping: Option<String> = {
-        let (_prompt, matched) = resolve_effective_prompt(
-            state.inner(),
-            app_name.as_deref(),
-            forced_mode_id.as_deref(),
-        );
-        matched.map(|(id, _)| id)
-    };
+    // The whole formatting decision for this dictation, made once. When
+    // Auto-format is off it has no mode, so per-mode sound presets
+    // cannot leak through a disabled mode either.
+    let format_plan = plan_format(
+        state.inner(),
+        app_name.as_deref(),
+        forced_mode_id.as_deref(),
+    );
+    let press_mode_for_ping: Option<String> = format_plan.mode.as_ref().map(|(id, _)| id.clone());
+    let _ = app.emit_to(
+        "pill",
+        "pill:mode",
+        pill_mode_label(state.inner(), &format_plan),
+    );
     if sound_on {
         let preset = resolve_sound_preset(state.inner(), press_mode_for_ping.as_deref());
         // Payload: { kind: "start", preset: "default"|"soft"|... }.
@@ -1096,12 +1180,6 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
     }
 
     let sent_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-
-    // Keep a local copy of app_name for the GCP block below — the
-    // original value gets moved into `RecordingSession` when we claim
-    // the recording slot. Without this, the per-app mode resolution
-    // below can't read the foreground app's name.
-    let app_name_for_gcp = app_name.clone();
 
     let started_at_ms = unix_now_ms();
 
@@ -1155,7 +1233,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             relay: None,
             chunk_forwarder: None,
             sent_count: sent_count.clone(),
-            forced_mode_id: forced_mode_id.clone(),
+            format_plan: format_plan.clone(),
             matched_mode_id: press_mode_for_ping.clone(),
             journal,
         });
@@ -1190,18 +1268,11 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         // exists as a setting.
         let language_codes = resolve_language_codes(&config, state.inner());
 
-        // Resolve custom_prompt using the per-app mode binding resolver.
-        // This picks the mode whose `apps` list matches `app_name`
-        // (Feature 2 — per-mode app binding). Fall-through chain:
-        // app match → default binding → legacy auto_format_prompt → "".
-        //
-        // When the press came from a per-mode hotkey, the forced_mode_id
-        // short-circuits straight to that mode regardless of app.
-        let (effective_prompt_owned, matched_mode) = resolve_effective_prompt(
-            state.inner(),
-            app_name_for_gcp.as_deref(),
-            forced_mode_id.as_deref(),
-        );
+        // The prompt and mode from the press-time plan (`plan_format`):
+        // forced mode → app binding → default mode → legacy prompt, or
+        // nothing when Auto-format is off or the mode cannot run.
+        let effective_prompt_owned = format_plan.prompt.clone();
+        let matched_mode = format_plan.mode.clone();
 
         // Debug-log the prompt resolution for observability. The
         // ID+name come from resolve_effective_prompt's second tuple
@@ -1246,7 +1317,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         let sent_count_fwd = sent_count.clone();
         let project_id = config.project_id.clone();
 
-        let transcribe_mode = select_transcribe_mode(state.inner(), &effective_prompt_owned);
+        let transcribe_mode = format_plan.transcribe_mode;
 
         let session_config = gcp::transcribe_live::SessionConfig {
             mode: transcribe_mode,
@@ -1380,6 +1451,226 @@ fn select_transcribe_mode(
     }
 }
 
+/// Why a dictation did not format the way the user set it up. Shown on
+/// the pill once (`show_notice_once`), after the paste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FormatNotice {
+    /// Auto-format is off, but an app rule, a mode shortcut or the Quick
+    /// Switcher asked for this mode. The transcript is pasted as spoken.
+    FormattingOff { mode_id: String, mode_name: String },
+    /// The mode needs Gemini, the provider is AI Studio, and no key is
+    /// set. The dictation used Auto (SMART transcription) instead.
+    NoAiStudioKey { mode_id: String, mode_name: String },
+    /// The mode needs Gemini on Vertex AI, and no service-account key is
+    /// loaded. The dictation used Auto instead.
+    NoVertexAccount { mode_id: String, mode_name: String },
+}
+
+impl FormatNotice {
+    fn key(&self) -> String {
+        match self {
+            FormatNotice::FormattingOff { mode_id, .. } => format!("formatting_off:{mode_id}"),
+            FormatNotice::NoAiStudioKey { mode_id, .. } => format!("no_aistudio_key:{mode_id}"),
+            FormatNotice::NoVertexAccount { mode_id, .. } => {
+                format!("no_vertex_account:{mode_id}")
+            }
+        }
+    }
+
+    fn payload(&self) -> ErrorPayload {
+        match self {
+            FormatNotice::FormattingOff { mode_name, .. } => ErrorPayload::info(
+                "formatting_off",
+                format!(
+                    "AI formatting is off in Settings, so {} wasn't used.",
+                    mode_phrase(mode_name)
+                ),
+            ),
+            FormatNotice::NoAiStudioKey { mode_name, .. } => ErrorPayload::info(
+                "no_aistudio_key",
+                format!(
+                    "No AI Studio key is set, so PoPo used Auto instead of {}.",
+                    mode_phrase(mode_name)
+                ),
+            ),
+            FormatNotice::NoVertexAccount { mode_name, .. } => ErrorPayload::info(
+                "no_vertex_account",
+                format!(
+                    "Vertex AI needs your Google Cloud key, so PoPo used Auto instead of {}.",
+                    mode_phrase(mode_name)
+                ),
+            ),
+        }
+    }
+}
+
+/// "Code mode" for a mode named "Code"; "your mode" without a name.
+fn mode_phrase(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        "your mode".into()
+    } else if name.to_lowercase().ends_with(" mode") {
+        name.into()
+    } else {
+        format!("{name} mode")
+    }
+}
+
+/// How one dictation formats its transcript.
+#[derive(Debug, Clone)]
+pub(crate) struct FormatPlan {
+    /// The mode prompt for Gemini Flash-Lite, with `BASELINE_CORRECTION`.
+    /// Empty: no Gemini call.
+    pub(crate) prompt: String,
+    /// The mode that applies, for its sound preset and the recovery
+    /// journal. `None` when Auto-format is off.
+    pub(crate) mode: Option<(String, String)>,
+    pub(crate) transcribe_mode: gcp::transcribe_live::TranscribeMode,
+    /// Set when the plan differs from what the user configured.
+    pub(crate) notice: Option<FormatNotice>,
+}
+
+/// Decide how a dictation formats, once, at press time. Shared by live
+/// dictation and recovery.
+///
+///   - Auto-format off: VERBATIM, no mode. If an app rule, mode shortcut
+///     or switcher pick asked for a mode with a prompt, say so.
+///   - On, the mode has no prompt (Auto): SMART transcription.
+///   - On, the mode has a prompt and the provider has credentials:
+///     VERBATIM, then Gemini applies the prompt.
+///   - On, the mode has a prompt but the provider has no credentials:
+///     Auto instead (SMART), and say so. VERBATIM with no Gemini pass
+///     would paste rougher text than Auto gives.
+pub(crate) fn plan_format(
+    state: &PopoState,
+    app_name: Option<&str>,
+    forced_mode_id: Option<&str>,
+) -> FormatPlan {
+    use gcp::transcribe_live::TranscribeMode;
+    let auto_on = state
+        .auto_format_enabled
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(false);
+
+    if !auto_on {
+        let notice = match_mode(state, app_name, forced_mode_id)
+            .filter(|m| {
+                matches!(m.source, ModeSource::Forced | ModeSource::App)
+                    && !m.prompt.trim().is_empty()
+            })
+            .and_then(|m| m.id_name)
+            .map(|(mode_id, mode_name)| {
+                tracing::info!("format plan: Auto-format is off, so mode {mode_name:?} is skipped");
+                FormatNotice::FormattingOff { mode_id, mode_name }
+            });
+        return FormatPlan {
+            prompt: String::new(),
+            mode: None,
+            transcribe_mode: TranscribeMode::Verbatim,
+            notice,
+        };
+    }
+
+    let (prompt, mode) = resolve_effective_prompt(state, app_name, forced_mode_id);
+    if !prompt.trim().is_empty() {
+        if let Some(provider) = missing_polish_credentials(state) {
+            let (mode_id, mode_name) = mode.clone().unwrap_or_default();
+            tracing::info!(
+                "format plan: {provider} has no credentials, so Auto replaces mode {mode_name:?}"
+            );
+            let notice = if provider == "aistudio" {
+                FormatNotice::NoAiStudioKey { mode_id, mode_name }
+            } else {
+                FormatNotice::NoVertexAccount { mode_id, mode_name }
+            };
+            return FormatPlan {
+                prompt: String::new(),
+                mode,
+                transcribe_mode: TranscribeMode::Smart,
+                notice: Some(notice),
+            };
+        }
+    }
+    let transcribe_mode = select_transcribe_mode(state, &prompt);
+    FormatPlan {
+        prompt,
+        mode,
+        transcribe_mode,
+        notice: None,
+    }
+}
+
+/// The mode name shown above the pill while recording: what will
+/// actually format this dictation.
+fn pill_mode_label(state: &PopoState, plan: &FormatPlan) -> String {
+    let auto_on = state
+        .auto_format_enabled
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(false);
+    if !auto_on {
+        return "No formatting".into();
+    }
+    match (&plan.notice, &plan.mode) {
+        // No credentials for this mode's AI step: Auto runs instead.
+        (Some(FormatNotice::NoAiStudioKey { .. } | FormatNotice::NoVertexAccount { .. }), _) => {
+            "Auto".into()
+        }
+        (_, Some((_, name))) if !name.trim().is_empty() => name.clone(),
+        _ => "Auto".into(),
+    }
+}
+
+/// The provider ("aistudio" or "vertex") when it has no credentials
+/// loaded. A cheap local check; a key Google rejects is only found by the
+/// call itself (`Polish::Failed`).
+fn missing_polish_credentials(state: &PopoState) -> Option<&'static str> {
+    let provider = state
+        .gemini_provider
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if provider == "aistudio" {
+        let has_key = state
+            .gemini_api_key
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .is_some_and(|key| !key.trim().is_empty());
+        (!has_key).then_some("aistudio")
+    } else {
+        let configured = state
+            .gcp
+            .lock()
+            .ok()
+            .is_some_and(|g| g.as_ref().is_some_and(|(config, _)| config.is_configured()));
+        (!configured).then_some("vertex")
+    }
+}
+
+/// Show `payload` on the pill, unless the notice `key` was shown since
+/// the settings it is about last changed.
+fn show_notice_once(app: &AppHandle, key: String, payload: ErrorPayload) {
+    let first = app
+        .state::<PopoState>()
+        .inner()
+        .shown_notices
+        .lock()
+        .map(|mut shown| shown.insert(key))
+        .unwrap_or(true);
+    if first {
+        let _ = app.emit_to("pill", "pill:state:error", payload);
+    }
+}
+
+/// Let every notice show again. Called when Auto-format, the provider,
+/// the key or the modes change.
+pub fn forget_shown_notices(state: &PopoState) {
+    if let Ok(mut shown) = state.shown_notices.lock() {
+        shown.clear();
+    }
+}
 /// Longest single dictation.
 ///
 /// Transcription itself has no length limit: `gcp::relay` carries a
@@ -1815,8 +2106,47 @@ fn resolve_effective_prompt(
         }
         return (String::new(), None);
     }
+    match match_mode(state, app_name, forced_mode_id) {
+        Some(found) => (combine_with_baseline(&found.prompt), found.id_name),
+        None => (String::new(), None),
+    }
+}
+
+/// Where a matched mode came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModeSource {
+    /// A mode shortcut, the Quick Switcher, or a recovery's saved mode.
+    Forced,
+    /// The foreground app is in the mode's app list.
+    App,
+    Default,
+    /// The legacy `auto_format_prompt`.
+    Legacy,
+}
+
+struct ModeMatch {
+    /// `None` for the legacy prompt.
+    id_name: Option<(String, String)>,
+    /// The mode's own prompt, without `BASELINE_CORRECTION`.
+    prompt: String,
+    source: ModeSource,
+}
+
+/// The mode that applies, by the priority in `resolve_effective_prompt`,
+/// ignoring the Auto-format switch.
+fn match_mode(
+    state: &PopoState,
+    app_name: Option<&str>,
+    forced_mode_id: Option<&str>,
+) -> Option<ModeMatch> {
+    let found = |b: &ModeBinding, source| ModeMatch {
+        id_name: Some((b.id.clone(), b.name.clone())),
+        prompt: b.system_prompt.clone(),
+        source,
+    };
 
     // Snapshot bindings once so we drop the lock quickly.
+
     let bindings: Vec<ModeBinding> = state
         .mode_bindings
         .lock()
@@ -1833,10 +2163,7 @@ fn resolve_effective_prompt(
                 m.name,
                 m.id
             );
-            return (
-                combine_with_baseline(&m.system_prompt),
-                Some((m.id.clone(), m.name.clone())),
-            );
+            return Some(found(m, ModeSource::Forced));
         }
         tracing::warn!(
             "mode resolution: forced_mode_id {fid:?} didn't match any binding; falling through"
@@ -1868,10 +2195,7 @@ fn resolve_effective_prompt(
             } else {
                 tracing::info!("mode resolution: app {app:?} → mode {:?}", first.name);
             }
-            return (
-                combine_with_baseline(&first.system_prompt),
-                Some((first.id.clone(), first.name.clone())),
-            );
+            return Some(found(first, ModeSource::App));
         }
     }
 
@@ -1882,10 +2206,7 @@ fn resolve_effective_prompt(
             app_name.unwrap_or("<unknown>"),
             def.name
         );
-        return (
-            combine_with_baseline(&def.system_prompt),
-            Some((def.id.clone(), def.name.clone())),
-        );
+        return Some(found(def, ModeSource::Default));
     }
 
     // Priority 4: legacy fallback.
@@ -1899,9 +2220,13 @@ fn resolve_effective_prompt(
             "mode resolution: falling back to legacy auto_format_prompt for app {:?}",
             app_name.unwrap_or("<unknown>")
         );
-        return (combine_with_baseline(&legacy), None);
+        return Some(ModeMatch {
+            id_name: None,
+            prompt: legacy,
+            source: ModeSource::Legacy,
+        });
     }
-    (String::new(), None)
+    None
 }
 
 /// Baseline transcript cleanup rules that prefix EVERY mode prompt
@@ -2414,19 +2739,8 @@ fn spawn_waveform_task(
         let mut voice_detected = false;
         const VOICE_THRESHOLD: f32 = 0.06;
 
-        // EMA (exponential moving average) smoothing for the waveform bars.
-        // Each bar decays toward the raw value over several frames instead
-        // of jumping instantly. Alpha = 0.3 means:
-        //   new = 0.3 * raw + 0.7 * prev
-        // Rise time: ~3 frames to reach 87% of a step change (3 × 40ms = 120ms)
-        // Decay time: same symmetrically, so peaks dissolve gently.
-        // EMA smoothing: 0.4 = 40% new + 60% previous. This feels
-        // "middle ground" — responsive enough to track speech syllables
-        // without being twitchy. Lower (0.3) = more sluggish; higher
-        // (0.5+) = bars jitter on every peak.
-        const SMOOTH_ALPHA: f32 = 0.4;
-        let mut smoothed = [0.0f32; 16];
-        let mut bar_history = processor::BarHistory::new();
+        // Bar shape, smoothing and noise gate live in the meter.
+        let mut meter = processor::BarMeter::new();
 
         // Silence-detection bookkeeping. Only used in Toggle mode with
         // silence_detection_seconds > 0. `last_voice_at` anchors the
@@ -2495,24 +2809,12 @@ fn spawn_waveform_task(
                     }
                 }
             }
-            // Session 56: switched from compute_bars (which split a
-            // single 40ms window into 16 adjacent chunks — all bars
-            // looked the same) to BarHistory.tick() which keeps a
-            // ROLLING HISTORY of the last 16 ticks (640ms). Each bar
-            // represents a different 40ms time-slice, so the waveform
-            // scrolls left with loud/quiet variation over time — like
-            // Discord / Zoom / Wispr.
-            let raw_bars = bar_history.tick(&samples, sample_rate);
-            let max_bar = raw_bars.iter().cloned().fold(0.0f32, f32::max);
-            let voiced = max_bar > VOICE_THRESHOLD;
-
-            // Apply EMA smoothing so the pill bars rise and fall gracefully
-            // instead of jumping between frames. The smoothed bars are what
-            // gets emitted; raw values are used only for voice detection.
-            for i in 0..16 {
-                smoothed[i] = SMOOTH_ALPHA * raw_bars[i] + (1.0 - SMOOTH_ALPHA) * smoothed[i];
-            }
-            let bars: [f32; 16] = smoothed;
+            // Fixed bars: loudness sets the height, the spectrum sets
+            // the shape (see audio::processor). Voice detection uses the
+            // loudest level of the last 640 ms, as before.
+            let frame = meter.tick(&samples, sample_rate);
+            let bars = frame.bars;
+            let voiced = frame.recent_peak > VOICE_THRESHOLD;
 
             // Flip to active state on first voiced frame.
             if !voice_detected && voiced {
@@ -2605,7 +2907,7 @@ async fn release_session(
         sent_count,
         app_name,
         app_icon_b64,
-        forced_mode_id,
+        format_plan,
         matched_mode_id,
         capture_diag,
         journal,
@@ -2664,7 +2966,7 @@ async fn release_session(
             session.sent_count,
             session.app_name,
             session.app_icon_b64,
-            session.forced_mode_id,
+            session.format_plan,
             session.matched_mode_id,
             session.capture_diag,
             session.journal,
@@ -2780,10 +3082,10 @@ async fn release_session(
     //
     // Uses the same per-app resolver as on_press so per-mode app
     // bindings apply consistently on the batch-fallback path.
-    let effective_prompt_for_guard: String = {
-        let st = app.state::<PopoState>();
-        resolve_effective_prompt(st.inner(), app_name.as_deref(), forced_mode_id.as_deref()).0
-    };
+    //
+    // The press-time plan, not a fresh resolution: the transcription
+    // mode was chosen from it, and the two must agree.
+    let effective_prompt_for_guard: String = format_plan.prompt.clone();
 
     // Pill: processing
     let _ = app.emit_to("pill", "pill:state:processing", ());
@@ -2996,11 +3298,12 @@ async fn release_session(
     // Tier 3 only: Gemini 3.5 Flash-Lite applies the mode prompt. Tiers
     // 1 and 2 return the transcript unchanged. Never on the setup-hint
     // path, which is not a transcript.
-    let (transcript, polish_applied) = if used_fake {
-        (transcript, false)
+    let (transcript, polish) = if used_fake {
+        (transcript, Polish::Skipped)
     } else {
         apply_mode_polish(app, &effective_prompt_for_guard, transcript).await
     };
+    let polish_applied = polish == Polish::Applied;
 
     // Snippet expansion: replace any trigger words with their values
     // BEFORE the paste. Snippets were pushed from the frontend via
@@ -3207,6 +3510,17 @@ async fn release_session(
             "pill:state:error",
             ErrorPayload::info("gcp_not_configured", gcp::GCP_SETUP_HINT),
         );
+    } else if let Polish::Failed(reason) = polish {
+        show_notice_once(
+            app,
+            format!("polish_failed:{reason}"),
+            ErrorPayload::info(
+                "polish_failed",
+                format!("AI formatting failed: {reason}. PoPo pasted the plain transcript."),
+            ),
+        );
+    } else if let Some(notice) = &format_plan.notice {
+        show_notice_once(app, notice.key(), notice.payload());
     }
 
     Ok(true)

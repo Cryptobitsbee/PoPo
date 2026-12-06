@@ -15,9 +15,11 @@
 //       modes/
 //         {modeId} — user's custom + default modes
 //       settings/
-//         doc — single document with Settings shape
-//       gcp/
-//         doc — GCP config (no service-account JSON, only path + projectId)
+//         doc — single document with Settings shape. firestore.rules
+//               allows only the listed fields, so callers pass
+//               `pickSettings(...)` output (store/settingsStore.ts).
+//
+// GCP configuration is machine-local and never stored in Firestore.
 //
 // Location: asia-south1 (Mumbai) — closest to the user's region (India).
 // All writes go through the JS SDK's gRPC channel which auto-routes.
@@ -32,6 +34,7 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  startAfter,
   deleteDoc,
   onSnapshot,
   orderBy,
@@ -93,6 +96,8 @@ export async function saveSession(
   const ref = doc(sessionsCol(uid), session.id);
   await setDoc(ref, {
     ...sessionForCloud,
+    // The rules allow at most 100; a longer list would reject the session.
+    expandedSnippets: sessionForCloud.expandedSnippets?.slice(0, 100),
     // serverTimestamp is a sentinel value that Firestore resolves to
     // the actual server timestamp — avoids client clock drift.
     _serverCreatedAt: serverTimestamp(),
@@ -117,17 +122,57 @@ export async function loadSessions(uid: string, n = 200): Promise<Session[]> {
 export function subscribeToSessions(
   uid: string,
   onUpdate: (sessions: Session[]) => void,
+  max = 200,
 ): Unsubscribe {
   if (!db) return () => {};
   const q: Query<DocumentData> = query(
     sessionsCol(uid),
     orderBy("createdAt", "desc"),
-    limit(200),
+    limit(max),
   );
-  return onSnapshot(q, (snap) => {
+  // Server snapshots only: starting offline serves an empty list from the
+  // cache first, which would wipe the screen until the network is back.
+  return onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache) return;
     const sessions = snap.docs.map((d) => d.data() as Session);
     onUpdate(sessions);
   });
+}
+
+/**
+ * Save an edited transcript. A merge, so fields this client does not
+ * write (the audio link of an older recording, an upload finishing now)
+ * stay. `_serverCreatedAt` is set because the rules require it and
+ * sessions from older builds lack it.
+ */
+export async function saveSessionEdit(
+  uid: string,
+  id: string,
+  edit: Pick<Session, "rawTranscript" | "formattedTranscript">,
+): Promise<void> {
+  if (!db) return;
+  await setDoc(
+    doc(sessionsCol(uid), id),
+    { ...edit, _serverCreatedAt: serverTimestamp() },
+    { merge: true },
+  );
+}
+
+/** Every session of the account, newest first, read in pages (lib/allSessions). */
+export async function loadAllSessions(uid: string): Promise<Session[]> {
+  if (!db) return [];
+  const PAGE = 500;
+  const out: Session[] = [];
+  let after: Awaited<ReturnType<typeof getDocs>>["docs"][number] | undefined;
+  for (;;) {
+    const q = after
+      ? query(sessionsCol(uid), orderBy("createdAt", "desc"), startAfter(after), limit(PAGE))
+      : query(sessionsCol(uid), orderBy("createdAt", "desc"), limit(PAGE));
+    const snap = await getDocs(q);
+    for (const d of snap.docs) out.push(d.data() as Session);
+    if (snap.docs.length < PAGE) return out;
+    after = snap.docs[snap.docs.length - 1];
+  }
 }
 
 /** Delete a session. Mirrors the local delete in historyStore. */
@@ -236,9 +281,9 @@ export function subscribeToSnippets(
   onUpdate: (snippets: Snippet[]) => void,
 ): Unsubscribe {
   if (!db) return () => {};
-  return onSnapshot(snippetsCol(uid), (snap) => {
-    const items = snap.docs.map((d) => d.data() as Snippet);
-    onUpdate(items);
+  return onSnapshot(snippetsCol(uid), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache) return; // see subscribeToSessions
+    onUpdate(snap.docs.map((d) => d.data() as Snippet));
   });
 }
 
@@ -273,9 +318,9 @@ export function subscribeToDictionary(
   onUpdate: (entries: DictionaryEntry[]) => void,
 ): Unsubscribe {
   if (!db) return () => {};
-  return onSnapshot(dictionaryCol(uid), (snap) => {
-    const items = snap.docs.map((d) => d.data() as DictionaryEntry);
-    onUpdate(items);
+  return onSnapshot(dictionaryCol(uid), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache) return; // see subscribeToSessions
+    onUpdate(snap.docs.map((d) => d.data() as DictionaryEntry));
   });
 }
 
@@ -294,6 +339,21 @@ export async function loadModes(uid: string): Promise<Mode[]> {
   return snap.docs.map((d) => d.data() as Mode);
 }
 
+/**
+ * Subscribe to the modes collection, so a change made on another PC
+ * arrives here instead of being overwritten by this PC's older copy.
+ */
+export function subscribeToModes(
+  uid: string,
+  onUpdate: (modes: Mode[]) => void,
+): Unsubscribe {
+  if (!db) return () => {};
+  return onSnapshot(modesCol(uid), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache) return; // see subscribeToSessions
+    onUpdate(snap.docs.map((d) => d.data() as Mode));
+  });
+}
+
 /** Delete a mode. */
 export async function deleteMode(uid: string, id: string): Promise<void> {
   if (!db) return;
@@ -302,13 +362,32 @@ export async function deleteMode(uid: string, id: string): Promise<void> {
 
 // ─── Settings ───────────────────────────────────────────────
 
-/** Persist user settings. Merges with existing doc (partial updates ok). */
+/**
+ * Persist changed user settings. Merges with the existing doc.
+ *
+ * The rules check the document as it is AFTER the merge, so a merge is
+ * rejected while the stored doc still holds a field outside the
+ * allowed list, however valid the patch is. `replaceSettings` clears
+ * such a doc.
+ */
 export async function saveSettings(
   uid: string,
-  settings: Partial<Settings & { gcp: Partial<GCPSettings> }>,
+  settings: Partial<Settings>,
 ): Promise<void> {
   if (!db) return;
   await setDoc(settingsDoc(uid), settings, { merge: true });
+}
+
+/**
+ * Replace the whole settings doc with `settings`, dropping every field
+ * it does not contain (fields from older builds, and the old `gcp` map).
+ */
+export async function replaceSettings(
+  uid: string,
+  settings: Partial<Settings>,
+): Promise<void> {
+  if (!db) return;
+  await setDoc(settingsDoc(uid), settings);
 }
 
 /** Load settings doc. Returns null if not yet written. */

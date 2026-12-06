@@ -316,6 +316,13 @@ pub fn cmd_set_auto_format(state: State<'_, PopoState>, enabled: bool) -> Result
         .lock()
         .map_err(|_| "PopoState auto_format_enabled mutex poisoned".to_string())?;
     *slot = enabled;
+    drop(slot);
+    crate::hotkey::forget_shown_notices(state.inner());
+    // A Quick Switcher pick made before the switch changed would apply
+    // to a later dictation the user no longer expects it on.
+    if let Ok(mut pending) = state.inner().pending_forced_mode_id.lock() {
+        *pending = None;
+    }
     tracing::info!("cmd_set_auto_format: {enabled}");
     Ok(())
 }
@@ -409,12 +416,21 @@ pub fn cmd_set_dictionary(state: State<'_, PopoState>, phrases: Vec<String>) -> 
 /// (mode hotkey == Settings.hotkey) and in-list duplicates are
 /// detected + logged + skipped (the mode still works via app/default
 /// resolution; its hotkey just doesn't fire).
+/// A mode shortcut that was not registered, for the mode editor.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedModeHotkey {
+    mode_id: String,
+    /// Finishes "This shortcut …".
+    reason: &'static str,
+}
+
 #[tauri::command]
 pub fn cmd_set_mode_bindings(
     app: AppHandle,
     state: State<'_, PopoState>,
     bindings: Vec<crate::hotkey::ModeBinding>,
-) -> Result<(), String> {
+) -> Result<Vec<SkippedModeHotkey>, String> {
     // Store the full list first so any hotkey that DOES fire can
     // look up its mode id immediately.
     {
@@ -438,15 +454,23 @@ pub fn cmd_set_mode_bindings(
         );
         *slot = bindings.clone();
     }
+    crate::hotkey::forget_shown_notices(state.inner());
+    Ok(register_mode_hotkeys(&app, state.inner(), &bindings))
+}
 
-    // Rebuild the per-mode hotkey registration set.
+/// Register the modes' dedicated shortcuts, replacing the previous set.
+/// Returns the ones skipped and why. Also used at startup (lib.rs).
+pub(crate) fn register_mode_hotkeys(
+    app: &AppHandle,
+    state: &PopoState,
+    bindings: &[crate::hotkey::ModeBinding],
+) -> Vec<SkippedModeHotkey> {
     let gs = app.global_shortcut();
-    let primary = state.inner().current_hotkey.lock().map(|g| *g).ok();
+    let primary = state.current_hotkey.lock().map(|g| *g).ok();
 
     // 1. Unregister anything we previously registered.
     {
         let old_list: Vec<Shortcut> = state
-            .inner()
             .mode_hotkeys
             .lock()
             .map(|g| g.iter().map(|(s, _)| *s).collect())
@@ -463,6 +487,13 @@ pub fn cmd_set_mode_bindings(
     //    back to the correct mode.
     let mut registered: Vec<(Shortcut, String)> = Vec::new();
     let mut seen_in_set: Vec<Shortcut> = Vec::new();
+    let mut skipped: Vec<SkippedModeHotkey> = Vec::new();
+    let mut skip = |b: &crate::hotkey::ModeBinding, reason: &'static str| {
+        skipped.push(SkippedModeHotkey {
+            mode_id: b.id.clone(),
+            reason,
+        });
+    };
     for b in bindings.iter() {
         let trimmed = b.hotkey.trim();
         if trimmed.is_empty() {
@@ -476,6 +507,7 @@ pub fn cmd_set_mode_bindings(
                     b.name,
                     trimmed
                 );
+                skip(b, "isn't a shortcut PoPo can use");
                 continue;
             }
         };
@@ -486,6 +518,7 @@ pub fn cmd_set_mode_bindings(
                 b.name,
                 trimmed
             );
+            skip(b, "is your main dictation shortcut");
             continue;
         }
         // Conflict: duplicate within this mode-bindings batch.
@@ -495,6 +528,7 @@ pub fn cmd_set_mode_bindings(
                 b.name,
                 trimmed
             );
+            skip(b, "is already used by another mode");
             continue;
         }
         match gs.register(shortcut) {
@@ -513,29 +547,33 @@ pub fn cmd_set_mode_bindings(
                     trimmed,
                     b.name
                 );
+                skip(
+                    b,
+                    if shortcut == crate::hotkey::switcher_hotkey() {
+                        "opens the Quick Switcher"
+                    } else {
+                        "is already taken by Windows or another app"
+                    },
+                );
             }
         }
     }
 
     // 3. Store the registered set back into PopoState.
-    {
-        let mut slot = state
-            .inner()
-            .mode_hotkeys
-            .lock()
-            .map_err(|_| "PopoState mode_hotkeys mutex poisoned".to_string())?;
+    if let Ok(mut slot) = state.mode_hotkeys.lock() {
         *slot = registered;
     }
 
-    Ok(())
+    skipped
 }
 
 // ── Gemini commands (Session 34, simplified Session 35) ─────────
 // Session 35 removed `cmd_set_smart_cleanup`. Gemini polish gates on
-// `auto_format_enabled` directly:
-//   autoFormat = true  + key set  → Gemini polish
-//   autoFormat = true  + no key   → SMART transcription only
-//   autoFormat = false             → the raw transcript
+// `auto_format_enabled` directly (hotkey::plan_format):
+//   autoFormat = true, mode with a prompt, credentials → Gemini polish
+//   autoFormat = true, mode with a prompt, none        → Auto (SMART), with a pill note
+//   autoFormat = true, Auto mode                       → SMART transcription only
+//   autoFormat = false                                 → the transcript as spoken
 
 /// Set the Gemini API key used by smart-cleanup. `None` / empty
 /// string clears it (and smart-cleanup then silently no-ops on the
@@ -569,14 +607,16 @@ pub fn cmd_set_gemini_api_key(
         }
     );
     *slot = normalized;
+    drop(slot);
+    crate::hotkey::forget_shown_notices(state.inner());
     Ok(())
 }
 
 /// Set the Gemini provider ("aistudio" or "vertex") + the Vertex
 /// location. Pushed from Settings whenever the user changes the provider
 /// dropdown or Vertex routing scope. Unknown provider strings
-/// normalise to "aistudio" so a malformed value can never disable
-/// polish unexpectedly.
+/// normalise to "vertex", the default, so a malformed value can never
+/// disable polish unexpectedly.
 ///
 /// Vertex needs no key here — it reuses the GCP service account from
 /// `cmd_set_gcp_config` (the same credential transcription uses). `location` is ignored
@@ -589,9 +629,10 @@ pub fn cmd_set_gemini_provider(
     location: Option<String>,
 ) -> Result<(), String> {
     let normalized = match provider.trim().to_ascii_lowercase().as_str() {
-        "vertex" => "vertex",
-        _ => "aistudio",
+        "aistudio" => "aistudio",
+        _ => "vertex",
     };
+    crate::hotkey::forget_shown_notices(state.inner());
     {
         let mut slot = state
             .inner()

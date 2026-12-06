@@ -4,16 +4,16 @@ import {
   saveSnippet as firestoreSaveSnippet,
   deleteSnippet as firestoreDeleteSnippet,
 } from "../lib/firestore";
-import { useAuthStore } from "./authStore";
-import { trackSync } from "./syncLogStore";
+import { syncRemove, syncUpsert } from "../lib/syncWrites";
 
 /**
  * snippetsStore — user-defined text-expansion shortcuts.
  *
  * Mirrors the modesStore pattern:
  *   - In-memory + localStorage for instant UX across app restarts.
- *   - Firestore mirror (`users/{uid}/snippets/{id}`) via fire-and-forget
- *     writes when the user is signed in.
+ *   - Firestore mirror (`users/{uid}/snippets/{id}`). Every change is
+ *     recorded until Firestore confirms it (lib/pendingSync), so a failed
+ *     write or a change made while signed out is not lost.
  *   - `useSnippetsSync` (mounted in AppShell) hydrates from Firestore
  *     on sign-in and provides cross-device real-time updates.
  *
@@ -67,24 +67,14 @@ function persistToStorage(snippets: Snippet[]) {
   }
 }
 
-// ── Firestore fire-and-forget helpers ──────────────────────────────
+// ── Firestore ──────────────────────────────────────────────────────
 
 function syncSave(snippet: Snippet) {
-  const uid = useAuthStore.getState().user?.uid;
-  if (!uid) return;
-  trackSync("write", `users/${uid}/snippets/${snippet.id}`, () =>
-    firestoreSaveSnippet(uid, snippet),
-  ).catch(() => {
-    /* trackSync already surfaces the error */
-  });
+  syncUpsert("snippets", snippet, firestoreSaveSnippet);
 }
 
 function syncDelete(id: string) {
-  const uid = useAuthStore.getState().user?.uid;
-  if (!uid) return;
-  trackSync("delete", `users/${uid}/snippets/${id}`, () =>
-    firestoreDeleteSnippet(uid, id),
-  ).catch(() => {});
+  syncRemove("snippets", id, firestoreDeleteSnippet);
 }
 
 // ── Store ──────────────────────────────────────────────────────────

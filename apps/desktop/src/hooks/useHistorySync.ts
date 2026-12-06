@@ -1,39 +1,54 @@
 import { useEffect } from "react";
 import { subscribeToSessions } from "../lib/firestore";
+import { loadLocalSessions, retryUploads } from "../lib/sessionUpload";
+import { dataOwner } from "../lib/pendingSync";
 import { useHistoryStore } from "../store/historyStore";
 import { useAuthStore } from "../store/authStore";
 import { isFirebaseConfigured } from "../lib/firebase";
 
 /**
- * useHistorySync — subscribe to Firestore sessions for the signed-in
- * user. Fires once with all historical sessions (newest-first), then
- * updates in real-time as new sessions are written.
+ * useHistorySync — fill History.
  *
- * Mounted in AppShell. Fires whenever the user changes (sign-in or
- * sign-out). On sign-out, clears the historyStore to remove personal
- * data from memory.
+ *   - At startup, the sessions kept on this PC (commands/sessions.rs).
+ *   - While signed in, the account's sessions from Firestore, live. Each
+ *     snapshot also retries sessions still waiting for their upload.
+ *   - On sign-out, lib/accountData removes the cloud sessions from the
+ *     screen; the ones kept on this PC stay.
  */
 export function useHistorySync() {
-  const setAll = useHistoryStore((s) => s.setAll);
-  const user = useAuthStore((s) => s.user);
+  const uid = useAuthStore((s) => (s.status === "signed-in" ? (s.user?.uid ?? null) : null));
   const status = useAuthStore((s) => s.status);
+  const remoteLimit = useHistoryStore((s) => s.remoteLimit);
 
   useEffect(() => {
-    // Only subscribe when signed in + Firestore is configured.
-    if (!isFirebaseConfigured || status !== "signed-in" || !user?.uid) {
-      // If not signed in, leave whatever is in the store (in-session
-      // dictations from useSessionSave) — don't wipe it.
-      return;
-    }
-
-    const unsubscribe = subscribeToSessions(user.uid, (sessions) => {
-      setAll(sessions);
+    let cancelled = false;
+    void loadLocalSessions().then((entries) => {
+      if (cancelled) return;
+      useHistoryStore.getState().setLocal(entries);
+      const { user, status: now } = useAuthStore.getState();
+      if (now === "signed-in" && user?.uid && dataOwner() === user.uid) retryUploads(user.uid);
     });
-
     return () => {
-      unsubscribe();
-      // When user signs out, clear personal session data from memory.
-      // The store will be empty until the next sign-in.
+      cancelled = true;
     };
-  }, [user, status, setAll]);
+  }, []);
+
+  useEffect(() => {
+    // Signed out or no Firebase: History shows only this PC's sessions.
+    if (status === "signed-out" || status === "unconfigured") {
+      if (!useHistoryStore.getState().hydrated) useHistoryStore.getState().setRemote([]);
+    }
+    if (!isFirebaseConfigured || !uid) return;
+
+    const unsubscribe = subscribeToSessions(
+      uid,
+      (sessions) => {
+        if (useAuthStore.getState().deleting || dataOwner() !== uid) return;
+        useHistoryStore.getState().setRemote(sessions);
+        retryUploads(uid);
+      },
+      remoteLimit,
+    );
+    return () => unsubscribe();
+  }, [uid, status, remoteLimit]);
 }

@@ -10,6 +10,8 @@ import {
   deleteAppIcon as firestoreDeleteAppIcon,
 } from "../lib/firestore";
 import { deleteCloudAudio } from "../lib/cloudDeletion";
+import { forgetCachedSession } from "../lib/allSessions";
+import Button from "../components/shared/Button";
 import { trackSync } from "../store/syncLogStore";
 import HistoryControls from "../components/history/HistoryControls";
 import HistoryList from "../components/history/HistoryList";
@@ -35,6 +37,11 @@ import type { AppOption } from "../components/history/AppFilter";
 export default function HistoryPage() {
   const sessions = useHistoryStore((s) => s.sessions);
   const localDeleteSession = useHistoryStore((s) => s.deleteSession);
+  // The cloud returned a full page, so older sessions may exist.
+  const moreAvailable = useHistoryStore(
+    (s) => s.remote.length >= s.remoteLimit,
+  );
+  const loadOlder = useHistoryStore((s) => s.loadOlder);
   const modes = useModesStore((s) => s.modes);
   // Deduped icons keyed by app name. On sign-in this hydrates from
   // Firestore via useAppIconsSync; otherwise it fills as the user
@@ -134,9 +141,15 @@ export default function HistoryPage() {
 
     // 1. Local delete — instant UI feedback.
     localDeleteSession(id);
+    forgetCachedSession(id);
 
-    // 2. Delete the local WAV through the path-constrained Rust command.
-    //    Missing files are treated as already deleted.
+    // 2. Delete the local recording. By session id, because the file's
+    //    path is only known in memory for sessions made since PoPo
+    //    started; older ones kept their file on disk.
+    invoke("cmd_delete_session_audio", { id }).catch((error) => {
+      // eslint-disable-next-line no-console
+      console.warn("[popo] local audio deletion failed:", error);
+    });
     if (victim?.audioStoragePath) {
       invoke("cmd_delete_audio_file", {
         path: victim.audioStoragePath,
@@ -239,6 +252,7 @@ export default function HistoryPage() {
 
         <HistoryControls
           totalCount={totalCount}
+          moreAvailable={moreAvailable}
           filteredCount={filteredCount}
           query={query}
           onQueryChange={setQuery}
@@ -288,6 +302,19 @@ export default function HistoryPage() {
             onSectionInView={setCurrentSection}
             scrollRoot={scrollRef}
           />
+        )}
+        {moreAvailable && !showEmpty && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              paddingTop: "var(--sp-6)",
+            }}
+          >
+            <Button variant="subtle" onClick={loadOlder}>
+              Show older sessions
+            </Button>
+          </div>
         )}
       </div>
     </div>

@@ -168,22 +168,14 @@ export default function QuickSwitcherPage() {
       // reaching for a quick override should not change what tomorrow
       // looks like. Settings -> Formatting mode remains the one place that
       // changes your default.
+      //
+      // Nor the legacy `auto_format_prompt`: that is the default mode's
+      // prompt, and overwriting it here outlived the one dictation.
       try {
         await invoke("cmd_set_pending_forced_mode", { modeId: next });
       } catch (error) {
         // eslint-disable-next-line no-console
         console.warn("[popo] cmd_set_pending_forced_mode failed:", error);
-      }
-
-      const systemPrompt =
-        useModesStore
-          .getState()
-          .modes.find((candidate) => candidate.id === next)?.systemPrompt ?? "";
-      try {
-        await invoke("cmd_set_auto_format_prompt", { prompt: systemPrompt });
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.warn("[popo] cmd_set_auto_format_prompt failed:", error);
       }
 
       try {

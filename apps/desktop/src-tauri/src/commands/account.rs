@@ -105,6 +105,20 @@ pub async fn cmd_clear_local_user_data(
         }
     }
 
+    // 1b2. Saved dictation settings: snippets, mode prompts, dictionary.
+    if let Ok(path) = crate::commands::engine_snapshot::snapshot_path(&app) {
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // 1c. Sessions kept on this PC (commands/sessions.rs).
+    if let Ok(dir) = crate::commands::sessions::local_sessions_dir(&app) {
+        if dir.exists() {
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                tracing::warn!("cmd_clear_local_user_data: failed to delete local sessions: {e}");
+            }
+        }
+    }
+
     // 2. GCP/Gemini config in PopoState and on disk. The external
     // service-account JSON selected by the user is never touched.
     if let Ok(mut guard) = state.inner().gcp.lock() {

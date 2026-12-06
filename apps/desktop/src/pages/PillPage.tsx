@@ -5,6 +5,7 @@ import PillOverlay from "../components/pill/PillOverlay";
 import AppIconBubble from "../components/pill/AppIconBubble";
 import ErrorTooltip from "../components/pill/ErrorTooltip";
 import FirstRunHint from "../components/pill/FirstRunHint";
+import ModeChip from "../components/pill/ModeChip";
 import { usePillEvents } from "../hooks/usePillEvents";
 import { usePillDemo } from "../hooks/usePillDemo";
 import { usePillSound } from "../hooks/usePillSound";
@@ -221,6 +222,7 @@ export default function PillPage() {
       <div style={{ pointerEvents: "auto" }}>
         <ErrorTooltip />
       </div>
+      <ModeChip />
       <div
         style={{
           pointerEvents: "auto",

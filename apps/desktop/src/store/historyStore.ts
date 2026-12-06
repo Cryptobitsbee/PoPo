@@ -1,92 +1,167 @@
 import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
 import type { Session } from "@popo/shared-types";
 
 /**
- * historyStore — cache of sessions (dictation records) for the main UI.
+ * historyStore — the sessions History, Stats and Export show.
  *
- * Session 9 (Phase 4 [13]) extracted `modes` out of this store into
- * `modesStore`. History is a read-only log of past dictations; modes
- * are separate user-editable entities. Consumers that need both
- * datasets compose them in the page (see HistoryPage.tsx).
+ * Two sources, merged into `sessions` (newest first, one row per id):
  *
- * Hydration: `useSessionSave` prepends on every dictation (local,
- * instant). `useHistorySync` subscribes to Firestore and calls
- * `setAll()` whenever the remote changes, providing cross-device
- * sync + cross-session persistence. No synthetic data anymore.
+ *   - `remote`: the signed-in account's sessions from Firestore
+ *     (hooks/useHistorySync). Cleared on sign-out.
+ *   - `local`: sessions kept on this PC (commands/sessions.rs), because
+ *     they were dictated signed out or with "Keep sessions local" on
+ *     (`upload: false`), or are waiting for their first upload
+ *     (`upload: true`, hooks/useSessionSave). These survive restarts;
+ *     before, they lived only in memory and vanished.
  *
- * Selection state (which row is currently expanded / preview) lives in
- * component-local state (HistoryPage) — it's purely UI and shouldn't
- * bleed into other surfaces.
- *
- * Both `setAll` and `appendSessions` dedupe by `session.id` before
- * committing state. This is a defense-in-depth guarantee: even if
- * upstream ever sends a duplicate (double-fired Tauri listener, a
- * Firestore optimistic-then-server snapshot sequence, or a merge of
- * in-memory + remote that overlaps), the UI can never show the same
- * session twice. Without this, React keyed the duplicate by id and
- * rendered two rows — one interactive, the second inert because
- * React-reconciler reuses the first element's instance.
+ * A session in both shows the cloud copy. Local recording paths are kept
+ * in `audioPaths`, because a cloud snapshot replaces `remote` and would
+ * drop a path patched onto it.
  */
 
-function dedupById<T extends { id: string }>(items: T[]): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const item of items) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    out.push(item);
-  }
-  return out;
+/** A session kept on this PC. */
+export interface LocalSessionEntry {
+  session: Session;
+  /** The account it belongs to; null when dictated before any sign-in. */
+  owner: string | null;
+  /** True while it waits to be uploaded to `owner`'s history. */
+  upload: boolean;
 }
 
 interface HistoryStore {
   sessions: Session[];
-  /** True once seed data has been loaded (or real data arrives). */
+  remote: Session[];
+  local: Record<string, LocalSessionEntry>;
+  audioPaths: Record<string, string>;
+  /** True once the cloud list (or, signed out, the local list) has loaded. */
   hydrated: boolean;
+  /** How many of the newest cloud sessions History loads. */
+  remoteLimit: number;
+  /** Load the next page of older cloud sessions. */
+  loadOlder: () => void;
 
-  setAll: (sessions: Session[]) => void;
+  /** Replace the cloud list (a Firestore snapshot, or [] on sign-out). */
+  setRemote: (sessions: Session[]) => void;
+  /** Replace the local list (startup). */
+  setLocal: (entries: LocalSessionEntry[]) => void;
+  /** Keep a new session on this PC (saved to disk). */
+  addLocal: (entry: LocalSessionEntry) => void;
+  /** Stop keeping a session locally, for example once it is uploaded. */
+  forgetLocal: (id: string) => void;
+  /** Delete a session from this PC's list and disk (not from the cloud). */
   deleteSession: (id: string) => void;
-  appendSessions: (s: Session[]) => void;
   updateSession: (id: string, patch: Partial<Session>) => void;
+  /** Empty everything in memory (account deletion). */
+  clearAll: () => void;
 }
 
-export const useHistoryStore = create<HistoryStore>((set) => ({
-  sessions: [],
-  hydrated: false,
+/** Cloud sessions History loads at a time. */
+export const HISTORY_PAGE = 200;
 
-  setAll: (sessions) => set({ sessions: dedupById(sessions), hydrated: true }),
+function merge(
+  remote: Session[],
+  local: Record<string, LocalSessionEntry>,
+  audioPaths: Record<string, string>,
+): Session[] {
+  const byId = new Map<string, Session>();
+  for (const session of remote) if (!byId.has(session.id)) byId.set(session.id, session);
+  for (const entry of Object.values(local)) {
+    if (!byId.has(entry.session.id)) byId.set(entry.session.id, entry.session);
+  }
+  return [...byId.values()]
+    .map((session) => {
+      const path = session.audioStoragePath ?? audioPaths[session.id];
+      return path && !session.audioStoragePath ? { ...session, audioStoragePath: path } : session;
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
 
-  deleteSession: (id) =>
-    set((state) => ({
-      sessions: state.sessions.filter((s) => s.id !== id),
-    })),
+function saveToDisk(entry: LocalSessionEntry): void {
+  invoke("cmd_local_sessions_save", { entry }).catch((error) => {
+    // eslint-disable-next-line no-console
+    console.warn("[popo] could not keep the session on this PC:", error);
+  });
+}
 
-  appendSessions: (batch) =>
-    set((state) => {
-      // Drop any incoming sessions whose id is already in the store.
-      // This is what keeps the "listener fires twice" bug from ever
-      // producing visible duplicates, even while we hunt the root
-      // cause of the upstream re-fire.
-      const existing = new Set(state.sessions.map((s) => s.id));
-      const newOnes = batch.filter((s) => !existing.has(s.id));
-      if (newOnes.length === 0) return state;
-      // Keep the store newest-first. A live dictation is always the
-      // newest, so prepending used to be enough, but a recovered
-      // recording (ROADMAP #5) keeps its original start time and must
-      // land in its proper place, not on top. HistoryList relies on this
-      // order within each date bucket. Array.prototype.sort is stable,
-      // so equal timestamps keep their existing relative order.
-      return {
-        sessions: [...newOnes, ...state.sessions].sort(
-          (a, b) => b.createdAt - a.createdAt,
-        ),
-      };
-    }),
+function deleteFromDisk(id: string): void {
+  invoke("cmd_local_sessions_delete", { id }).catch((error) => {
+    // eslint-disable-next-line no-console
+    console.warn("[popo] could not delete the local session:", error);
+  });
+}
 
-  updateSession: (id, patch) =>
-    set((state) => ({
-      sessions: state.sessions.map((s) =>
-        s.id === id ? { ...s, ...patch } : s,
-      ),
-    })),
-}));
+export const useHistoryStore = create<HistoryStore>((set, get) => {
+  const commit = (patch: Partial<Pick<HistoryStore, "remote" | "local" | "audioPaths" | "hydrated">>) => {
+    const next = { ...get(), ...patch };
+    set({ ...patch, sessions: merge(next.remote, next.local, next.audioPaths) });
+  };
+
+  return {
+    sessions: [],
+    remote: [],
+    local: {},
+    audioPaths: {},
+    hydrated: false,
+    remoteLimit: HISTORY_PAGE,
+
+    loadOlder: () => set({ remoteLimit: get().remoteLimit + HISTORY_PAGE }),
+
+    setRemote: (sessions) => commit({ remote: sessions, hydrated: true }),
+
+    setLocal: (entries) => {
+      const local: Record<string, LocalSessionEntry> = {};
+      for (const entry of entries) {
+        if (entry?.session?.id) local[entry.session.id] = entry;
+      }
+      commit({ local });
+    },
+
+    addLocal: (entry) => {
+      saveToDisk(entry);
+      commit({ local: { ...get().local, [entry.session.id]: entry } });
+    },
+
+    forgetLocal: (id) => {
+      if (!get().local[id]) return;
+      deleteFromDisk(id);
+      const local = { ...get().local };
+      delete local[id];
+      commit({ local });
+    },
+
+    deleteSession: (id) => {
+      deleteFromDisk(id);
+      const local = { ...get().local };
+      delete local[id];
+      const audioPaths = { ...get().audioPaths };
+      delete audioPaths[id];
+      commit({ remote: get().remote.filter((s) => s.id !== id), local, audioPaths });
+    },
+
+    updateSession: (id, patch) => {
+      const state = get();
+      const remote = state.remote.map((s) => (s.id === id ? { ...s, ...patch } : s));
+      const local = { ...state.local };
+      const entry = local[id];
+      if (entry) {
+        local[id] = { ...entry, session: { ...entry.session, ...patch } };
+        saveToDisk(local[id]);
+      }
+      const audioPaths = patch.audioStoragePath
+        ? { ...state.audioPaths, [id]: patch.audioStoragePath }
+        : state.audioPaths;
+      commit({ remote, local, audioPaths });
+    },
+
+    clearAll: () =>
+      set({
+        sessions: [],
+        remote: [],
+        local: {},
+        audioPaths: {},
+        hydrated: true,
+        remoteLimit: HISTORY_PAGE,
+      }),
+  };
+});

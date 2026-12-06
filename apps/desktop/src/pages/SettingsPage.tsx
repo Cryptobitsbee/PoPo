@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   User,
@@ -11,13 +11,20 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { MicDevice } from "@popo/shared-types";
 import { useSettingsStore } from "../store/settingsStore";
+import { useHotkeyStatusStore } from "../store/hotkeyStatusStore";
+import { applyStartAtLogin } from "../lib/startAtLogin";
 import { useAuthStore } from "../store/authStore";
-import { useHistoryStore } from "../store/historyStore";
+import { allSessionsNow } from "../lib/allSessions";
 import { signInWithGoogle, signOut as fbSignOut } from "../lib/firebase";
 import { useModesStore } from "../store/modesStore";
 import PageShell from "../components/layout/PageShell";
 import SettingsGroup from "../components/settings/SettingsGroup";
 import SettingRow from "../components/settings/SettingRow";
+import SettingsTabs, {
+  panelId,
+  tabId,
+  type SettingsTab,
+} from "../components/settings/SettingsTabs";
 import GCPSetup from "../components/settings/GCPSetup";
 import GeminiSetup from "../components/settings/GeminiSetup";
 import CloudHint from "../components/settings/CloudHint";
@@ -185,7 +192,37 @@ const SILENCE_OPTIONS = [
   { value: "8", label: "8 seconds" },
 ];
 
+type SettingsTabId = "dictation" | "formatting" | "cloud" | "privacy" | "general";
+
+const TAB_KEY = "popo:settings-tab";
+const TAB_IDS: SettingsTabId[] = ["dictation", "formatting", "cloud", "privacy", "general"];
+
+/** The tab open last in this session, so coming back to Settings keeps your place. */
+function initialTab(): SettingsTabId {
+  try {
+    const saved = sessionStorage.getItem(TAB_KEY) as SettingsTabId | null;
+    return saved && TAB_IDS.includes(saved) ? saved : "dictation";
+  } catch {
+    return "dictation";
+  }
+}
+
+function rememberTab(id: SettingsTabId): void {
+  try {
+    sessionStorage.setItem(TAB_KEY, id);
+  } catch {
+    // ignore
+  }
+}
+
 export default function SettingsPage() {
+  const [tab, setTab] = useState<SettingsTabId>(initialTab);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const selectTab = (next: SettingsTabId) => {
+    setTab(next);
+    rememberTab(next);
+    bodyRef.current?.scrollTo({ top: 0 });
+  };
   const settings = useSettingsStore((s) => s.settings);
   const update = useSettingsStore((s) => s.update);
   const gcp = useSettingsStore((s) => s.gcp);
@@ -201,27 +238,11 @@ export default function SettingsPage() {
     invoke<MicDevice[]>("cmd_list_mics")
       .then((list) => {
         if (!cancelled && Array.isArray(list) && list.length > 0) {
+          // A chosen mic that isn't connected right now stays chosen:
+          // earbuds that are off are not a reason to forget them. Rust
+          // records from the Windows default until they are back, and
+          // the row's hint says so.
           setMicDevices(list);
-          // Stale-selection guard (Session 42 bug fix). If the user
-          // picked a specific mic earlier (e.g. earphones) and that
-          // device is no longer connected, the dropdown would keep
-          // displaying the disconnected name and Rust would silently
-          // fall back to the system default. The user couldn't see
-          // the discrepancy. Auto-reset to system default in that
-          // case so the UI tells the truth: nothing's pinned.
-          const currentId = useSettingsStore.getState().settings.micDeviceId;
-          if (currentId) {
-            const stillPresent = list.some(
-              (d) => d.id !== "" && d.id === currentId,
-            );
-            if (!stillPresent) {
-              // eslint-disable-next-line no-console
-              console.warn(
-                `[popo] selected mic "${currentId}" not connected; resetting to system default`,
-              );
-              useSettingsStore.getState().update({ micDeviceId: null });
-            }
-          }
         }
       })
       .catch((e) => {
@@ -237,6 +258,11 @@ export default function SettingsPage() {
   // a new combo (unparseable or registration conflict). Cleared when
   // the user picks a different hotkey.
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+  // Set when the saved shortcut was refused at start-up or after sync.
+  const savedHotkeyError = useHotkeyStatusStore((s) => s.error);
+  const [startAtLoginError, setStartAtLoginError] = useState<string | null>(
+    null,
+  );
 
   // ── Check for updates button (System group) ──
   // Rust picks the page: the Microsoft Store listing for a Store
@@ -280,7 +306,8 @@ export default function SettingsPage() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const sessions = useHistoryStore.getState().sessions;
+      // Every session, including those older than History has loaded.
+      const sessions = await allSessionsNow();
       if (sessions.length === 0) {
         alert("No sessions to export yet.");
         setExporting(false);
@@ -292,7 +319,7 @@ export default function SettingsPage() {
       // approved .json/.txt extension and performs the write itself.
       const payload = {
         exportedAt: new Date().toISOString(),
-        appVersion: "0.1.0",
+        appVersion: "0.2.0",
         sessionCount: sessions.length,
         sessions: sessions.map((s) => ({
           id: s.id,
@@ -339,17 +366,14 @@ export default function SettingsPage() {
 
   // When the user changes the language in the Transcription group,
   // immediately tell Rust so the next dictation uses the right locale.
-  const handleLanguageChange = (language: string) => {
-    update({ language });
-    invoke("cmd_update_language", { languageCode: language }).catch((e) =>
-      console.warn("[popo] cmd_update_language failed:", e),
-    );
-  };
+  // useApplySettingsToRust sends the language to Rust.
+  const handleLanguageChange = (language: string) => update({ language });
 
   const handleHotkeyChange = async (hotkey: string) => {
     setHotkeyError(null);
     try {
       await invoke("cmd_set_hotkey", { hotkey });
+      useHotkeyStatusStore.getState().setError(null);
       update({ hotkey });
     } catch (e) {
       setHotkeyError(String(e));
@@ -382,9 +406,29 @@ export default function SettingsPage() {
     ? modes.map((m) => ({ value: m.id, label: m.name }))
     : [{ value: "mode-auto", label: "Auto" }];
 
+  // Settings is split into tabs, each short enough to read at a glance.
+  // Every panel stays mounted (hidden when not selected), so the Google
+  // Cloud setup's effects and any result on screen behave as before.
+  const gcpReady = Boolean(gcp.serviceAccountJsonPath && gcp.projectId.trim());
+  const tabs: SettingsTab<SettingsTabId>[] = [
+    { id: "dictation", label: "Dictation" },
+    { id: "formatting", label: "AI formatting" },
+    { id: "cloud", label: "Google Cloud", note: gcpReady ? undefined : "Not set up" },
+    { id: "privacy", label: "Privacy & account" },
+    { id: "general", label: "General" },
+  ];
+
+  const panel = (id: SettingsTabId) => ({
+    role: "tabpanel" as const,
+    id: panelId(id),
+    "aria-labelledby": tabId(id),
+    hidden: tab !== id,
+  });
+
   return (
     <PageShell
       maxWidth={680}
+      bodyRef={bodyRef}
       header={
         <>
       <h1
@@ -399,23 +443,23 @@ export default function SettingsPage() {
       >
         Settings
       </h1>
+      <SettingsTabs tabs={tabs} value={tab} onChange={selectTab} />
         </>
       }
     >
-
-      {/* ── RECORDING ────────────────────────────── */}
-      <SettingsGroup label="Recording" first>
+      {/* ── DICTATION ──────────────────────────── */}
+      <div {...panel("dictation")}>
+        <SettingsGroup label="Recording" first>
         <SettingRow
           label="Hotkey"
           description={
-            hotkeyError
-              ? `Rejected: ${hotkeyError}`
+            (hotkeyError ?? savedHotkeyError)
+              ? `Rejected: ${hotkeyError ?? savedHotkeyError}`
               : "Hold anywhere. Release to paste."
           }
         >
           <HotkeyInput value={settings.hotkey} onChange={handleHotkeyChange} />
         </SettingRow>
-
         <SettingRow label="Mode" description="Hold to talk, or tap to toggle.">
           <SegmentedControl
             value={settings.recordingMode}
@@ -427,7 +471,6 @@ export default function SettingsPage() {
             aria-label="Recording mode"
           />
         </SettingRow>
-
         <SettingRow
           label="Microphone"
           hint={(() => {
@@ -437,7 +480,7 @@ export default function SettingsPage() {
               );
               return picked
                 ? `Capturing from ${picked.name}.`
-                : `Selected mic isn't connected — will fall back to ${systemDefaultResolvedName ?? "system default"}.`;
+                : `Selected mic isn't connected. PoPo records from ${systemDefaultResolvedName ?? "the Windows default"} until it's back.`;
             }
             return systemDefaultResolvedName
               ? `System default — capturing from ${systemDefaultResolvedName}.`
@@ -452,11 +495,9 @@ export default function SettingsPage() {
             minWidth={240}
           />
         </SettingRow>
-
         <SettingRow
           label="Silence timeout"
           description="Auto-stops Toggle mode after this much silence."
-          last
         >
           <Select
             value={String(settings.silenceDetectionSeconds)}
@@ -466,10 +507,6 @@ export default function SettingsPage() {
             minWidth={140}
           />
         </SettingRow>
-      </SettingsGroup>
-
-      {/* ── TRANSCRIPTION ────────────────────── */}
-      <SettingsGroup label="Transcription">
         <SettingRow
           label="Language"
           description={
@@ -477,6 +514,7 @@ export default function SettingsPage() {
               ? "Detected automatically."
               : "Only this language."
           }
+          last
         >
           <Select
             value={settings.language}
@@ -485,7 +523,30 @@ export default function SettingsPage() {
             aria-label="Language"
           />
         </SettingRow>
+        </SettingsGroup>
 
+        <SettingsGroup label="Paste">
+        <SettingRow
+          label="Leave on clipboard"
+          description="Keep the transcript copied after pasting."
+        >
+          <Toggle
+            checked={!settings.restoreClipboard}
+            onChange={(keep) => update({ restoreClipboard: !keep })}
+            label="Leave on clipboard"
+          />
+        </SettingRow>
+        {/* Per-app paste keystroke overrides. Renders its own full-
+            width block (label + list + add button) directly inside the
+            group — see GCPSetup for the same "unwrapped" pattern. */}
+        <PasteOverridesEditor />
+        </SettingsGroup>
+
+      </div>
+
+      {/* ── AI FORMATTING ──────────────────────── */}
+      <div {...panel("formatting")}>
+        <SettingsGroup first>
         <SettingRow
           label="Auto-format"
           hint={
@@ -493,11 +554,11 @@ export default function SettingsPage() {
               ? gcp.geminiProvider === "vertex"
                 ? gcp.serviceAccountJsonPath && gcp.projectId.trim()
                   ? "On. Each transcript is polished through Gemini 3.5 Flash-Lite on Vertex AI using the active mode's prompt. The selected GCP JSON must remain available."
-                  : "On, but Vertex AI needs a valid GCP service-account path and project ID below."
+                  : "On, but Vertex AI needs your Google Cloud key. Set it up in the Google Cloud tab."
                 : gcp.geminiApiKey
                   ? "On. Each transcript is polished through Gemini 3.5 Flash-Lite on AI Studio using the active mode's prompt."
-                  : "On, but no AI Studio API key is set yet. Add one below or switch the provider to Vertex AI."
-              : "Off. Transcripts paste exactly as spoken. Modes, app bindings, mode hotkeys, and Gemini polish are all bypassed."
+                  : "On, but no AI Studio API key is set yet, so modes other than Auto fall back to Auto. Add a key below or switch the provider to Vertex AI."
+              : "Off. Transcripts paste as spoken, with no AI cleanup. Modes, app rules and mode shortcuts don't apply; snippets still expand."
           }
         >
           <Toggle
@@ -506,7 +567,6 @@ export default function SettingsPage() {
             label="Auto-format"
           />
         </SettingRow>
-
         {settings.autoFormat && (
           <SettingRow
             label="Formatting mode"
@@ -526,36 +586,32 @@ export default function SettingsPage() {
             single connection test. Lives in its own component so the
             rows stay tidy and the Vertex setup guide has a home. */}
         {settings.autoFormat && <GeminiSetup />}
-      </SettingsGroup>
+        </SettingsGroup>
+      </div>
 
-      {/* ── PASTE ──────────────────────────────── */}
-      <SettingsGroup label="Paste">
-        <SettingRow
-          label="Leave on clipboard"
-          description="Keep the transcript copied after pasting."
-        >
-          <Toggle
-            checked={!settings.restoreClipboard}
-            onChange={(keep) => update({ restoreClipboard: !keep })}
-            label="Leave on clipboard"
-          />
-        </SettingRow>
-        {/* Per-app paste keystroke overrides. Renders its own full-
-            width block (label + list + add button) directly inside the
-            group — see GCPSetup for the same "unwrapped" pattern. */}
-        <PasteOverridesEditor />
-      </SettingsGroup>
+      {/* ── GOOGLE CLOUD ───────────────────────── */}
+      <div {...panel("cloud")}>
+        <SettingsGroup first>
+          <GCPSetup />
+        </SettingsGroup>
+      </div>
 
-      {/* ── PRIVACY ──────────────────────────── */}
-      <SettingsGroup label="Privacy">
+      {/* ── PRIVACY & ACCOUNT ──────────────────── */}
+      <div {...panel("privacy")}>
+        <SettingsGroup label="Privacy" first>
         <SettingRow
           label="Store audio"
           description={
             <>
-              Save the recording with each transcript.
+              Save the recording with each transcript. Turning this off
+              keeps recordings you already have.
               <CloudHint
                 when="signed-in"
-                inlineNote="Also backed up to your Google account."
+                inlineNote={
+                  settings.privacyMode
+                    ? "Kept on this PC only, because Keep sessions local is on."
+                    : "Also backed up to your Google account."
+                }
                 signedOutNote="Local only. Sign in to back up."
               />
             </>
@@ -567,10 +623,20 @@ export default function SettingsPage() {
             label="Store audio"
           />
         </SettingRow>
-
+        <SettingRow
+          label="Keep sessions local"
+          hint="Don't sync transcripts or recordings to the cloud. Settings, modes, snippets and the dictionary still sync."
+        >
+          <Toggle
+            checked={settings.privacyMode}
+            onChange={(privacyMode) => update({ privacyMode })}
+            label="Privacy mode"
+          />
+        </SettingRow>
         <SettingRow
           label="Export history"
           hint="Save all your session transcripts as a JSON file. Useful for backup or migrating to another app."
+          last
         >
           <Button
             variant="subtle"
@@ -581,45 +647,44 @@ export default function SettingsPage() {
             {exporting ? "Exporting\u2026" : "Export\u2026"}
           </Button>
         </SettingRow>
+        </SettingsGroup>
 
+        <SettingsGroup label="Account">
+        <AccountRow />
+        {/* Danger zone renders below the account row as a full-width
+            block. Hides itself when the user is signed out. */}
+        <AccountDangerZone />
+        </SettingsGroup>
+      </div>
+
+      {/* ── GENERAL ────────────────────────────── */}
+      <div {...panel("general")}>
+        <SettingsGroup first>
         <SettingRow
-          label="Keep sessions local"
-          hint="Don't sync transcripts to the cloud. Settings and modes still sync."
-          last
+          label="Start at login"
+          description={
+            startAtLoginError
+              ? `Couldn't change this: ${startAtLoginError}`
+              : "Launch popo with Windows."
+          }
         >
           <Toggle
-            checked={settings.privacyMode}
-            onChange={(privacyMode) => update({ privacyMode })}
-            label="Privacy mode"
+            checked={settings.startAtLogin}
+            onChange={(startAtLogin) => {
+              void applyStartAtLogin(startAtLogin).then(setStartAtLoginError);
+            }}
+            label="Start at login"
           />
         </SettingRow>
-      </SettingsGroup>
 
-      {/* ── SOUND ───────────────────────────────── */}
-      <SettingsGroup label="Sound">
         <SettingRow
           label="Sound effects"
           description="Ping on record, chime on paste."
-          last
         >
           <Toggle
             checked={settings.soundEffects}
             onChange={(soundEffects) => update({ soundEffects })}
             label="Sound effects"
-          />
-        </SettingRow>
-      </SettingsGroup>
-
-      {/* ── SYSTEM ───────────────────────────────── */}
-      <SettingsGroup label="System">
-        <SettingRow
-          label="Start at login"
-          description="Launch popo with Windows."
-        >
-          <Toggle
-            checked={settings.startAtLogin}
-            onChange={(startAtLogin) => update({ startAtLogin })}
-            label="Start at login"
           />
         </SettingRow>
 
@@ -661,20 +726,8 @@ export default function SettingsPage() {
             Report
           </Button>
         </SettingRow>
-      </SettingsGroup>
-
-      {/* ── GCP SETUP ─────────────────────────────────────────────── */}
-      <SettingsGroup label="GCP setup">
-        <GCPSetup />
-      </SettingsGroup>
-
-      {/* ── ACCOUNT ───────────────────────────────────────────────── */}
-      <SettingsGroup label="Account">
-        <AccountRow />
-        {/* Danger zone renders below the account row as a full-width
-            block. Hides itself when the user is signed out. */}
-        <AccountDangerZone />
-      </SettingsGroup>
+        </SettingsGroup>
+      </div>
 
       {/* Bottom breathing room so last row doesn't hug the viewport bottom */}
       <div style={{ height: "var(--sp-12)" }} />
