@@ -1,4 +1,4 @@
-PoPo 0.1.0 for Windows: third-party software notices
+PoPo 0.2.0 for Windows: third-party software notices
 ==============================================================================
 
 PoPo is licensed under the Apache License, Version 2.0. See LICENSE.
@@ -8620,7 +8620,7 @@ specific language governing permissions and limitations under the License.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-  websocket-driver 0.7.5  <https://github.com/faye/websocket-driver-node>
+  websocket-driver 0.8.3  <https://github.com/faye/websocket-driver-node>
 
 Copyright 2010-2026 James Coglan
 
@@ -8639,9 +8639,9 @@ specific language governing permissions and limitations under the License.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-  websocket-extensions 0.1.4  <http://github.com/faye/websocket-extensions-node>
+  websocket-extensions 0.3.0  <http://github.com/faye/websocket-extensions-node>
 
-Copyright 2014-2020 James Coglan
+Copyright 2014-2026 James Coglan
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use
 this file except in compliance with the License. You may obtain a copy of the
