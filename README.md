@@ -5,13 +5,14 @@
   <img src="docs/assets/logo-light.png" alt="PoPo" width="220">
 </picture>
 
-<h3>Voice dictation for Windows</h3>
+<h3>Voice typing for Windows</h3>
 
-<p>Hold a hotkey, speak, and your words appear at the cursor, in any app.</p>
+<p>Hold a hotkey, talk, and let go. Your words appear at the cursor, in any app.</p>
 
 [![Latest release](https://img.shields.io/github/v/release/Cryptobitsbee/PoPo?include_prereleases&label=release&color=0d0d0d)](https://github.com/Cryptobitsbee/PoPo/releases)
 [![CI](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0d0d0d)](#installation)
+[![License](https://img.shields.io/badge/license-Apache%202.0-0d0d0d)](LICENSE)
 
 <a href="https://apps.microsoft.com/detail/9MVFK1RFMD2X">
   <picture>
@@ -27,30 +28,46 @@
 <br>
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="The PoPo History page, listing recent dictations in Slack, Outlook, VS Code and Notion" width="880">
+  <img src="docs/assets/marketing/v2/github/01-cover.png" alt="Hold. Talk. Let go. A spoken sentence with 'um so' and 'thursday, sorry' crossed out becomes the typed sentence 'Can we move the review to Friday?'" width="880">
 </p>
 
 ## Highlights
 
-- **Works in every app.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, speak, release. The text is pasted where your cursor is, whether that's an email, a code editor or a chat.
+- **Works in every app.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, speak, and let go. The text is pasted where your cursor is: an email, a chat, a document or a code editor.
+- **Clean text.** Filler words drop out, spoken corrections ("Thursday, sorry, Friday") are applied, and lists come out as lists.
+- **A mode for every app.** *Auto*, *Casual*, *Professional*, *Email*, *Code* or your own prompt. Tie a mode to an app, and a small label above the pill shows which mode is in use.
 - **86 languages**, detected automatically, including switching mid-sentence.
 - **Long dictations.** Up to two hours in one go, with the text ready about a second after you let go.
-- **Modes.** *Auto* removes filler words and fixes punctuation as it transcribes. *Email*, *Code*, *Professional* and your own prompts reformat the text, and each mode can be tied to an app.
-- **Dictionary and snippets** for names, jargon and text you type often. PoPo suggests words you keep correcting.
-- **Nothing is lost.** A crash-safe copy of every dictation means a closed app or a dropped connection can be recovered from History.
-- **Private.** Audio goes from your machine to your own Google Cloud project. No analytics, no PoPo servers, and the microphone is only on while you dictate.
+- **Shortcuts you can say.** Snippets turn a short phrase into full text, and the dictionary keeps names and terms spelled your way.
+- **Nothing is lost.** A crash-safe copy of every dictation can be recovered from History, and changes made offline sync when you're back online.
+- **Private, with no subscription.** PoPo is free and open source. Audio goes from your PC to your own Google Cloud project, which Google bills at about **$0.009 per minute** of speech. No analytics, no PoPo servers.
 
-<p align="center">
-  <img src="docs/assets/pill.png" alt="The PoPo pill at the bottom of the screen, showing a live waveform while listening" width="560">
-  <br>
-  <sub>While you speak, a small pill at the bottom of the screen shows that PoPo is listening.</sub>
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/02-apps.png" alt="Speak into any app: messages typed into Outlook, Slack and VS Code"></td>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/03-cleanup.png" alt="Clean text, every time: an Outlook email with a numbered list, written by voice"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/04-modes.png" alt="A mode for every app: one sentence formatted as Casual in Slack, Professional in Word and Code in VS Code"></td>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/05-languages.png" alt="85+ languages, with auto-detect"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/06-snippets.png" alt="Shortcuts you can say: 'my address' becomes the full office address"></td>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/07-history.png" alt="Find anything you said: the History page with dictations from Slack, Outlook and VS Code"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/08-privacy.png" alt="Your data stays yours: Keep sessions local, Store audio and Export history settings"></td>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/09-cost.png" alt="No subscription: PoPo is free, and speech costs about $0.009 a minute in your own Google Cloud"></td>
+  </tr>
+</table>
 
 ## Installation
 
 **Windows 11: [get PoPo from the Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X).** Microsoft signs it, so Windows shows no warning, and the Store keeps PoPo up to date.
 
-**Windows 10, or without the Store:** download the installer from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. Setup installs PoPo for the current user, with no administrator rights needed, then starts it. The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**, after checking the file's SHA-256 against the one in the release notes.
+**Windows 10, or without the Store:** download `PoPo_<version>_x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. Setup installs PoPo for the current user, with no administrator rights needed, then starts it. Running a newer Setup updates PoPo in place and keeps your settings.
+
+The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**, after checking the file's SHA-256 against the one in the release notes.
 
 Install one or the other. Both share PoPo's single-instance lock, so only one copy runs at a time.
 
@@ -60,34 +77,13 @@ Install one or the other. Both share PoPo's single-instance lock, so only one co
 
 When PoPo first opens, a short setup assistant walks you through it:
 
-1. **Connect Google Cloud.** Choose your service-account key file; PoPo fills in the project ID from it and checks the key with Google. The assistant links each console step if you don't have a key yet. Transcription is billed to you by Google at about **$0.009 per minute** of speech.
+1. **Connect Google Cloud.** Choose your service-account key file; PoPo fills in the project ID from it and checks the key with Google. The assistant links each console step if you don't have a key yet.
 2. **Try it.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, say a sentence, and let go. The text appears in a box on the page, the same way it does in any other app.
 3. **Finish.** Choose whether PoPo starts with Windows, and optionally sign in with Google to sync across machines.
 
-Everything in the assistant is also in **Settings**, so you can skip it and come back later.
+Everything in the assistant is also in **Settings**, grouped into five tabs: Dictation, AI formatting, Google Cloud, Privacy & account, and General.
 
 The [user guide](docs/USER_GUIDE.md) covers every setting, the Quick Switcher, recovery and troubleshooting.
-
-## Screenshots
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/assets/screenshots/modes.png" alt="Modes page"></td>
-    <td width="50%"><img src="docs/assets/screenshots/dictionary.png" alt="Dictionary page with a suggested word"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Modes</sub></td>
-    <td align="center"><sub>Dictionary, with a word suggested from your corrections</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/assets/screenshots/snippets.png" alt="Snippets page"></td>
-    <td width="50%"><img src="docs/assets/screenshots/stats.png" alt="Stats page"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Snippets</sub></td>
-    <td align="center"><sub>Stats</sub></td>
-  </tr>
-</table>
 
 ## How it works
 
@@ -109,11 +105,11 @@ pnpm dev      # run with hot reload
 pnpm build    # build the installer
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for tests and conventions, and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md) to use your own Firebase project for sync.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for tests and conventions, and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md) to use your own Firebase project for sync. The images above are generated from the app's real interface with demo data by [`scripts/marketing/build.mjs`](scripts/marketing/build.mjs).
 
 ## Privacy
 
-PoPo has no analytics, advertising or crash-reporting SDKs, and no server of its own. Audio is sent only to your Google Cloud project, and only while you dictate. Sign-in and sync are optional, and recordings are kept only if you turn on **Store audio**. **Settings → Account → Delete all my data** removes everything. Details are in [`PRIVACY.md`](PRIVACY.md).
+PoPo has no analytics, advertising or crash-reporting SDKs, and no server of its own. Audio is sent only to your Google Cloud project, and only while you dictate. Sign-in and sync are optional, and recordings are kept only if you turn on **Store audio**. **Settings → Privacy & account → Delete all my data** removes everything. Details are in [`PRIVACY.md`](PRIVACY.md).
 
 ## Contributing
 
@@ -124,3 +120,5 @@ Bug reports, fixes and ideas are welcome. Please read [`CONTRIBUTING.md`](CONTRI
 PoPo is licensed under the [Apache License 2.0](LICENSE). The installer also contains open-source components under their own licenses, listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
 
 The license does not grant use of the PoPo name or logo (section 6), so please give a modified version you distribute a different name.
+
+App names and logos shown in the images belong to their owners and are used only to name the apps PoPo types into.

@@ -20,7 +20,7 @@ and audio goes from your machine straight to Google.
 
 The setup assistant that opens after installing does this in its **Google
 Cloud** step, and lists the console pages below. You can also do it later
-in **Settings → GCP Setup**, which has a step-by-step wizard.
+in **Settings → Google Cloud**, which has a step-by-step wizard.
 
 1. Create a project, or pick an existing one. Billing must be enabled.
 2. Enable the **Vertex AI API** (`aiplatform.googleapis.com`). It covers
@@ -43,15 +43,15 @@ instead of failing silently.
 
 **Push to talk** (default) records while you hold the hotkey. **Toggle**
 starts on one press and stops on the next, or after a stretch of silence
-you set in **Settings → Recording**. Press **Esc** to cancel a dictation.
-You can change the hotkey in **Settings → Recording → Hotkey**.
+you set in **Settings → Dictation**. Press **Esc** to cancel a dictation.
+You can change the hotkey in **Settings → Dictation → Hotkey**.
 
 **The pill** at the bottom of the screen shows what PoPo is doing:
 
 | State | What you see |
 |---|---|
 | Sleep | A faint bar. It lets clicks through, and you can drag it. |
-| Listening | The pill opens and the waveform follows your voice. |
+| Listening | The pill opens and its bars follow the pitch and volume of your voice. A small label above it names the mode in use. |
 | Processing | A dot-matrix loader, usually for under a second. |
 | Done | A check, then back to sleep. |
 | Error | A message above the pill that says what to do. |
@@ -63,7 +63,7 @@ splits it into segments of about three minutes behind the scenes, cutting
 in natural pauses, so nothing is lost and the text is ready about a second
 after you release. You'll see a warning one minute before the limit.
 
-**Languages.** Leave **Settings → Transcription → Language** on
+**Languages.** Leave **Settings → Dictation → Language** on
 *Auto-detect*, or pick a language for better accuracy. Auto-detect follows
 you if you switch languages mid-sentence. 29 languages are rated Supported
 by Google and 57 Experimental.
@@ -71,7 +71,7 @@ by Google and 57 Experimental.
 ## Modes
 
 A mode decides how your words are formatted. Pick the default in
-**Settings → Transcription**, or press **Ctrl + Shift + M** to open the
+**Settings → AI formatting**, or press **Ctrl + Shift + M** to open the
 Quick Switcher and pick one for the next dictation.
 
 | Mode | What it does |
@@ -84,7 +84,7 @@ Formatting only runs when **Auto-format** is on in Settings; with it off,
 you get an exact transcript. A mode can be **bound to apps** (for example,
 Code mode whenever VS Code is focused) or given **its own hotkey**.
 
-Prompted modes need an AI provider in **Settings → Transcription**: Vertex
+Prompted modes need an AI provider in **Settings → AI formatting**: Vertex
 AI (uses your service account) or Google AI Studio (uses an API key, stored
 encrypted with Windows DPAPI).
 
@@ -104,8 +104,8 @@ ignoring case.
 **History** lists every dictation, newest first. Search it, copy a
 transcript, edit it, or delete it. Filter by day or by app.
 
-**Recordings** are kept only if you turn on **Settings → Privacy → Store
-audio**. They're saved as compact Ogg Opus files in
+**Recordings** are kept only if you turn on **Settings → Privacy & account →
+Store audio**. They're saved as compact Ogg Opus files in
 `%APPDATA%\ai.popo.desktop\audio\` and play back in History.
 
 **Recovery.** While you dictate, PoPo keeps a crash-safe copy of the audio.
@@ -118,10 +118,11 @@ the clipboard.
 
 Signing in with Google is optional. When signed in, PoPo syncs your
 history, modes, snippets, dictionary and settings to Firebase, and your
-recordings if Store audio is on. **Privacy mode** keeps new dictations and
-their recordings on this machine while settings still sync.
+recordings if Store audio is on. **Keep sessions local** keeps new
+dictations and their recordings on this machine while settings still sync.
+Changes made offline are saved and sync when you're back online.
 
-**Settings → Account → Delete all my data** removes everything from Firebase
+**Settings → Privacy & account → Delete all my data** removes everything from Firebase
 and from this machine, then deletes the account.
 
 PoPo has no analytics, ads or crash reporters, and the microphone is only
@@ -133,8 +134,7 @@ open while you dictate. Full details: [`PRIVACY.md`](../PRIVACY.md).
 History, so press **Ctrl + V**. Windows doesn't allow pasting into windows
 running as administrator, and fullscreen DirectX games ignore it. Windows
 Terminal needs *Paste with Ctrl+V* enabled in its own settings. Some editors
-want **Ctrl + Shift + V**: add them in **Settings → Paste → App-specific
-shortcuts**.
+want **Ctrl + Shift + V**: add them in **Settings → Dictation → Paste**.
 
 **Wrong language or poor accuracy.** Choose your language instead of
 Auto-detect, add names to the Dictionary, and check the microphone on the
@@ -145,7 +145,8 @@ and the service account needs `roles/aiplatform.user`. Keys made for older
 PoPo versions may only have `roles/speech.client`.
 
 **Vertex AI returns HTTP 404.** Gemini 3.5 Flash-Lite is served from
-`global`, `us` and `eu`. Choose `global` in **Settings → Transcription**.
+`global`, `us` and `eu`. Choose `global` in **Settings → AI formatting →
+Location**.
 
 **Windows shows "Windows protected your PC".** Preview builds aren't
 code-signed yet. Click **More info → Run anyway**, after checking the
