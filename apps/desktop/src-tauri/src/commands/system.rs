@@ -1,10 +1,10 @@
 // commands/system.rs — OS-level app lifecycle commands.
 //
 // Currently provides:
-//   - cmd_launch_uninstaller() — spawns the NSIS uninstaller that
-//     ships alongside popo.exe (same $INSTDIR), then exits popo so
-//     the uninstaller can delete files without file-locks getting
-//     in the way.
+//   - cmd_launch_uninstaller() — starts PoPo Uninstall (or, in installs
+//     without it, the NSIS uninstaller) from popo.exe's folder, then
+//     exits popo so the uninstaller can delete files without file-locks
+//     getting in the way.
 //   - cmd_open_updates() — the Microsoft Store page for Store installs,
 //     GitHub Releases otherwise.
 //
@@ -61,16 +61,20 @@ pub fn cmd_open_mic_settings(app: AppHandle, window: WebviewWindow) -> Result<()
         .map_err(|_| "Windows microphone settings could not be opened".to_string())
 }
 
-/// Return the path to the NSIS uninstaller. Tauri's NSIS template
-/// writes `uninstall.exe` next to the main binary inside `$INSTDIR`
-/// (for `installMode: currentUser` this resolves to
-/// `%LOCALAPPDATA%\popo\uninstall.exe`).
+/// Return the uninstaller to start, and its arguments: PoPo Uninstall (the
+/// branded window from apps/setup) when the install has it, otherwise the
+/// NSIS uninstaller that Tauri writes next to the main binary inside
+/// `$INSTDIR` (`%LOCALAPPDATA%\PoPo` for `installMode: currentUser`).
 #[cfg(target_os = "windows")]
-fn uninstaller_path() -> Result<PathBuf, String> {
+fn uninstaller_path() -> Result<(PathBuf, &'static [&'static str]), String> {
     let exe = std::env::current_exe().map_err(|e| format!("could not locate running exe: {e}"))?;
     let dir = exe
         .parent()
         .ok_or_else(|| "running exe has no parent directory".to_string())?;
+    let branded = dir.join("PoPo Uninstall.exe");
+    if branded.is_file() {
+        return Ok((branded, &["--uninstall"]));
+    }
     let uninstaller = dir.join("uninstall.exe");
     if !uninstaller.exists() {
         return Err(format!(
@@ -78,11 +82,11 @@ fn uninstaller_path() -> Result<PathBuf, String> {
             uninstaller.display()
         ));
     }
-    Ok(uninstaller)
+    Ok((uninstaller, &[]))
 }
 
 #[cfg(not(target_os = "windows"))]
-fn uninstaller_path() -> Result<PathBuf, String> {
+fn uninstaller_path() -> Result<(PathBuf, &'static [&'static str]), String> {
     Err("uninstaller is Windows-only".to_string())
 }
 
@@ -106,7 +110,7 @@ pub async fn cmd_launch_uninstaller(app: AppHandle) -> Result<(), String> {
             .map_err(|_| "Windows Settings could not be opened".to_string());
     }
 
-    let path = uninstaller_path()?;
+    let (path, args) = uninstaller_path()?;
     tracing::info!("launching uninstaller: {}", path.display());
 
     // Remove the plugin-managed HKCU Run value before the executable
@@ -133,6 +137,7 @@ pub async fn cmd_launch_uninstaller(app: AppHandle) -> Result<(), String> {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
 
         std::process::Command::new(&path)
+            .args(args)
             .creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
             .spawn()
             .map_err(|e| format!("failed to spawn uninstaller: {e}"))?;
@@ -140,6 +145,7 @@ pub async fn cmd_launch_uninstaller(app: AppHandle) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         std::process::Command::new(&path)
+            .args(args)
             .spawn()
             .map_err(|e| format!("failed to spawn uninstaller: {e}"))?;
     }

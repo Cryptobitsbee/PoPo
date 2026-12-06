@@ -10,6 +10,15 @@
 ; top level of the generated installer script.
 Var PopoFreshInstall
 
+; PoPo Uninstall (apps/setup, built by scripts/build-setup.mjs before the
+; NSIS installer). When it exists at compile time, the install keeps a copy
+; next to popo.exe and Settings → Apps opens it instead of NSIS's pages. A
+; plain `tauri build` without it keeps the standard NSIS uninstaller.
+!define POPO_UNINSTALLER_SRC "${TAURIDIR}\target\release\popo-uninstall\PoPo Uninstall.exe"
+!if /FileExists "${POPO_UNINSTALLER_SRC}"
+  !define POPO_BRANDED_UNINSTALL
+!endif
+
 !macro NSIS_HOOK_PREINSTALL
   ; Session 25 wrote metadata to a bundle-id key that Tauri never owned.
   ; Remove only that stale uninstall-list entry; application data is untouched.
@@ -37,9 +46,16 @@ Var PopoFreshInstall
 
   ; Tauri creates the main shortcut under startMenuFolder. Add the direct
   ; uninstaller shortcut beside it so Start Menu search can find it.
-  CreateShortcut "$SMPROGRAMS\PoPo\Uninstall PoPo.lnk" \
-    "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0 \
-    SW_SHOWNORMAL "" "Remove PoPo from this machine"
+  !ifdef POPO_BRANDED_UNINSTALL
+    File "/oname=$INSTDIR\PoPo Uninstall.exe" "${POPO_UNINSTALLER_SRC}"
+    CreateShortcut "$SMPROGRAMS\PoPo\Uninstall PoPo.lnk" \
+      "$INSTDIR\PoPo Uninstall.exe" "--uninstall" "$INSTDIR\PoPo Uninstall.exe" 0 \
+      SW_SHOWNORMAL "" "Remove PoPo from this machine"
+  !else
+    CreateShortcut "$SMPROGRAMS\PoPo\Uninstall PoPo.lnk" \
+      "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0 \
+      SW_SHOWNORMAL "" "Remove PoPo from this machine"
+  !endif
 
   ; Tauri's current template keys uninstall metadata by PRODUCTNAME, not by
   ; bundle identifier. Enrich that same entry instead of creating a duplicate.
@@ -50,7 +66,11 @@ Var PopoFreshInstall
   WriteRegStr SHCTX "${POPO_UNINST_KEY}" "Publisher"            "${MANUFACTURER}"
   WriteRegStr SHCTX "${POPO_UNINST_KEY}" "InstallLocation"      "$INSTDIR"
   WriteRegStr SHCTX "${POPO_UNINST_KEY}" "DisplayIcon"          "$INSTDIR\${MAINBINARYNAME}.exe,0"
-  WriteRegStr SHCTX "${POPO_UNINST_KEY}" "UninstallString"      '"$INSTDIR\uninstall.exe"'
+  !ifdef POPO_BRANDED_UNINSTALL
+    WriteRegStr SHCTX "${POPO_UNINST_KEY}" "UninstallString"    '"$INSTDIR\PoPo Uninstall.exe" --uninstall'
+  !else
+    WriteRegStr SHCTX "${POPO_UNINST_KEY}" "UninstallString"    '"$INSTDIR\uninstall.exe"'
+  !endif
   WriteRegStr SHCTX "${POPO_UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegStr SHCTX "${POPO_UNINST_KEY}" "URLInfoAbout"         "https://github.com/Cryptobitsbee/PoPo"
   WriteRegStr SHCTX "${POPO_UNINST_KEY}" "HelpLink"             "https://github.com/Cryptobitsbee/PoPo/issues"
@@ -60,6 +80,10 @@ Var PopoFreshInstall
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; PoPo Uninstall runs from a copy under %TEMP%, so the one in the install
+  ; folder is free to delete, and the folder can then be removed.
+  Delete "$INSTDIR\PoPo Uninstall.exe"
+
   ; Warm goodbye prompt. /SD IDYES keeps silent uninstalls (/S) non-blocking.
   MessageBox MB_YESNO|MB_ICONQUESTION \
     "Sorry to see you go.$\r$\n$\r$\nWe'll walk you through removing PoPo. \

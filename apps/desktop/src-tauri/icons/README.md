@@ -1,38 +1,19 @@
 # icons/
 
-Tauri requires application icons for both the dev runtime (tray) and the
-bundler (installer + .exe metadata). Phase 2 scaffold does **not** ship
-real icons — they must be generated before the first `pnpm tauri build`
-and before a runnable tray icon shows on the taskbar.
+PoPo's icons for everything outside the app: `popo.exe`, the taskbar and tray, Start menu and desktop shortcuts, Settings → Apps, PoPo Setup and PoPo Uninstall (`icon.ico`), and the Microsoft Store package (`msix/`).
 
-## Required files (per `../tauri.conf.json`)
-
-- `32x32.png`
-- `128x128.png`
-- `128x128@2x.png`   (high-DPI)
-- `icon.ico`         (Windows multi-resolution: 16, 32, 48, 256)
-- `icon.icns`        (macOS — unused for popo Windows-only v0.1, but
-                     Tauri expects it to exist or errors during bundle)
-- `icon.png`         (the tray icon referenced by tauri.conf.json)
-
-## How to generate (once a source logo SVG / 1024×1024 PNG exists)
+All of them are generated. Do not edit them by hand:
 
 ```sh
-pnpm tauri icon path/to/popo-mark.png
+node scripts/gen-icons.mjs
 ```
 
-This regenerates every size from the source. Re-run whenever the logo
-mark changes.
+The script draws the mark from its grid in `apps/setup/src/logo.rs` on a dark tile with depth (a lighter top, a soft sheen and a faint top rim, after Zed's app icon). Sizes of 40 px and below draw the letters solid, without the echo dots, so the mark stays readable at taskbar size. Rebuild the app afterwards; Tauri embeds the icons at build time.
 
-## Design direction for the mark
+| File | Used by |
+| --- | --- |
+| `icon.ico` (16 to 256 px) | `popo.exe`, the tray, the NSIS installer, `apps/setup` (PoPo Setup and PoPo Uninstall) |
+| `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` | `bundle.icon` in `tauri.conf.json` |
+| `msix/<size>.png` | `scripts/build-msix.ps1`: Store tiles, StoreLogo and the taskbar target sizes |
 
-Per `docs/DESIGN_SYSTEM.md` the popo glyph is "a custom small SVG: 3
-vertical bars of different heights suggesting a waveform, 16px wide,
-`--text-ghost` on dark". A square rendering at 1024×1024 with the mark
-centered and padded to ~60% of the canvas is the intended source.
-
-## Temporary workaround
-
-If `pnpm tauri dev` refuses to launch with "missing icon" during Phase 2
-scaffold, copy any 32×32 PNG into this directory as `32x32.png` and any
-valid `.ico` as `icon.ico`. Dev mode is more permissive than bundle.
+The same script also writes the Partner Center logo (`docs/assets/store/logo-300.png`), the icon on the Google sign-in page (`assets/oauth/popo-icon.svg`) and the bare mark used inside the app (`apps/desktop/public/popo-mark.svg`).

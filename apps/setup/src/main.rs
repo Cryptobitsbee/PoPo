@@ -1,4 +1,5 @@
-// PoPo Setup — the file people download to install PoPo.
+// PoPo Setup — the file people download to install PoPo, and, as
+// "PoPo Uninstall.exe" in the install folder, the way to remove it.
 //
 //   PoPo-Setup.exe              the Setup window (ui.rs)
 //   PoPo-Setup.exe /S           silent install for IT tools, no window and
@@ -6,6 +7,10 @@
 //                               installer's code (0 on success)
 //   PoPo-Setup.exe --demo       the window without installing anything,
 //   PoPo-Setup.exe --demo-fail  and its failure state, for design work
+//
+//   "PoPo Uninstall.exe" --uninstall    the Uninstall window (uninstall.rs)
+//   PoPo-Setup.exe --demo-uninstall     the Uninstall window without
+//   PoPo-Setup.exe --demo-uninstall-fail  removing anything
 //
 // The install itself is the Tauri NSIS installer, embedded and run
 // silently (install.rs). Everything a normal install does still happens,
@@ -16,11 +21,47 @@
 mod install;
 mod logo;
 mod ui;
+mod uninstall;
 
 use std::sync::atomic::Ordering;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|a| a.eq_ignore_ascii_case(flag));
+
+    let named_uninstall = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .is_some_and(|n| n.eq_ignore_ascii_case(uninstall::INSTALLED_NAME));
+    let demo_uninstall = if has("--demo-uninstall") {
+        Some(ui::Demo::Succeed)
+    } else if has("--demo-uninstall-fail") {
+        Some(ui::Demo::Fail)
+    } else {
+        None
+    };
+
+    if has("--uninstall") || named_uninstall || demo_uninstall.is_some() {
+        if demo_uninstall.is_none() {
+            // NSIS's reinstall page runs the uninstall entry itself.
+            if let Some(code) = uninstall::pass_through(&args) {
+                std::process::exit(code);
+            }
+            // Run from a temp copy, so the install folder can be removed.
+            if uninstall::relocate_if_installed(&args) {
+                return;
+            }
+        }
+        let Some(_instance) = ui::single_instance(ui::Mode::Uninstall) else {
+            return;
+        };
+        let result = ui::run(ui::Mode::Uninstall, demo_uninstall);
+        uninstall::schedule_self_cleanup();
+        if result.is_err() {
+            std::process::exit(5);
+        }
+        std::process::exit(ui::EXIT_CODE.load(Ordering::SeqCst));
+    }
 
     if args
         .iter()
@@ -41,10 +82,10 @@ fn main() {
         _ => None,
     });
 
-    let Some(_instance) = ui::single_instance() else {
+    let Some(_instance) = ui::single_instance(ui::Mode::Install) else {
         return;
     };
-    if ui::run(demo).is_err() {
+    if ui::run(ui::Mode::Install, demo).is_err() {
         std::process::exit(5);
     }
     std::process::exit(ui::EXIT_CODE.load(Ordering::SeqCst));

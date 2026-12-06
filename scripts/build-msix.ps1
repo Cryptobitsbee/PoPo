@@ -18,7 +18,8 @@ $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $tauriRoot = Join-Path $repoRoot "apps\desktop\src-tauri"
 $defaultIdentityFile = Join-Path $tauriRoot "msix\partner-center-identity.local.json"
 $releaseExe = Join-Path $tauriRoot "target\release\popo.exe"
-$sourceIcon = Join-Path $tauriRoot "icons\128x128@2x.png"
+# Exact-size renders from scripts/gen-icons.mjs: <size>.png.
+$iconDir = Join-Path $tauriRoot "icons\msix"
 
 function Find-WindowsSdkTool([string]$ToolName) {
   $command = Get-Command $ToolName -ErrorAction SilentlyContinue
@@ -81,34 +82,14 @@ function Assert-StoreIdentity(
   }
 }
 
-function Write-SquarePng([string]$Source, [string]$Destination, [int]$Size) {
-  Add-Type -AssemblyName System.Drawing
-  $sourceImage = [System.Drawing.Image]::FromFile($Source)
-  try {
-    $bitmap = New-Object System.Drawing.Bitmap($Size, $Size)
-    try {
-      $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-      try {
-        $graphics.Clear([System.Drawing.Color]::Transparent)
-        $graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
-        $graphics.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
-        $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-        $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-        $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-        $graphics.DrawImage($sourceImage, 0, 0, $Size, $Size)
-      }
-      finally {
-        $graphics.Dispose()
-      }
-      $bitmap.Save($Destination, [System.Drawing.Imaging.ImageFormat]::Png)
-    }
-    finally {
-      $bitmap.Dispose()
-    }
+# Copy the icon rendered natively at this size. Resizing one PNG instead
+# would blur the small taskbar sizes, which gen-icons.mjs draws differently.
+function Write-SquarePng([string]$Destination, [int]$Size) {
+  $source = Join-Path $iconDir "$Size.png"
+  if (-not (Test-Path $source)) {
+    throw "Icon $source not found. Run node scripts/gen-icons.mjs."
   }
-  finally {
-    $sourceImage.Dispose()
-  }
+  Copy-Item $source $Destination
 }
 
 if ($LocalUnsigned) {
@@ -167,8 +148,8 @@ if (-not $SkipBuild) {
 if (-not (Test-Path $releaseExe)) {
   throw "Release executable not found: $releaseExe. Run without -SkipBuild first."
 }
-if (-not (Test-Path $sourceIcon)) {
-  throw "MSIX source icon not found: $sourceIcon"
+if (-not (Test-Path $iconDir)) {
+  throw "MSIX icons not found: $iconDir. Run node scripts/gen-icons.mjs."
 }
 
 $makeAppx = Find-WindowsSdkTool "makeappx.exe"
@@ -187,19 +168,19 @@ Copy-Item $releaseExe (Join-Path $stageRoot "PoPo.exe")
 Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageRoot "LICENSE.txt")
 Copy-Item (Join-Path $repoRoot "NOTICE") (Join-Path $stageRoot "NOTICE.txt")
 Copy-Item (Join-Path $repoRoot "THIRD_PARTY_NOTICES.txt") (Join-Path $stageRoot "THIRD_PARTY_NOTICES.txt")
-Write-SquarePng $sourceIcon (Join-Path $assetsDir "StoreLogo.png") 50
-Write-SquarePng $sourceIcon (Join-Path $assetsDir "StoreLogo.scale-200.png") 100
-Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.png") 44
-Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.scale-200.png") 88
-Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square150x150Logo.png") 150
-Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square150x150Logo.scale-200.png") 300
+Write-SquarePng (Join-Path $assetsDir "StoreLogo.png") 50
+Write-SquarePng (Join-Path $assetsDir "StoreLogo.scale-200.png") 100
+Write-SquarePng (Join-Path $assetsDir "Square44x44Logo.png") 44
+Write-SquarePng (Join-Path $assetsDir "Square44x44Logo.scale-200.png") 88
+Write-SquarePng (Join-Path $assetsDir "Square150x150Logo.png") 150
+Write-SquarePng (Join-Path $assetsDir "Square150x150Logo.scale-200.png") 300
 # Taskbar, Start and Alt+Tab use exact-size icons. Without the unplated
 # variants Windows shrinks the icon onto a plate in the accent colour
 # (BackgroundColor="transparent"). The shell only finds them through
 # resources.pri, generated below with MakePri.
 foreach ($size in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
   foreach ($variant in "", "_altform-unplated", "_altform-lightunplated") {
-    Write-SquarePng $sourceIcon (Join-Path $assetsDir "Square44x44Logo.targetsize-$size$variant.png") $size
+    Write-SquarePng (Join-Path $assetsDir "Square44x44Logo.targetsize-$size$variant.png") $size
   }
 }
 
