@@ -54,6 +54,10 @@ if (!stepsFile) {
   );
   process.exit(2);
 }
+if (customRoot && !existsSync(dist)) {
+  console.error(`--root ${dist} does not exist.`);
+  process.exit(2);
+}
 if (!customRoot && !existsSync(join(dist, "index.html"))) {
   console.error(`No build at ${dist}. Run: pnpm --filter desktop build`);
   process.exit(2);

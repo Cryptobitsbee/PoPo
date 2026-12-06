@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import type { Session } from "@popo/shared-types";
+import { dataOwner } from "../lib/pendingSync";
 
 /**
  * historyStore — the sessions History, Stats and Export show.
@@ -66,7 +67,11 @@ function merge(
 ): Session[] {
   const byId = new Map<string, Session>();
   for (const session of remote) if (!byId.has(session.id)) byId.set(session.id, session);
+  // Sessions from before any sign-in, or of the account whose data this
+  // PC shows. Another account's stay on disk for its next sign-in.
+  const owner = dataOwner();
   for (const entry of Object.values(local)) {
+    if (entry.owner !== null && entry.owner !== owner) continue;
     if (!byId.has(entry.session.id)) byId.set(entry.session.id, entry.session);
   }
   return [...byId.values()]

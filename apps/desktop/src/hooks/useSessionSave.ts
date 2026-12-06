@@ -48,10 +48,10 @@ export function useSessionSave() {
       const session = event.payload;
 
       // Signed in as the account whose data this PC shows.
-      const { status, deleting } = useAuthStore.getState();
+      const { status, deleting, user: current } = useAuthStore.getState();
       const uid =
-        status === "signed-in" && !deleting && user?.uid && dataOwner() === user.uid
-          ? user.uid
+        status === "signed-in" && !deleting && current?.uid && dataOwner() === current.uid
+          ? current.uid
           : null;
       const privacyMode = useSettingsStore.getState().settings.privacyMode;
       const upload = Boolean(uid) && !privacyMode;

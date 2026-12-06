@@ -67,7 +67,7 @@ export default function GeminiSetup() {
       {/* Provider picker */}
       <SettingRow
         label="AI provider"
-        hint="Vertex AI runs Gemini on Google Cloud with the same service-account key PoPo uses for transcription, so there is nothing else to set up once the Vertex AI API is on. AI Studio uses a separate free API key from ai.dev instead."
+        hint="Vertex AI runs Gemini on Google Cloud with the same service-account key PoPo uses for transcription, so there is nothing else to set up once the Vertex AI API is on and the service account has the Vertex AI User role. AI Studio uses a separate free API key from ai.dev instead."
       >
         <Select
           value={gcp.geminiProvider ?? "vertex"}

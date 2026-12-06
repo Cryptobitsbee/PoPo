@@ -80,8 +80,15 @@ impl BarMeter {
         self.levels[BARS - 1] = level;
         let recent_peak = self.levels.iter().cloned().fold(0.0, f32::max);
 
-        // Noise floor: drops at once, creeps up ~4 %/s.
-        self.noise_floor = level.min(self.noise_floor + 0.0015);
+        // Noise floor: drops at once. It rises ~4 %/s from frames near it
+        // (a fan switching on), and only ~0.5 %/s during speech, so a long
+        // stretch without pauses doesn't close the gate.
+        let rise = if level - self.noise_floor < 0.15 {
+            0.0015
+        } else {
+            0.0002
+        };
+        self.noise_floor = level.min(self.noise_floor + rise);
         let above = level - self.noise_floor;
         let gate = smoothstep(0.06, 0.18, above);
         let loudness = 0.55 + 0.45 * ((above - 0.1) / 0.35).clamp(0.0, 1.0);
@@ -368,6 +375,14 @@ mod tests {
         let down = meter.tick(&quiet, 48_000).bars[7];
         assert!(up > 0.3, "first rise {up}");
         assert!(top - down < up, "fall {} vs rise {up}", top - down);
+    }
+
+    #[test]
+    fn continuous_speech_keeps_the_bars_up() {
+        // 30 s of voice with no pauses at all.
+        let bars = run(tone(180.0, 0.3, 48_000, 4800), 48_000, 750);
+        let tallest = bars.iter().cloned().fold(0.0, f32::max);
+        assert!(tallest > 0.8, "tallest bar after 30 s {tallest}");
     }
 
     #[test]

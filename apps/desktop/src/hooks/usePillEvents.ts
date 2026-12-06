@@ -92,6 +92,9 @@ export function usePillEvents() {
         if (typeof evt.payload === "string") usePillStore.getState().setMode(evt.payload);
       });
       unlistens.push(modeUnlisten);
+
+      // Unmounted while registering: remove what was just added.
+      if (disposed) for (const fn of unlistens.splice(0)) fn();
     })().catch((e) => {
       // listen() can fail if the Tauri IPC isn't available (e.g. running
       // in pure Vite dev outside Tauri). We silently degrade — the demo

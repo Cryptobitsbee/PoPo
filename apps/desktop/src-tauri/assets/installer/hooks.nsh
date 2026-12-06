@@ -80,10 +80,6 @@ Var PopoFreshInstall
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  ; PoPo Uninstall runs from a copy under %TEMP%, so the one in the install
-  ; folder is free to delete, and the folder can then be removed.
-  Delete "$INSTDIR\PoPo Uninstall.exe"
-
   ; Warm goodbye prompt. /SD IDYES keeps silent uninstalls (/S) non-blocking.
   MessageBox MB_YESNO|MB_ICONQUESTION \
     "Sorry to see you go.$\r$\n$\r$\nWe'll walk you through removing PoPo. \
@@ -93,6 +89,11 @@ so you can pick up from any machine later.$\r$\n$\r$\nContinue uninstalling?" \
     IDYES continueUninstall
     Abort "Uninstall cancelled."
   continueUninstall:
+
+  ; PoPo Uninstall runs from a copy under %TEMP%, so the one in the install
+  ; folder is free to delete, and the folder can then be removed. Only once
+  ; removal is confirmed: "No" must leave the Start menu entry working.
+  Delete "$INSTDIR\PoPo Uninstall.exe"
 
   ; Remove current and historical plugin-managed autostart value names.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "popo"

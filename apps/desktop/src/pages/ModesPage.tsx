@@ -61,7 +61,9 @@ export default function ModesPage() {
       // Deleting the default mode: Auto (or the first mode left) becomes
       // the default, so Settings and dictation never point at a mode
       // that no longer exists.
-      if (useSettingsStore.getState().settings.defaultModeId === pendingDeleteId) {
+      const defaultId = useSettingsStore.getState().settings.defaultModeId;
+      const deleted = modes.find((m) => m.id === pendingDeleteId);
+      if (defaultId === pendingDeleteId || (!defaultId && deleted?.isDefault)) {
         const left = modes.filter((m) => m.id !== pendingDeleteId);
         const next = left.find((m) => m.id === "mode-auto") ?? left[0];
         updateSettings({ defaultModeId: next?.id ?? null });

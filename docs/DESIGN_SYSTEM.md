@@ -326,13 +326,12 @@ Full spec in Section 7 below. One spring, one component.
 ```
 16 bars
 bar width: 3px
-gap: 2px
-total width: 16*3 + 15*2 = 78px
-centered horizontally inside the pill
+gap: 3px
+total width: 16*3 + 15*3 = 93px
+centered horizontally inside the 132px pill
 bars stay in place and grow up and down from the centre line;
 each bar follows its own mel frequency band (lows in the middle),
 with auto-sensitivity, a noise gate and fast-rise / slow-fall motion
-bar width 3px · gap 3px
 max bar height (peak voice): 26px
 min bar height (silence/flat): 3px (a round dot)
 bar border-radius: fully rounded (bar width / 2), both ends

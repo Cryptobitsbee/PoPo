@@ -47,8 +47,9 @@ export const usePillStore = create<PillStore>((set) => ({
   setError: (error) =>
     set(error.severity === "info" ? { error } : { error, state: "error" }),
   clearError: () =>
-    set((current) => ({
-      error: undefined,
-      state: current.state === "error" ? "sleep" : current.state,
-    })),
+    set((current) =>
+      current.state === "error"
+        ? { error: undefined, state: "sleep", mode: undefined }
+        : { error: undefined },
+    ),
 }));
