@@ -3,10 +3,11 @@
 // screenshots, for reviewing UI changes without the Tauri shell.
 //
 //   pnpm --filter desktop build
-//   node scripts/screenshot-ui.mjs <steps.json> [--out <dir>] [--scale 1|2]
+//   node scripts/screenshot-ui.mjs <steps.json> [--out <dir>] [--scale 1|2] [--root <dir>]
 //
 // steps.json is an array run in order against one page:
-//   { "goto": "/history" }                  navigate (served from apps/desktop/dist)
+//   { "goto": "/history" }                  navigate (served from apps/desktop/dist,
+//                                           or from --root)
 //   { "eval": "localStorage.clear()" }      run JavaScript in the page
 //   { "key": "ArrowRight" }                 dispatch a key press
 //   { "click": "button[aria-label=Skip]" }  click the first matching element
@@ -14,6 +15,10 @@
 //   { "shot": "welcome" }                   save <out>/welcome.png
 //   { "viewport": [1080, 680] }             resize the viewport (CSS pixels)
 //   { "reducedMotion": true }               emulate prefers-reduced-motion
+//   { "initScript": "demo.js" }             run this file before every page's
+//                                           own scripts (path relative to the
+//                                           steps file), e.g. to stand in for
+//                                           the Tauri APIs with demo data
 //
 // A steps file is code: "eval" runs whatever it contains in the page, so
 // only run steps files you wrote or reviewed.
@@ -26,11 +31,10 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const dist = join(root, "apps", "desktop", "dist");
 const args = process.argv.slice(2);
 const stepsFile = args.find((a) => !a.startsWith("--"));
 const option = (name, fallback) => {
@@ -39,12 +43,18 @@ const option = (name, fallback) => {
 };
 const outDir = resolve(option("out", join(tmpdir(), "popo-screenshots")));
 const scale = Number(option("scale", "1"));
+// --root serves another folder instead of the desktop build (used by
+// scripts/marketing/build.mjs to render its scene pages).
+const customRoot = option("root", null);
+const dist = customRoot ? resolve(customRoot) : join(root, "apps", "desktop", "dist");
 
 if (!stepsFile) {
-  console.error("usage: node scripts/screenshot-ui.mjs <steps.json> [--out dir] [--scale 1|2]");
+  console.error(
+    "usage: node scripts/screenshot-ui.mjs <steps.json> [--out dir] [--scale 1|2] [--root dir]",
+  );
   process.exit(2);
 }
-if (!existsSync(join(dist, "index.html"))) {
+if (!customRoot && !existsSync(join(dist, "index.html"))) {
   console.error(`No build at ${dist}. Run: pnpm --filter desktop build`);
   process.exit(2);
 }
@@ -229,6 +239,9 @@ try {
       if (!found) throw new Error(`no element matches ${step.click}`);
     } else if (step.wait) {
       await sleep(step.wait);
+    } else if (step.initScript) {
+      const source = readFileSync(resolve(dirname(resolve(stepsFile)), step.initScript), "utf8");
+      await send("Page.addScriptToEvaluateOnNewDocument", { source });
     } else if (step.reducedMotion !== undefined) {
       await send("Emulation.setEmulatedMedia", {
         features: [
@@ -247,7 +260,11 @@ try {
   browser.kill();
   server.close();
   await sleep(300);
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    // Edge can hold the profile a moment after exit; a leftover temp folder is harmless.
+  }
 }
 
 if (consoleErrors.length) {

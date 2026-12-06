@@ -85,3 +85,12 @@ POPO_BRIEF.md
 *.log
 *.bak
 *.tmp
+
+# Marketing image build cache (scripts/marketing/build.mjs)
+scripts/marketing/.cache/
+
+# Marketing: reference images and local-only outputs (Store uploads, unused v1 set)
+docs/assets/marketing/Wisper flow marking images micorsoft store/
+docs/assets/marketing/store/
+docs/assets/marketing/github/
+docs/assets/marketing/v2/store/

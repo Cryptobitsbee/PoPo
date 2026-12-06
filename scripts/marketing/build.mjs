@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+// Builds the marketing images in docs/assets/marketing/.
+//
+//   pnpm --filter desktop build             (captures use the real UI)
+//   node scripts/marketing/build.mjs [--skip-capture] [--set v1|v2]
+//
+// 1. Captures app screens with demo data (capture.json + demo-app.js)
+//    into scripts/marketing/.cache/site/ui/ at 3x.
+// 2. Renders the scene pages in headless Edge (scripts/screenshot-ui.mjs).
+//
+// v1 (scenes.html) -> docs/assets/marketing/
+//    store/   3840x2160 without text, plus the super hero art (no text, no UI)
+//    github/  1920x1080 with headline and subhead
+// v2 (scenes-v2.html) -> docs/assets/marketing/v2/
+//    store/   3840x2160, headline and visual in the image
+//    github/  the same images at 1920x1080
+//    social-preview.png  1280x640, for the GitHub repo settings
+//
+// Without --set, both sets are built.
+
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..", "..");
+const cache = join(here, ".cache");
+const site = join(cache, "site");
+const marketing = join(root, "docs", "assets", "marketing");
+const shooter = join(root, "scripts", "screenshot-ui.mjs");
+const args = process.argv.slice(2);
+const skipCapture = args.includes("--skip-capture");
+const setArg = args.includes("--set") ? args[args.indexOf("--set") + 1] : null;
+
+function run(list) {
+  const result = spawnSync(process.execPath, [shooter, ...list], { stdio: "inherit" });
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function geistSansDir() {
+  const direct = [
+    join(root, "apps", "desktop", "node_modules", "geist", "dist", "fonts", "geist-sans"),
+    join(root, "node_modules", "geist", "dist", "fonts", "geist-sans"),
+  ].find((p) => existsSync(p));
+  if (direct) return direct;
+  const store = join(root, "node_modules", ".pnpm");
+  for (const entry of existsSync(store) ? readdirSync(store) : []) {
+    if (!entry.startsWith("geist@")) continue;
+    const dir = join(store, entry, "node_modules", "geist", "dist", "fonts", "geist-sans");
+    if (existsSync(dir)) return dir;
+  }
+  throw new Error("Geist Sans fonts not found. Run pnpm install.");
+}
+
+// ── Site folder: scene pages, fonts, logo, captures ─────────────────
+mkdirSync(join(site, "fonts"), { recursive: true });
+for (const page of ["scenes.html", "scenes-v2.html"]) {
+  copyFileSync(join(here, page), join(site, page));
+}
+copyFileSync(
+  join(root, "apps", "desktop", "public", "fonts", "GeistPixel-Square.woff2"),
+  join(site, "fonts", "GeistPixel-Square.woff2"),
+);
+const sans = geistSansDir();
+for (const weight of ["Regular", "Medium", "SemiBold"]) {
+  copyFileSync(join(sans, `Geist-${weight}.woff2`), join(site, "fonts", `Geist-${weight}.woff2`));
+}
+// The Store tile icon, as used outside the app.
+copyFileSync(
+  join(root, "apps", "desktop", "src-tauri", "icons", "msix", "300.png"),
+  join(site, "logo.png"),
+);
+
+// App logos (logos.json), downloaded once into the cache.
+const logos = JSON.parse(readFileSync(join(here, "logos.json"), "utf8"));
+mkdirSync(join(site, "logos"), { recursive: true });
+for (const [name, url] of Object.entries(logos)) {
+  if (name.startsWith("_")) continue;
+  const file = join(site, "logos", `${name}.svg`);
+  if (existsSync(file)) continue;
+  const res = await fetch(url, {
+    headers: { "user-agent": "PoPo-marketing-build/1.0 (https://github.com/Cryptobitsbee/PoPo)" },
+  });
+  const body = await res.text();
+  if (!res.ok || !body.includes("<svg")) {
+    console.error(`Logo "${name}" failed to download (${res.status}) from ${url}`);
+    process.exit(1);
+  }
+  writeFileSync(file, body);
+  console.log(`logo ${name}`);
+}
+
+if (!skipCapture) {
+  // Real app icons for the History rows and the Apps filter. A small
+  // init script draws each logo to a PNG, and demo-app.js attaches it to
+  // the demo sessions (the app's own icon store is cleared when signed out).
+  const appLogos = {
+    Slack: "slack",
+    Outlook: "outlook",
+    "Visual Studio Code": "vscode",
+    Notion: "notion",
+    Chrome: "chrome",
+    "Microsoft Word": "word",
+    "Microsoft Teams": "teams",
+  };
+  const svgs = Object.fromEntries(
+    Object.entries(appLogos).map(([app, logo]) => [
+      app,
+      readFileSync(join(site, "logos", `${logo}.svg`), "utf8"),
+    ]),
+  );
+  const iconsScript = join(cache, "app-icons.js");
+  writeFileSync(
+    iconsScript,
+    `(() => {
+  const svgs = ${JSON.stringify(svgs)};
+  const size = 96;
+  const out = {};
+  window.__popoDemoIcons = Promise.all(Object.entries(svgs).map(([name, svg]) => new Promise((done) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas");
+        c.width = c.height = size;
+        const w = img.naturalWidth || size, h = img.naturalHeight || size;
+        const s = Math.min(size / w, size / h);
+        c.getContext("2d").drawImage(img, (size - w * s) / 2, (size - h * s) / 2, w * s, h * s);
+        out[name] = c.toDataURL("image/png").split(",")[1];
+      } catch (e) {
+        console.warn("icon", name, e);
+      }
+      done();
+    };
+    img.onerror = () => done();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }))).then(() => out);
+})();
+`,
+  );
+
+  const capture = JSON.parse(readFileSync(join(here, "capture.json"), "utf8"));
+  const inits = capture
+    .filter((s) => s.initScript)
+    .map((s) => ({ initScript: resolve(here, s.initScript) }));
+  const rest = capture.filter((s) => !s.initScript);
+  const steps = [
+    ...inits,
+    { initScript: iconsScript },
+    ...rest,
+  ];
+  const captureSteps = join(cache, "capture-steps.json");
+  writeFileSync(captureSteps, JSON.stringify(steps, null, 2));
+  // 3x so crops stay sharp when zoomed in the 2x Store renders.
+  run([captureSteps, "--out", join(site, "ui"), "--scale", "3"]);
+} else if (!existsSync(join(site, "ui", "history.png"))) {
+  console.error("No captures yet; run without --skip-capture first.");
+  process.exit(2);
+}
+
+// ── Render ──────────────────────────────────────────────────────────
+const number = (i) => String(i + 1).padStart(2, "0");
+function render(name, shots, outDir, scale) {
+  const file = join(cache, `${name}-steps.json`);
+  const steps = [
+    { viewport: [1920, 1080] },
+    ...shots.flatMap(({ path, shot }) => [{ goto: path }, { wait: 500 }, { shot }]),
+  ];
+  writeFileSync(file, JSON.stringify(steps, null, 2));
+  run([file, "--root", site, "--out", outDir, "--scale", String(scale)]);
+}
+
+const sets = {
+  v1() {
+    const scenes = ["dictate", "modes", "history", "words", "cloud"];
+    render(
+      "v1-store",
+      [
+        ...scenes.map((s, i) => ({ path: `/scenes.html?scene=${s}`, shot: `${number(i)}-${s}` })),
+        { path: "/scenes.html?scene=hero", shot: "super-hero-art" },
+      ],
+      join(marketing, "store"),
+      2,
+    );
+    render(
+      "v1-github",
+      scenes.map((s, i) => ({ path: `/scenes.html?scene=${s}&text=1`, shot: `${number(i)}-${s}` })),
+      join(marketing, "github"),
+      1,
+    );
+  },
+  v2() {
+    const scenes = [
+      "cover",
+      "apps",
+      "cleanup",
+      "modes",
+      "languages",
+      "snippets",
+      "history",
+      "privacy",
+      "cost",
+    ];
+    const shots = scenes.map((s, i) => ({ path: `/scenes-v2.html?scene=${s}`, shot: `${number(i)}-${s}` }));
+    render("v2-store", shots, join(marketing, "v2", "store"), 2);
+    render("v2-github", shots, join(marketing, "v2", "github"), 1);
+    // GitHub social preview: Settings > General > Social preview.
+    writeFileSync(
+      join(cache, "v2-social-steps.json"),
+      JSON.stringify([
+        { viewport: [1280, 640] },
+        { goto: "/scenes-v2.html?scene=social" },
+        { wait: 500 },
+        { shot: "social-preview" },
+      ]),
+    );
+    run([join(cache, "v2-social-steps.json"), "--root", site, "--out", join(marketing, "v2"), "--scale", "1"]);
+  },
+};
+
+if (setArg && !sets[setArg]) {
+  console.error(`Unknown set "${setArg}". Use v1 or v2.`);
+  process.exit(2);
+}
+for (const [name, build] of Object.entries(sets)) {
+  if (!setArg || setArg === name) build();
+}
+console.log(`Done: ${marketing}`);

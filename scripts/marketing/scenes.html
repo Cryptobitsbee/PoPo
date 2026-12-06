@@ -1,0 +1,465 @@
+<!doctype html>
+<!--
+  Marketing scenes for the Microsoft Store and the GitHub README.
+  Rendered by scripts/marketing/build.mjs at 1920x1080 CSS pixels:
+
+    scenes.html?scene=dictate          Store screenshot (no text)
+    scenes.html?scene=dictate&text=1   GitHub image (headline + subhead)
+    scenes.html?scene=hero             Store super hero art (no text, no UI)
+
+  ui/*.png are real app captures (3x) made with demo data by
+  scripts/marketing/capture.json. Fonts are copied next to this file.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>PoPo marketing scene</title>
+<style>
+  @font-face { font-family: "Geist Pixel Square"; src: url("fonts/GeistPixel-Square.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Regular.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Medium.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-SemiBold.woff2") format("woff2"); font-weight: 600; }
+
+  :root {
+    --ink: #edebe6;
+    --ink-2: #9a978c;
+    --ink-3: #6f6c65;
+    --bg: #24221f;
+    --paper: #f2f0eb;
+    --paper-ink: #24221e;
+    --paper-ink-2: #7d7970;
+    --paper-rule: #e1ded6;
+    --surface: #0d0d0c;
+    --hairline: rgba(237, 235, 230, 0.10);
+    --pixel: "Geist Pixel Square", ui-monospace, monospace;
+    --sans: "Geist", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { -webkit-font-smoothing: antialiased; }
+
+  .canvas {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    /* One soft light from above; the corners settle into warm charcoal. */
+    background:
+      radial-gradient(1500px 950px at 50% 30%, #302d29 0%, #262421 52%, #1d1c1a 100%);
+  }
+  .stage { position: absolute; inset: 0; }
+  body.text .stage { transform: translateY(196px) scale(0.9); transform-origin: 50% 0; }
+
+  .head { display: none; position: absolute; top: 78px; left: 0; right: 0; text-align: center; }
+  body.text .head { display: block; }
+  .head h1 {
+    margin: 0;
+    font: 500 72px/1.05 var(--pixel);
+    color: var(--ink);
+    letter-spacing: -0.005em;
+  }
+  .head p {
+    margin: 22px auto 0;
+    max-width: 1180px;
+    font: 400 27px/1.45 var(--sans);
+    color: var(--ink-2);
+    text-wrap: balance;
+  }
+
+  /* Real app capture inside a window frame. */
+  .win {
+    position: absolute;
+    overflow: hidden;
+    border-radius: 16px;
+    background: #0c0c0c;
+    box-shadow:
+      0 0 0 1px var(--hairline),
+      0 34px 90px rgba(0, 0, 0, 0.50),
+      0 10px 28px rgba(0, 0, 0, 0.30);
+  }
+  .win img { position: absolute; display: block; max-width: none; }
+
+  /* ── PoPo pill (same spec as the app: 176x40, 16 bars 3px/2px) ── */
+  .pill {
+    position: absolute;
+    width: 176px;
+    height: 40px;
+    border-radius: 9999px;
+    background: #0a0a0a; /* the real pill is 93% + blur; opaque reads the same here */
+    border: 1px solid rgba(237, 235, 230, 0.07);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: 50% 50%;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  }
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 24px;
+    width: 78px;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
+  }
+  .bars span { width: 3px; background: #edebe6; border-radius: 2px 2px 0 0; display: block; flex-shrink: 0; }
+
+  /* ── Generic light app window (the app you dictate into) ── */
+  .paper {
+    position: absolute;
+    border-radius: 16px;
+    background: var(--paper);
+    color: var(--paper-ink);
+    font-family: var(--sans);
+    box-shadow: 0 34px 90px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+  }
+  .paper .bar {
+    height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 26px 0 32px;
+    border-bottom: 1px solid var(--paper-rule);
+    font-size: 18px;
+    font-weight: 500;
+  }
+  .paper .controls { display: flex; gap: 26px; align-items: center; }
+  .paper .controls i { display: block; width: 14px; height: 14px; position: relative; }
+  .paper .controls i.min::after { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 1.5px; background: var(--paper-ink-2); }
+  .paper .controls i.max { border: 1.5px solid var(--paper-ink-2); border-radius: 2px; }
+  .paper .controls i.close::before, .paper .controls i.close::after {
+    content: ""; position: absolute; left: -2px; right: -2px; top: 6px; height: 1.5px; background: var(--paper-ink-2);
+  }
+  .paper .controls i.close::before { transform: rotate(45deg); }
+  .paper .controls i.close::after { transform: rotate(-45deg); }
+  .paper .field {
+    height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin: 0 32px;
+    border-bottom: 1px solid var(--paper-rule);
+    font-size: 19px;
+  }
+  .paper .field .k { color: var(--paper-ink-2); width: 74px; }
+  .paper .chip { background: #e4e1d9; border-radius: 999px; padding: 6px 14px; font-size: 18px; }
+  .paper .body { padding: 34px 32px 0; font-size: 25px; line-height: 1.6; }
+  .paper .body p { margin: 0 0 20px; }
+  .caret {
+    display: inline-block;
+    width: 2.5px;
+    height: 1.15em;
+    background: currentColor;
+    vertical-align: -0.2em;
+    margin-left: 3px;
+  }
+  .send {
+    position: absolute;
+    left: 32px;
+    bottom: 28px;
+    background: var(--paper-ink);
+    color: var(--paper);
+    border-radius: 10px;
+    padding: 12px 26px;
+    font: 500 19px var(--sans);
+  }
+
+  /* ── Keycaps ── */
+  .key {
+    position: absolute;
+    height: 92px;
+    border-radius: 14px;
+    background: linear-gradient(#2d2b28, #262421);
+    box-shadow:
+      inset 0 1px 0 rgba(237, 235, 230, 0.10),
+      inset 0 -5px 0 #151413,
+      0 0 0 1px rgba(0, 0, 0, 0.55),
+      0 22px 44px rgba(0, 0, 0, 0.45);
+    color: var(--ink);
+    font: 500 24px var(--pixel);
+    padding: 16px 20px;
+  }
+  .key.down { transform: translateY(4px); box-shadow: inset 0 1px 0 rgba(237, 235, 230, 0.10), inset 0 -2px 0 #151413, 0 0 0 1px rgba(0, 0, 0, 0.55), 0 12px 26px rgba(0, 0, 0, 0.45); }
+
+  /* ── Before / after cards ── */
+  .card {
+    position: absolute;
+    border-radius: 22px;
+    padding: 40px 44px;
+  }
+  .card.spoken {
+    background: #121110;
+    box-shadow: 0 0 0 1px var(--hairline), 0 34px 90px rgba(0, 0, 0, 0.45);
+    color: #a29f95;
+    font: 400 33px/1.55 var(--sans);
+  }
+  .card.spoken .drop {
+    color: #5d5a54;
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+    text-decoration-color: #77736b;
+  }
+  .card.clean {
+    background: var(--paper);
+    color: var(--paper-ink);
+    box-shadow: 0 34px 90px rgba(0, 0, 0, 0.45);
+    font: 500 38px/1.45 var(--sans);
+  }
+  .card .label-bars { margin-bottom: 30px; height: 36px; }
+  .card .label-bars .bars { transform: scale(1.5); transform-origin: 0 100%; }
+  .card .label-bars .bars span { background: #8d8a80; }
+  .card.said .label-bars .bars span { background: var(--ink); }
+  .chips { position: absolute; display: flex; gap: 14px; left: 0; right: 0; justify-content: center; }
+  .chips span {
+    height: 58px;
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    border-radius: 999px;
+    background: #141312;
+    box-shadow: 0 0 0 1px var(--hairline);
+    color: var(--ink-2);
+    font: 500 23px var(--pixel);
+  }
+  .chips span.on { background: var(--ink); color: #171614; box-shadow: none; }
+  .dotart { position: absolute; overflow: visible; }
+  .win.lift {
+    border-radius: 22px;
+    box-shadow:
+      0 0 0 1px rgba(237, 235, 230, 0.16),
+      0 40px 100px rgba(0, 0, 0, 0.60),
+      0 14px 34px rgba(0, 0, 0, 0.40);
+  }
+  .card.said {
+    background: #121110;
+    box-shadow: 0 0 0 1px var(--hairline), 0 34px 90px rgba(0, 0, 0, 0.45);
+  }
+  .said-text { font: 500 50px/1.2 var(--pixel); color: var(--ink); }
+  .card.note {
+    background: var(--paper);
+    color: var(--paper-ink);
+    box-shadow: 0 34px 90px rgba(0, 0, 0, 0.45);
+    font: 400 31px/1.5 var(--sans);
+  }
+  .card.note p { margin: 0 0 18px; }
+  .expanded {
+    display: block;
+    background: rgba(36, 34, 30, 0.07);
+    box-shadow: inset 2px 0 0 rgba(36, 34, 30, 0.45);
+    border-radius: 4px 12px 12px 4px;
+    padding: 14px 20px;
+    margin-left: -20px;
+  }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <header class="head"><h1 id="h1"></h1><p id="sub"></p></header>
+  <div class="stage" id="stage"></div>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const scene = params.get("scene") || "dictate";
+  if (params.get("text") === "1") document.body.classList.add("text");
+
+  /** A window showing part of a real capture. x/y/w/h are CSS px in the
+   *  1240x780 capture; z zooms the crop. */
+  function crop(src, x, y, w, h, z, left, top, cls = "") {
+    return `<div class="win ${cls}" style="left:${left}px;top:${top}px;width:${w * z}px;height:${h * z}px">
+      <img src="ui/${src}.png" alt="" style="width:${1240 * z}px;left:${-x * z}px;top:${-y * z}px">
+    </div>`;
+  }
+
+  const VOICE = [3, 5, 9, 15, 21, 24, 17, 22, 14, 24, 19, 11, 16, 8, 5, 3];
+  const bars = (heights = VOICE) =>
+    `<div class="bars">${heights.map((h) => `<span style="height:${h}px"></span>`).join("")}</div>`;
+  function pill(cx, cy, scale) {
+    return `<div class="pill" style="left:${cx - 88}px;top:${cy - 20}px;transform:scale(${scale})">${bars()}</div>`;
+  }
+
+  /** Round dots on a grid, like the PoPo mark. */
+  function dots(points, r, extra = "") {
+    return points
+      .map(([x, y, o = 1]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"${o < 1 ? ` fill-opacity="${o}"` : ""}/>`)
+      .join("") + extra;
+  }
+
+  /** Dot arrow pointing right, 96x84. */
+  function arrow(left, top) {
+    const at = (c, r) => [6 + c * 12, 42 + r * 12];
+    const p = [];
+    for (let c = 0; c <= 7; c++) p.push(at(c, 0));
+    for (let k = 1; k <= 3; k++) p.push(at(7 - k, -k), at(7 - k, k));
+    return `<svg class="dotart" style="left:${left}px;top:${top}px" width="96" height="84" viewBox="0 0 96 84" aria-hidden="true"><g fill="#edebe6">${dots(p, 4.5)}</g></svg>`;
+  }
+
+  /** A dim dot cloud with a bright dot padlock on it. */
+  function lockCloud(left, top) {
+    const pitch = 16, r = 6.3;
+    const inCircle = (x, y, cx, cy, rad) => (x - cx) ** 2 + (y - cy) ** 2 <= rad * rad;
+    const inCloud = (x, y) =>
+      inCircle(x, y, 170, 190, 105) ||
+      inCircle(x, y, 300, 145, 125) ||
+      inCircle(x, y, 425, 205, 90) ||
+      (x >= 170 && x <= 425 && y >= 190 && y <= 295);
+    // Padlock: 7x6-dot body, 2-dot-thick shackle.
+    const inBody = (x, y) => x >= 248 && x <= 352 && y >= 168 && y <= 264;
+    const inShackle = (x, y) => {
+      if (y > 168) return false;
+      const d = Math.hypot(x - 300, y - 168);
+      return d <= 58 && d >= 30;
+    };
+    const p = [];
+    for (let y = 8; y < 300; y += pitch) {
+      for (let x = 8; x < 520; x += pitch) {
+        if (inBody(x, y) || inShackle(x, y)) {
+          // Keyhole: two dots knocked out of the body.
+          if (x === 296 && (y === 200 || y === 216)) continue;
+          p.push([x, y]);
+        } else if (inCloud(x, y)) {
+          const nearLock = inBody(x - pitch, y) || inBody(x + pitch, y) || inBody(x, y - pitch) ||
+            inShackle(x - pitch, y) || inShackle(x + pitch, y) || inShackle(x, y - pitch) || inShackle(x, y + pitch);
+          if (!nearLock) p.push([x, y, 0.3]);
+        }
+      }
+    }
+    return `<svg class="dotart" style="left:${left}px;top:${top}px" width="520" height="300" viewBox="0 0 520 300" aria-hidden="true"><g fill="#edebe6">${dots(p, r)}</g></svg>`;
+  }
+
+  /** Dotted connector, fading toward the window it leads to. */
+  function connector(x1, x2, y) {
+    const p = [];
+    for (let x = x1, i = 0; x <= x2; x += 18, i++) p.push([x - x1 + 5, 5, 0.75 - i * 0.04]);
+    return `<svg class="dotart" style="left:${x1 - 5}px;top:${y - 5}px" width="${x2 - x1 + 10}" height="10" aria-hidden="true"><g fill="#edebe6">${dots(p, 3.6)}</g></svg>`;
+  }
+
+  const scenes = {
+    dictate: {
+      h1: "Speak into any app",
+      sub: "Hold Ctrl+Shift+Space and talk. Let go, and your words land at the cursor.",
+      html: () => `
+        <div class="paper" style="left:300px;top:100px;width:1040px;height:520px">
+          <div class="bar"><span>New message</span><span class="controls"><i class="min"></i><i class="max"></i><i class="close"></i></span></div>
+          <div class="field"><span class="k">To</span><span class="chip">Priya Raman</span></div>
+          <div class="field"><span class="k">Subject</span><span>Q3 renewal numbers</span></div>
+          <div class="body">
+            <p>Hi Priya,</p>
+            <p>Thanks for sending the Q3 numbers. The renewal rate looks strong, but I'd like to understand the dip in September before Thursday's review.<span class="caret"></span></p>
+          </div>
+          <div class="send">Send</div>
+        </div>
+        <div class="key down" style="left:1262px;top:318px;width:214px">Shift</div>
+        <div class="key down" style="left:1262px;top:428px;width:138px">Ctrl</div>
+        <div class="key down" style="left:1414px;top:428px;width:330px">Space</div>
+        ${pill(820, 690, 2.2)}
+      `,
+    },
+
+    modes: {
+      h1: "Say it loosely, paste it clean",
+      sub: "Filler words drop out and spoken corrections are applied. Modes tune the result for email, chat, or code.",
+      html: () => `
+        <div class="card spoken" style="left:170px;top:190px;width:730px;height:300px">
+          <div class="label-bars">${bars()}</div>
+          <span class="drop">um so</span> can we move the design review to <span class="drop">thursday sorry</span> friday <span class="drop">and uh</span> I'll send the deck before then
+        </div>
+        ${arrow(912, 298)}
+        <div class="card clean" style="left:1020px;top:190px;width:730px;height:300px">
+          Can we move the design review to Friday? I'll send the deck before then.<span class="caret"></span>
+        </div>
+        <div class="chips" style="top:556px">
+          <span class="on">Auto</span><span>Casual</span><span>Professional</span><span>Email</span><span>Code</span>
+        </div>
+      `,
+    },
+
+    history: {
+      h1: "Find anything you said",
+      sub: "Every dictation is saved with the app it went to. Search it, copy it, or play it back.",
+      // Base: title, search and the two matches. Callout: the search field
+      // magnified over its own position.
+      html: () =>
+        crop("history-search", 160, 56, 990, 364, 1.3, 316, 150) +
+        crop("history-search", 702, 102, 233, 44, 2.2, 800, 190, "lift"),
+    },
+
+    words: {
+      h1: "Teach it your words",
+      sub: "Say a short trigger and the full text is pasted. The dictionary helps names and terms come out right.",
+      html: () => `
+        <div class="card said" style="left:170px;top:158px;width:640px;height:210px">
+          <div class="label-bars">${bars()}</div>
+          <div class="said-text">&ldquo;sign off&rdquo;</div>
+        </div>
+        ${arrow(832, 221)}
+        <div class="card note" style="left:950px;top:106px;width:800px;height:314px">
+          <p>I'll go through the deck tonight.</p>
+          <p><span class="expanded">Best regards,<br>Aarav Mehta<br>Product Lead, Northwind</span></p>
+        </div>
+        ${crop("dictionary", 160, 238, 944, 104, 1.3, 347, 478)}
+      `,
+    },
+
+    cloud: {
+      h1: "Your cloud, your data",
+      sub: "Speech runs in your own Google Cloud project. History syncs to your PoPo account, or stays on this PC.",
+      html: () =>
+        lockCloud(196, 214) +
+        connector(744, 948, 395) +
+        crop("settings-cloud", 330, 56, 635, 402, 1.25, 960, 120),
+    },
+
+    hero: { h1: "", sub: "", html: () => heroArt() },
+  };
+
+  /** Super hero art: a dot-matrix voice wave that settles into lines of
+   *  text, drawn with the round dots of the PoPo mark. No text, no UI. */
+  function heroArt() {
+    const pitch = 27, r = 11;
+    const CY = 474; // above the bottom third, which the Store may cover
+    const p = [];
+    // Wave: speech-like amplitude per column (dots above/below centre).
+    const amps = [0, 1, 1, 2, 4, 6, 5, 8, 9, 7, 5, 8, 9, 6, 3, 4, 7, 9, 8, 5, 3, 2, 4, 3, 1, 1, 0, 0];
+    // Text: words are 2-dot-tall blocks, one empty column between words.
+    const lines = [
+      [5, 3, 7, 4, 6],
+      [4, 8, 3, 5, 5],
+      [6, 4, 4, 7, 3],
+      [3, 6, 5, 4],
+    ];
+    const cols = amps.length + 2 + 29;
+    const waveLeft = Math.round((1920 - (cols - 1) * pitch) / 2);
+    amps.forEach((a, i) => {
+      const x = waveLeft + i * pitch;
+      const fade = Math.min(1, 0.25 + i * 0.12);
+      for (let k = -a; k <= a; k++) p.push([x, CY + k * pitch, fade]);
+    });
+    const textLeft = waveLeft + (amps.length + 2) * pitch;
+    const lineTop = CY - 7 * pitch; // 4 lines of 2 rows with 2-row gaps
+    let lastX = 0, lastY = 0;
+    lines.forEach((words, li) => {
+      let col = 0;
+      const y0 = lineTop + li * 4 * pitch;
+      for (const len of words) {
+        for (let c = 0; c < len; c++) {
+          p.push([textLeft + (col + c) * pitch, y0], [textLeft + (col + c) * pitch, y0 + pitch]);
+        }
+        col += len + 1;
+      }
+      lastX = textLeft + col * pitch;
+      lastY = y0;
+    });
+    // Caret after the last word.
+    for (let k = -1; k <= 2; k++) p.push([lastX, lastY + k * pitch]);
+    return `<svg width="1920" height="1080" viewBox="0 0 1920 1080" style="position:absolute;inset:0" aria-hidden="true"><g fill="#edebe6">${dots(p, r)}</g></svg>`;
+  }
+
+  const s = scenes[scene];
+  document.getElementById("h1").textContent = s.h1;
+  document.getElementById("sub").textContent = s.sub;
+  document.getElementById("stage").innerHTML = s.html();
+  document.title = `scene ${scene}`;
+</script>
+</body>
+</html>
