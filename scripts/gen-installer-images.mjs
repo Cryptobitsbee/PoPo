@@ -2,7 +2,7 @@
 /**
  * gen-installer-images.mjs
  *
- * Generates NSIS installer brand images for popo.
+ * Generates NSIS installer brand images for PoPo.
  *
  * Emits into apps/desktop/src-tauri/assets/installer/:
  *   header.bmp  — 150×57px   — banner shown at the top of every NSIS page
@@ -27,6 +27,7 @@ import sharp from "sharp";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { iconShapes, readMark } from "./gen-icons.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(
@@ -35,45 +36,15 @@ const OUT_DIR = path.resolve(
 );
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-// ─── Shared icon geometry (matches gen-icons-from-svg.mjs + PopoIcon.tsx) ───
+// ─── The app icon (scripts/gen-icons.mjs) ───────────────────────────
 //
-// We render the EXACT same glyph the user already sees in the taskbar,
-// tray, and sidebar — a warm-white rounded square with three dark
-// waveform bars inside. Matching pixel-for-pixel proportions here means
-// the installer can't feel "off-brand" relative to the running app.
+// The same tile and mark as popo.exe and PoPo Setup, so the installer
+// pages match the icon the user just double-clicked.
 
-const CANVAS = 512;
-const BG_RADIUS = 96;
-const BAR_W = 80;
-const BAR_RX = BAR_W / 2;
-const GAP = 28;
-const TOTAL_W = BAR_W * 3 + GAP * 2;
-const PAD_X = (CANVAS - TOTAL_W) / 2;
-const LEFT_X = PAD_X;
-const MID_X = LEFT_X + BAR_W + GAP;
-const RIGHT_X = MID_X + BAR_W + GAP;
-const SHORT_H = 144;
-const TALL_H = 336;
-const MEDIUM_H = 208;
-const SHORT_Y = (CANVAS - SHORT_H) / 2;
-const TALL_Y = (CANVAS - TALL_H) / 2;
-const MEDIUM_Y = (CANVAS - MEDIUM_H) / 2;
+const mark = readMark();
 
-/**
- * Render the PopoIcon glyph inline at a specific pixel size, positioned
- * at (x, y). Uses `<g transform="translate(x,y) scale(s)">` on the
- * source 512-unit coordinate system — this works in every SVG renderer
- * (librsvg / sharp / chromium) including ones that don't correctly
- * handle nested `<svg>` within `<g>`.
- */
-function popoIconMarkup(x, y, size) {
-  const s = size / CANVAS;
-  return `<g transform="translate(${x}, ${y}) scale(${s})">
-    <rect x="0" y="0" width="${CANVAS}" height="${CANVAS}" rx="${BG_RADIUS}" ry="${BG_RADIUS}" fill="#EDEBE6"/>
-    <rect x="${LEFT_X}"  y="${SHORT_Y}"  width="${BAR_W}" height="${SHORT_H}"  rx="${BAR_RX}" ry="${BAR_RX}" fill="#0D0D0D"/>
-    <rect x="${MID_X}"   y="${TALL_Y}"   width="${BAR_W}" height="${TALL_H}"   rx="${BAR_RX}" ry="${BAR_RX}" fill="#0D0D0D"/>
-    <rect x="${RIGHT_X}" y="${MEDIUM_Y}" width="${BAR_W}" height="${MEDIUM_H}" rx="${BAR_RX}" ry="${BAR_RX}" fill="#0D0D0D"/>
-  </g>`;
+function popoIconMarkup(x, y, size, id) {
+  return `<g transform="translate(${x}, ${y})">${iconShapes(mark, size, id)}</g>`;
 }
 
 // ─── header SVG — 150×57px ─────────────────────────────────────────────
@@ -82,10 +53,10 @@ const headerSvg = `<svg width="150" height="57" xmlns="http://www.w3.org/2000/sv
   <rect width="150" height="57" fill="#0D0D0D"/>
 
   <!-- PopoIcon at 40×40, vertically centred (y = 8 → 48) -->
-  ${popoIconMarkup(10, 8, 40)}
+  ${popoIconMarkup(10, 8, 40, "header")}
 
   <!-- "popo" wordmark -->
-  <text x="60" y="35" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="600" fill="#EDEBE6" letter-spacing="2">popo</text>
+  <text x="60" y="35" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="600" fill="#EDEBE6" letter-spacing="1">PoPo</text>
 
   <!-- bottom accent line -->
   <line x1="0" y1="56" x2="150" y2="56" stroke="#1F1F1F" stroke-width="1"/>
@@ -111,10 +82,10 @@ const sidebarSvg = `<svg width="164" height="314" xmlns="http://www.w3.org/2000/
   <rect width="164" height="314" fill="url(#glow)"/>
 
   <!-- PopoIcon hero at 72×72, centred horizontally at x = (164-72)/2 = 46 -->
-  ${popoIconMarkup(46, 54, 72)}
+  ${popoIconMarkup(46, 54, 72, "sidebar")}
 
   <!-- "popo" wordmark -->
-  <text x="82" y="170" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="600" fill="#EDEBE6" text-anchor="middle" letter-spacing="4">popo</text>
+  <text x="82" y="170" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="600" fill="#EDEBE6" text-anchor="middle" letter-spacing="2">PoPo</text>
 
   <!-- tagline -->
   <text x="82" y="194" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#7A786F" text-anchor="middle" letter-spacing="2">VOICE · TO · CURSOR</text>

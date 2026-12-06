@@ -8,8 +8,10 @@ import {
   TextAa,
   BookOpenText,
 } from "@phosphor-icons/react";
+import { useState } from "react";
 import NavItem from "./NavItem";
 import PopoMark from "./PopoMark";
+import { useAuthStore } from "../../store/authStore";
 
 /**
  * Sidebar — the 64px icon rail per brief §3 Sidebar.
@@ -17,18 +19,71 @@ import PopoMark from "./PopoMark";
  *   Width 64px · bg --bg-void
  *   Top group (vertically centered): History / Modes / Test / Stats
  *   Bottom group (pinned bottom):    Settings / Account
- *   Top glyph 16px PopoMark · bottom version string "v0.1" GeistPixelGrid 9px
+ *   Top glyph 16px PopoMark · bottom version string "v0.2" GeistPixelGrid 9px
  *
- * No border between sidebar and content area — depth is color only
- * (--bg-void sidebar vs --bg-base content). See brief §3 hard rules.
+ * The content panel beside it draws the dividing hairline and rounded
+ * corner (see AppShell); the sidebar itself has no border.
  *
  * Drag region: the top 40px is the Tauri drag region; the NavItems below
  * it are regular clickable children.
  */
 
-const APP_VERSION = "v0.1";
+const APP_VERSION = "v0.2";
+
+/** The signed-in Google account's photo, drawn where the Account icon is. */
+function AccountPhoto({
+  url,
+  highlighted,
+  onError,
+}: {
+  url: string;
+  highlighted: boolean;
+  onError: () => void;
+}) {
+  return (
+    <img
+      src={url}
+      alt=""
+      width={22}
+      height={22}
+      referrerPolicy="no-referrer"
+      draggable={false}
+      onError={onError}
+      style={{
+        display: "block",
+        borderRadius: "50%",
+        objectFit: "cover",
+        // Visible while the photo loads, so the button is never blank.
+        background: "var(--bg-high)",
+        // A ring that brightens like the icons do on hover and when active.
+        outline: `1px solid ${highlighted ? "var(--text-secondary)" : "var(--border-strong)"}`,
+        outlineOffset: 1,
+        transition: "outline-color 120ms ease",
+        userSelect: "none",
+      }}
+    />
+  );
+}
 
 export default function Sidebar() {
+  // Signed in with a Google photo: the photo. Signed out, no photo, or a
+  // photo that cannot load (offline): the Account icon, as before.
+  // `*.googleusercontent.com` is allowed by the CSP's img-src.
+  const photoURL = useAuthStore((s) =>
+    s.status === "signed-in" ? (s.user?.photoURL ?? null) : null,
+  );
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const accountPhoto =
+    photoURL && photoURL !== failedPhoto
+      ? ({ active, hovered }: { active: boolean; hovered: boolean }) => (
+          <AccountPhoto
+            url={photoURL}
+            highlighted={active || hovered}
+            onError={() => setFailedPhoto(photoURL)}
+          />
+        )
+      : undefined;
+
   return (
     <aside
       style={{
@@ -97,7 +152,12 @@ export default function Sidebar() {
         }}
       >
         <NavItem to="/settings" label="Settings" icon={Gear} />
-        <NavItem to="/account" label="Account" icon={User} />
+        <NavItem
+          to="/account"
+          label="Account"
+          icon={User}
+          renderIcon={accountPhoto}
+        />
       </nav>
 
       {/* Version footer */}

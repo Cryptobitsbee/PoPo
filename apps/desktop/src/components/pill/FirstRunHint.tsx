@@ -80,6 +80,11 @@ function readCount(): number {
   }
 }
 
+/** True while first-run hints are still due, so other labels stay out of their way. */
+export function firstRunHintsLeft(): boolean {
+  return readCount() < TOTAL_HINTS;
+}
+
 function writeCount(n: number): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, String(n));

@@ -69,8 +69,8 @@ Authoritative CSS (drop into `src/styles/globals.css`):
 
 | Surface                     | Background token | Border token    | Text token        |
 | --------------------------- | ---------------- | --------------- | ----------------- |
-| Main window chrome (sidebar)| `--bg-void`      | — (no border)   | `--text-ghost`    |
-| Main window content         | `--bg-base`      | — (no border)   | `--text-primary`  |
+| Main window chrome (sidebar, top strip) | `--bg-void` | — (no border) | `--text-ghost` |
+| Main window content panel   | `--bg-base`      | `--border-subtle`, top and left edges only, `--radius-card` top-left | `--text-primary`  |
 | Cards (Modes, Stats, Test)  | `--bg-surface`   | `--border-subtle` | `--text-primary` |
 | Inputs (default)            | `--bg-elevated`  | `--border-subtle` | `--text-primary` |
 | Inputs (focused)            | `--bg-elevated`  | `--border-default` | `--text-primary` |
@@ -326,14 +326,17 @@ Full spec in Section 7 below. One spring, one component.
 ```
 16 bars
 bar width: 3px
-gap: 2px
-total width: 16*3 + 15*2 = 78px
-centered horizontally inside the pill
-max bar height (peak voice): 24px
-min bar height (silence/flat): 3px
-bar border-radius: 2px top, 0 bottom
+gap: 3px
+total width: 16*3 + 15*3 = 93px
+centered horizontally inside the 132px pill
+bars stay in place and grow up and down from the centre line;
+each bar follows its own mel frequency band (lows in the middle),
+with auto-sensitivity, a noise gate and fast-rise / slow-fall motion
+max bar height (peak voice): 26px
+min bar height (silence/flat): 3px (a round dot)
+bar border-radius: fully rounded (bar width / 2), both ends
 bar color: --wave-primary (active) | --wave-flat (ready/silent)
-flat state idle motion: ±1px organic noise around 3px baseline, ~8Hz
+flat state idle motion: ±1px organic noise around the 3px baseline, ~8Hz
 ```
 
 ### Tauri pill window config (repeated verbatim from brief)
@@ -388,7 +391,9 @@ Drag region: the top 40px of both sidebar and content area carry the
 ┌──────────────────────────────────────────────────────────────────┐
 │  [64px sidebar --bg-void]  │  [flex-1 content --bg-base]         │
 │                            │                                     │
-│  NO border between them — color difference is the only divider.  │
+│  Content sits in a --bg-base panel below a 40px --bg-void strip,  │
+│  with a --border-subtle hairline on its top and left edges and a │
+│  --radius-card top-left corner. Right and bottom are flush.      │
 └──────────────────────────────────────────────────────────────────┘
 ```
 

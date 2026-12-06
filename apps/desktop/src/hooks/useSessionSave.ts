@@ -5,8 +5,10 @@ import { useHistoryStore } from "../store/historyStore";
 import { useAuthStore } from "../store/authStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { useAppIconsStore } from "../store/appIconsStore";
-import { saveSession, saveAppIcon } from "../lib/firestore";
+import { saveAppIcon } from "../lib/firestore";
 import { trackSync } from "../store/syncLogStore";
+import { dataOwner } from "../lib/pendingSync";
+import { uploadLocalSession } from "../lib/sessionUpload";
 import type { SessionAudio } from "./useAudioUpload";
 
 /**
@@ -14,12 +16,13 @@ import type { SessionAudio } from "./useAudioUpload";
  * persist every successful dictation.
  *
  * Persistence strategy:
- *   1. Always prepend to historyStore (in-memory, visible immediately
- *      in the History page even if the user is not signed in).
- *   2. If a Firebase user is signed in, also write to Firestore at
- *      `users/{uid}/sessions/{sessionId}`. This is fire-and-forget:
- *      failures are logged but never shown to the user as blocking UI
- *      because the dictation itself already succeeded.
+ *   1. Always keep it on this PC first (historyStore.addLocal, saved by
+ *      commands/sessions.rs), so it is in History at once and survives a
+ *      restart whatever happens next.
+ *   2. Signed in with "Keep sessions local" off: upload it to
+ *      `users/{uid}/sessions/{sessionId}`; the local copy is removed once
+ *      Firestore confirms. A failed upload is retried (lib/sessionUpload).
+ *      Otherwise it stays on this PC only.
  *
  * The Rust side emits the payload with camelCase keys (serde
  * rename_all = "camelCase"), matching the shared-types Session shape.
@@ -27,7 +30,6 @@ import type { SessionAudio } from "./useAudioUpload";
  * Mount this once in AppShell alongside useAuth.
  */
 export function useSessionSave() {
-  const appendSessions = useHistoryStore((s) => s.appendSessions);
   const user = useAuthStore((s) => s.user);
 
   useEffect(() => {
@@ -45,8 +47,21 @@ export function useSessionSave() {
       if (cancelled) return; // render was torn down before this fired
       const session = event.payload;
 
-      // 1. In-memory prepend — instant History page update.
-      appendSessions([session]);
+      // Signed in as the account whose data this PC shows.
+      const { status, deleting, user: current } = useAuthStore.getState();
+      const uid =
+        status === "signed-in" && !deleting && current?.uid && dataOwner() === current.uid
+          ? current.uid
+          : null;
+      const privacyMode = useSettingsStore.getState().settings.privacyMode;
+      const upload = Boolean(uid) && !privacyMode;
+
+      // 1. Keep it on this PC — instant History update, survives restarts.
+      useHistoryStore.getState().addLocal({
+        session,
+        owner: uid ?? dataOwner(),
+        upload,
+      });
 
       // 1b. Dedup the app icon into appIconsStore (local, synchronous)
       //     so every row that knows an appName gets its icon on the
@@ -59,13 +74,8 @@ export function useSessionSave() {
       //    Privacy mode (Settings → Privacy) keeps sessions completely
       //    local. Per the brief it only affects sessions; modes and
       //    settings still sync.
-      const privacyMode = useSettingsStore.getState().settings.privacyMode;
-      if (user?.uid && !privacyMode) {
-        trackSync("write", `users/${user.uid}/sessions/${session.id}`, () =>
-          saveSession(user.uid, session),
-        ).catch(() => {
-          // trackSync already surfaced the error to syncLogStore + console.
-        });
+      if (uid && upload) {
+        uploadLocalSession(uid, session);
 
         // 2b. Upsert the app icon into the deduped `appIcons`
         //     collection. Fire-and-forget — if this write fails we
@@ -75,8 +85,8 @@ export function useSessionSave() {
         if (session.appName && session.appIcon) {
           trackSync(
             "write",
-            `users/${user.uid}/appIcons/${session.appName}`,
-            () => saveAppIcon(user.uid, session.appName!, session.appIcon!),
+            `users/${uid}/appIcons/${session.appName}`,
+            () => saveAppIcon(uid, session.appName!, session.appIcon!),
           ).catch(() => {
             /* see above */
           });
@@ -104,7 +114,7 @@ export function useSessionSave() {
       unlisten?.();
     };
     // Re-run when user changes so we always write to the current uid.
-  }, [appendSessions, user]);
+  }, [user]);
 
   // The recording follows the transcript: Rust encodes it after the
   // paste and emits `session:audio` with its path. Local only; the path

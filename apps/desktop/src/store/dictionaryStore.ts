@@ -4,8 +4,7 @@ import {
   saveDictionaryEntry as firestoreSaveEntry,
   deleteDictionaryEntry as firestoreDeleteEntry,
 } from "../lib/firestore";
-import { useAuthStore } from "./authStore";
-import { trackSync } from "./syncLogStore";
+import { syncRemove, syncUpsert } from "../lib/syncWrites";
 
 /**
  * dictionaryStore - custom vocabulary for the transcription engine.
@@ -57,20 +56,13 @@ function persistToStorage(entries: DictionaryEntry[]) {
   }
 }
 
+// Every change is recorded until Firestore confirms it (lib/pendingSync).
 function syncSave(entry: DictionaryEntry) {
-  const uid = useAuthStore.getState().user?.uid;
-  if (!uid) return;
-  trackSync("write", `users/${uid}/dictionary/${entry.id}`, () =>
-    firestoreSaveEntry(uid, entry),
-  ).catch(() => {});
+  syncUpsert("dictionary", entry, firestoreSaveEntry);
 }
 
 function syncDelete(id: string) {
-  const uid = useAuthStore.getState().user?.uid;
-  if (!uid) return;
-  trackSync("delete", `users/${uid}/dictionary/${id}`, () =>
-    firestoreDeleteEntry(uid, id),
-  ).catch(() => {});
+  syncRemove("dictionary", id, firestoreDeleteEntry);
 }
 
 export const useDictionaryStore = create<DictionaryState>((set, get) => ({

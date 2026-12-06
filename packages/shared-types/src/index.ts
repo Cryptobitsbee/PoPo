@@ -36,7 +36,7 @@ export interface PillErrorPayload {
   severity?: "error" | "info";
   /**
    * When true, the tooltip stays visible until the user clicks it or
-   * Rust emits `pill:state:error:clear`. Used for blocking-status
+   * Rust emits `pill:error:clear`. Used for blocking-status
    * notices like "GCP not configured" that should stay on screen
    * until the condition is resolved. When false/omitted the tooltip
    * auto-dismisses after ~10s.
@@ -86,7 +86,13 @@ export interface Settings {
    *     no separate AI round trip, so it stays fast.
    *   - ON, active mode has a prompt (Professional, Email, Code, a
    *     translation mode, or any custom mode): VERBATIM transcription
-   *     followed by Gemini 3.5 Flash-Lite applying that prompt.
+   *     followed by Gemini 3.5 Flash-Lite applying that prompt. When the
+   *     selected provider has no credentials, the dictation uses Auto
+   *     (SMART) instead and the pill says so (hotkey::plan_format).
+   *
+   * OFF also means app rules, mode shortcuts and Quick Switcher picks do
+   * nothing; the pill says so once when one of them would have applied.
+   * Snippets still expand.
    */
   autoFormat: boolean;
 
@@ -189,24 +195,22 @@ export interface GCPSettings {
    * Get one free at ai.dev. Stored locally on this machine only —
    * never synced to Firestore (each machine configures its own).
    *
-   * `null` / empty disables Gemini polish even when autoFormat is on;
-   * the pipeline uses SMART transcription instead of a mode prompt
-   * biasing for partial formatting.
+   * `null` / empty with the AI Studio provider: modes with a prompt use
+   * Auto (SMART transcription) instead, and the pill says so.
    */
   geminiApiKey: string | null;
 
   /**
-   * Which Gemini provider to use for polish: "aistudio" (default) or
-   * "vertex". Chosen explicitly here in Settings and committed — popo
-   * never auto-detects the provider on the dictation path, so there's
-   * no per-paste latency cost.
+   * Which Gemini provider to use for polish: "vertex" (default) or
+   * "aistudio". Chosen here in Settings — popo never auto-detects the
+   * provider on the dictation path, so there's no per-paste latency cost.
    *
-   * - "aistudio": uses `geminiApiKey` above (free key from ai.dev).
    * - "vertex":   reuses the GCP service account already configured for
-   *   transcription (no separate key). The user must enable the Vertex AI API
-   *   and grant `roles/aiplatform.user` on that service account. AI
-   *   Studio keys are NOT accepted by Vertex, which is why Vertex goes
-   *   through the service-account OAuth instead.
+   *   transcription (no separate key), which is why it is the default.
+   *   The Vertex AI API must be enabled and the service account needs
+   *   `roles/aiplatform.user`. AI Studio keys are NOT accepted by
+   *   Vertex, which is why Vertex goes through the service-account OAuth.
+   * - "aistudio": uses `geminiApiKey` above (free key from ai.dev).
    *
    * Machine-local like the rest of GCPSettings — never synced.
    */
@@ -227,7 +231,7 @@ export const DEFAULT_GCP_SETTINGS: GCPSettings = {
   lastConnectionTest: null,
   lastConnectionOk: null,
   geminiApiKey: null,
-  geminiProvider: "aistudio",
+  geminiProvider: "vertex",
   vertexLocation: "global",
 };
 

@@ -1,3 +1,4 @@
+import { applyStartAtLogin } from "../../lib/startAtLogin";
 import { useState, type ReactNode } from "react";
 import { CaretUp, GoogleLogo } from "@phosphor-icons/react";
 import Button from "../shared/Button";
@@ -19,7 +20,7 @@ import { KeyCombo, StatusLine, StepHeader } from "./setupParts";
  */
 export default function FinishStep({ keys }: { keys: string[] }) {
   const startAtLogin = useSettingsStore((s) => s.settings.startAtLogin);
-  const update = useSettingsStore((s) => s.update);
+  const [startError, setStartError] = useState<string | null>(null);
 
   return (
     <>
@@ -31,11 +32,17 @@ export default function FinishStep({ keys }: { keys: string[] }) {
       <div>
         <Row
           title="Start PoPo when you sign in to Windows"
-          detail="Recommended, so the shortcut always works. You can change this in Settings."
+          detail={
+            startError
+              ? `Couldn't change this: ${startError}`
+              : "Recommended, so the shortcut always works. You can change this in Settings."
+          }
           control={
             <Toggle
               checked={startAtLogin}
-              onChange={(value) => update({ startAtLogin: value })}
+              onChange={(value) => {
+                void applyStartAtLogin(value).then(setStartError);
+              }}
               label="Start PoPo when you sign in to Windows"
             />
           }

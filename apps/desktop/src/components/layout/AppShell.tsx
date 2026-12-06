@@ -22,10 +22,13 @@ import FirstRunOverlay, {
 /**
  * AppShell — the frameless main-window layout.
  *
- * Per brief §3:
- *   [64px sidebar --bg-void] | [flex-1 content --bg-base]
- *   Depth from color alone — NO border between sidebar and content.
- *   No top header bar — 40px drag region across both columns.
+ * Layout:
+ *   [64px sidebar --bg-void] | [40px top strip --bg-void          ]
+ *                            | [content panel --bg-base           ]
+ *   The sidebar colour wraps the left and top of the content, which
+ *   sits in a panel with a hairline on its top and left edges and a
+ *   rounded top-left corner, so the two areas never blend together.
+ *   The top strip is the drag region and holds the window controls.
  *
  * Children rendered via react-router <Outlet /> using nested routing
  * (see App.tsx). Each route's component becomes the page content.
@@ -115,14 +118,14 @@ export default function AppShell() {
         style={{
           flex: 1,
           position: "relative",
-          background: "var(--bg-base)",
           overflow: "hidden",
           height: "100%",
         }}
       >
         {/*
-          Drag region strip across top 40px of content. Window controls
-          sit above it (zIndex) with drag-region="false" to stay clickable.
+          Drag region: the 40px top strip above the content panel. Window
+          controls sit above it (zIndex) with drag-region="false" to stay
+          clickable.
         */}
         <div
           data-tauri-drag-region
@@ -139,7 +142,7 @@ export default function AppShell() {
 
         <WindowControls />
 
-        {/* Page content container */}
+        {/* Content panel: flush with the right and bottom window edges. */}
         <div
           style={{
             position: "absolute",
@@ -147,11 +150,17 @@ export default function AppShell() {
             left: 0,
             right: 0,
             bottom: 0,
-            overflow: "auto",
+            background: "var(--bg-base)",
+            borderTop: "1px solid var(--border-subtle)",
+            borderLeft: "1px solid var(--border-subtle)",
+            borderTopLeftRadius: "var(--radius-card)",
+            overflow: "hidden",
           }}
         >
-          {/* Instant page swap — see top-of-file note. */}
-          <Outlet />
+          {/* Page scroll container. Instant page swap, see top-of-file note. */}
+          <div style={{ position: "absolute", inset: 0, overflow: "auto" }}>
+            <Outlet />
+          </div>
         </div>
       </main>
 

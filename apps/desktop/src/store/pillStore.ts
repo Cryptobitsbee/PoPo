@@ -17,8 +17,11 @@ interface PillStore {
   state: PillState;
   bars: number[]; // length 16, 0..1
   error?: PillErrorPayload;
+  /** Mode name for the current dictation (`pill:mode`), shown above the pill. */
+  mode?: string;
 
   setState: (s: PillState) => void;
+  setMode: (mode: string) => void;
   setBars: (bars: number[]) => void;
   setError: (e: PillErrorPayload) => void;
   clearError: () => void;
@@ -29,7 +32,9 @@ export const usePillStore = create<PillStore>((set) => ({
   bars: new Array(16).fill(0),
   error: undefined,
 
-  setState: (state) => set({ state }),
+  // Back to sleep ends the dictation, so its mode label goes too.
+  setState: (state) => set(state === "sleep" ? { state, mode: undefined } : { state }),
+  setMode: (mode) => set({ mode }),
   setBars: (bars) => set({ bars }),
   /**
    * Show a tooltip above the pill. When `severity === "info"` the
@@ -42,8 +47,9 @@ export const usePillStore = create<PillStore>((set) => ({
   setError: (error) =>
     set(error.severity === "info" ? { error } : { error, state: "error" }),
   clearError: () =>
-    set((current) => ({
-      error: undefined,
-      state: current.state === "error" ? "sleep" : current.state,
-    })),
+    set((current) =>
+      current.state === "error"
+        ? { error: undefined, state: "sleep", mode: undefined }
+        : { error: undefined },
+    ),
 }));

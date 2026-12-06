@@ -1,0 +1,18 @@
+{
+  "_note": "App logos used in the marketing images to show apps PoPo types into. Each logo is a trademark of its owner and is shown only to name that app; no endorsement is implied. build.mjs downloads these into .cache/site/logos/ (not committed).",
+  "outlook": "https://upload.wikimedia.org/wikipedia/commons/c/cc/Microsoft_Outlook_Icon_%282025%E2%80%93present%29.svg",
+  "word": "https://upload.wikimedia.org/wikipedia/commons/e/e8/Microsoft_Office_Word_%282025%E2%80%93present%29.svg",
+  "excel": "https://upload.wikimedia.org/wikipedia/commons/6/60/Microsoft_Office_Excel_%282025%E2%80%93present%29.svg",
+  "teams": "https://upload.wikimedia.org/wikipedia/commons/0/07/Microsoft_Office_Teams_%282025%E2%80%93present%29.svg",
+  "vscode": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Visual_Studio_Code_1.35_icon.svg",
+  "slack": "https://upload.wikimedia.org/wikipedia/commons/d/d5/Slack_icon_2019.svg",
+  "notion": "https://upload.wikimedia.org/wikipedia/commons/e/e9/Notion-logo.svg",
+  "chrome": "https://upload.wikimedia.org/wikipedia/commons/e/e1/Google_Chrome_icon_%28February_2022%29.svg",
+  "gmail": "https://upload.wikimedia.org/wikipedia/commons/7/7e/Gmail_icon_%282020%29.svg",
+  "whatsapp": "https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg",
+  "figma": "https://upload.wikimedia.org/wikipedia/commons/3/33/Figma-logo.svg",
+  "discord": "https://api.iconify.design/logos/discord-icon.svg",
+  "obsidian": "https://api.iconify.design/logos/obsidian-icon.svg",
+  "telegram": "https://api.iconify.design/logos/telegram.svg",
+  "linear": "https://api.iconify.design/logos/linear-icon.svg"
+}

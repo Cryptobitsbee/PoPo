@@ -8,6 +8,7 @@ import {
 import { saveSettings } from "../lib/firestore";
 import { useAuthStore } from "./authStore";
 import { isFirebaseConfigured } from "../lib/firebase";
+import { dataOwner } from "../lib/pendingSync";
 import { trackSync } from "./syncLogStore";
 import {
   emitCrossWebview,
@@ -44,12 +45,150 @@ import {
 
 const POPO_SETTINGS_KEY = "popo:settings";
 const POPO_GCP_KEY = "popo:gcp";
+/** Set while a settings change has not been confirmed by Firestore. */
+const POPO_SETTINGS_UNSYNCED_KEY = "popo:settings-unsynced";
+
+/** Every field of `Settings`. All of them are allowed by firestore.rules. */
+const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[];
+
+/**
+ * Only the current `Settings` fields of `source`. Older builds stored
+ * fields that no longer exist (for example `pasteMethod`); Firestore's
+ * rules reject a settings document that holds any field outside the
+ * current list, so they must never be written back.
+ */
+export function pickSettings(source: object): Partial<Settings> {
+  const picked: Record<string, unknown> = {};
+  for (const key of SETTINGS_KEYS) {
+    if (key in source) picked[key] = (source as Record<string, unknown>)[key];
+  }
+  return picked as Partial<Settings>;
+}
+
+/**
+ * Settings that describe this PC rather than the person, so they never
+ * sync: a microphone's name means nothing on another PC (and pinning it
+ * there broke dictation), and start at login is per Windows install.
+ */
+const DEVICE_ONLY_KEYS: (keyof Settings)[] = ["micDeviceId", "startAtLogin"];
+
+/** The fields of `source` that sync to Firestore. */
+export function cloudSettings(source: object): Partial<Settings> {
+  const picked = pickSettings(source) as Record<string, unknown>;
+  for (const key of DEVICE_ONLY_KEYS) delete picked[key];
+  return picked as Partial<Settings>;
+}
+
+/** The language code Rust expects: "" for automatic detection. */
+export function rustLanguageCode(language: string): string {
+  return language === "auto" ? "" : language;
+}
+
+/** True when `source` holds fields that are not current `Settings`. */
+export function hasStaleSettingsFields(source: object): boolean {
+  return Object.keys(source).some(
+    (key) => !(SETTINGS_KEYS as string[]).includes(key),
+  );
+}
+
+// ─── Unsynced changes ───────────────────────────────────────────────
+//
+// A settings write that Firestore rejects, or that never finishes
+// because PoPo closed, leaves the cloud copy older than this PC's. The
+// fields changed here are recorded until Firestore confirms them, for the
+// account whose data this PC shows (lib/pendingSync dataOwner). At the
+// next sign-in those fields keep this PC's value and are written again;
+// every other field comes from the cloud, so changes made on another PC
+// are not overwritten.
+
+interface UnsyncedSettings {
+  owner: string | null;
+  /** Field name → sequence number of its latest unconfirmed change. */
+  fields: Record<string, number>;
+}
+
+let lastSettingsSeq = 0;
+
+function readUnsynced(): UnsyncedSettings {
+  try {
+    const raw = localStorage.getItem(POPO_SETTINGS_UNSYNCED_KEY);
+    if (!raw) return { owner: null, fields: {} };
+    if (raw === "1") {
+      // Earlier format: one flag meaning "every field may be newer here".
+      const fields: Record<string, number> = {};
+      for (const key of Object.keys(cloudSettings(DEFAULT_SETTINGS))) fields[key] = 0;
+      return { owner: dataOwner(), fields };
+    }
+    const parsed = JSON.parse(raw) as UnsyncedSettings;
+    return { owner: parsed.owner ?? null, fields: parsed.fields ?? {} };
+  } catch {
+    return { owner: null, fields: {} };
+  }
+}
+
+function writeUnsynced(value: UnsyncedSettings): void {
+  try {
+    if (Object.keys(value.fields).length === 0) {
+      localStorage.removeItem(POPO_SETTINGS_UNSYNCED_KEY);
+    } else {
+      localStorage.setItem(POPO_SETTINGS_UNSYNCED_KEY, JSON.stringify(value));
+    }
+  } catch {
+    // Quota / private mode: worst case the cloud copy wins next time.
+  }
+}
+
+/** Record `keys` as changed here. Returns the change's sequence number. */
+function markUnsynced(keys: string[]): number {
+  let current = readUnsynced();
+  const owner = dataOwner();
+  if (current.owner !== owner) current = { owner, fields: {} };
+  lastSettingsSeq = Math.max(lastSettingsSeq + 1, Date.now());
+  for (const key of keys) current.fields[key] = lastSettingsSeq;
+  writeUnsynced(current);
+  return lastSettingsSeq;
+}
+
+/** Firestore confirmed change `seq` of `keys`. */
+export function confirmSettings(keys: string[], seq: number): void {
+  const current = readUnsynced();
+  for (const key of keys) {
+    if (current.fields[key] !== undefined && current.fields[key] <= seq) {
+      delete current.fields[key];
+    }
+  }
+  writeUnsynced(current);
+}
+
+/**
+ * The fields changed on this PC that `uid`'s cloud copy may not have,
+ * with the sequence number to confirm them. Changes made before any
+ * sign-in count for the first account.
+ */
+export function unsyncedSettings(uid: string): { keys: string[]; seq: number } {
+  const current = readUnsynced();
+  if (current.owner !== uid && current.owner !== null) return { keys: [], seq: 0 };
+  const keys = Object.keys(current.fields);
+  return { keys, seq: Math.max(0, ...Object.values(current.fields)) };
+}
+
+/** Forget unsynced fields (another account signed in, or account deletion). */
+export function clearUnsyncedSettings(): void {
+  writeUnsynced({ owner: null, fields: {} });
+}
 
 function hydrate<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
-    const merged = { ...fallback, ...JSON.parse(raw) } as T;
+    const parsed = JSON.parse(raw) as object;
+    // Settings: keep only current fields, so a field an older build
+    // stored never reaches Firestore again.
+    const stored = key === POPO_SETTINGS_KEY ? pickSettings(parsed) : parsed;
+    const merged = { ...fallback, ...stored } as T;
+    if (key === POPO_SETTINGS_KEY && hasStaleSettingsFields(parsed)) {
+      persist(POPO_SETTINGS_KEY, merged);
+    }
 
     // One-shot migration (Session 50): the Session 49 build of
     // popo shipped with `pillSleepOpacity` defaulting to 0.18
@@ -104,21 +243,24 @@ function persist(key: string, value: unknown): void {
   }
 }
 
-/** Resolve the current signed-in uid, or null if not available. */
-function currentUid(): string | null {
-  if (!isFirebaseConfigured) return null;
-  return useAuthStore.getState().user?.uid ?? null;
-}
-
-/** Fire-and-forget Firestore patch for Settings fields only (not GCP). */
+/** Firestore patch for Settings fields only (not GCP), recorded until confirmed. */
 function syncSettings(patch: Partial<Settings>): void {
-  const uid = currentUid();
-  if (!uid) return;
-  trackSync("write", `users/${uid}/settings/doc`, () =>
-    saveSettings(uid, patch),
-  ).catch(() => {
-    // trackSync already logged to console.error + syncLogStore.
-  });
+  if (!isFirebaseConfigured) return;
+  const fields = cloudSettings(patch);
+  const keys = Object.keys(fields);
+  if (keys.length === 0) return;
+  const seq = markUnsynced(keys);
+  const { user, status, deleting } = useAuthStore.getState();
+  const uid = status === "signed-in" && !deleting ? user?.uid : undefined;
+  // Only into the account whose data this PC shows; otherwise the change
+  // waits for that account's next sign-in.
+  if (!uid || dataOwner() !== uid) return;
+  trackSync("write", `users/${uid}/settings/doc`, () => saveSettings(uid, fields))
+    .then(() => confirmSettings(keys, seq))
+    .catch(() => {
+      // trackSync already logged it. The fields stay recorded, so the
+      // next sign-in writes them instead of loading the older cloud copy.
+    });
 }
 
 interface SettingsStore {
@@ -178,7 +320,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
       const next: Settings = {
         ...DEFAULT_SETTINGS,
         ...state.settings,
-        ...remote,
+        ...cloudSettings(remote),
       };
       persist(POPO_SETTINGS_KEY, next);
       // No syncSettings() call — we just loaded from remote.

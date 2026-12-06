@@ -19,6 +19,7 @@ import type {
  *   pill:state:success    | {}
  *   pill:state:error      | { code, message, action? }
  *   pill:waveform         | { bars: number[16] }
+ *   pill:mode             | string (mode name for this dictation)
  *
  * Listeners are registered in parallel on mount and torn down on unmount.
  * Rust doesn't emit any of these yet (that's Phase 3 item [9] end-to-end
@@ -85,6 +86,15 @@ export function usePillEvents() {
         },
       );
       unlistens.push(waveformUnlisten);
+
+      const modeUnlisten = await listen<string>("pill:mode", (evt) => {
+        if (disposed) return;
+        if (typeof evt.payload === "string") usePillStore.getState().setMode(evt.payload);
+      });
+      unlistens.push(modeUnlisten);
+
+      // Unmounted while registering: remove what was just added.
+      if (disposed) for (const fn of unlistens.splice(0)) fn();
     })().catch((e) => {
       // listen() can fail if the Tauri IPC isn't available (e.g. running
       // in pure Vite dev outside Tauri). We silently degrade — the demo

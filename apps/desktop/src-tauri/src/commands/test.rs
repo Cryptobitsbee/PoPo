@@ -334,21 +334,13 @@ fn spawn_test_waveform_task(
         let mut ticker = tokio::time::interval(Duration::from_millis(40));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-        // EMA smoothing — same alpha as the pill waveform task.
-        const SMOOTH_ALPHA: f32 = 0.3;
-        let mut smoothed = [0.0f32; 16];
+        // Same meter as the pill, so the Test page moves the same way.
+        let mut meter = processor::BarMeter::new();
 
         while running.load(Ordering::Relaxed) {
             ticker.tick().await;
-            let raw = processor::compute_bars(&samples, sample_rate);
-            for i in 0..16 {
-                smoothed[i] = SMOOTH_ALPHA * raw[i] + (1.0 - SMOOTH_ALPHA) * smoothed[i];
-            }
-            let _ = app.emit_to(
-                "main",
-                "test:waveform",
-                TestWaveformPayload { bars: smoothed },
-            );
+            let bars = meter.tick(&samples, sample_rate).bars;
+            let _ = app.emit_to("main", "test:waveform", TestWaveformPayload { bars });
         }
     });
 }

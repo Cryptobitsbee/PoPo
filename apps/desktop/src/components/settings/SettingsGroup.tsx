@@ -14,7 +14,8 @@ import type { ReactNode } from "react";
  */
 
 export interface SettingsGroupProps {
-  label: string;
+  /** Omitted when the group is the only one in its tab, whose name says it. */
+  label?: string;
   children: ReactNode;
   first?: boolean;
   /** Optional action slot rendered to the right of the label (e.g. a test button). */
@@ -30,9 +31,11 @@ export default function SettingsGroup({
   return (
     <section
       style={{
-        marginTop: first ? "var(--sp-8)" : "var(--sp-10)",
+        // A first group without a label sits right under the tabs.
+        marginTop: first ? (label ? "var(--sp-8)" : "var(--sp-4)") : "var(--sp-10)",
       }}
     >
+      {(label || headerAction) && (
       <div
         style={{
           display: "flex",
@@ -72,6 +75,7 @@ export default function SettingsGroup({
           <div style={{ flexShrink: 0 }}>{headerAction}</div>
         ) : null}
       </div>
+      )}
       <div>{children}</div>
     </section>
   );

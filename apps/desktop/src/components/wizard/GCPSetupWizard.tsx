@@ -12,7 +12,7 @@ import {
 import Modal from "../shared/Modal";
 import Button from "../shared/Button";
 import Input from "../shared/Input";
-import { useSettingsStore } from "../../store/settingsStore";
+import { useSettingsStore, rustLanguageCode } from "../../store/settingsStore";
 
 /**
  * GCPSetupWizard — multi-step onboarding flow for first-time GCP setup.
@@ -80,7 +80,9 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
           args: {
             serviceAccountPath: path ?? "",
             projectId: projectId.trim(),
-            languageCode: "",
+            languageCode: rustLanguageCode(
+              useSettingsStore.getState().settings.language,
+            ),
           },
         });
       } catch (e) {
@@ -125,7 +127,9 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
           args: {
             serviceAccountPath: path ?? "",
             projectId: projectId.trim(),
-            languageCode: "",
+            languageCode: rustLanguageCode(
+              useSettingsStore.getState().settings.language,
+            ),
           },
         });
       } catch (e) {

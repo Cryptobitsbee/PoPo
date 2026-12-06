@@ -1,6 +1,6 @@
 [package]
 name = "popo-setup"
-version = "0.1.0"
+version = "0.2.0"
 description = "PoPo Setup: the branded Windows installer window"
 authors = ["PoPo"]
 license = "Apache-2.0"

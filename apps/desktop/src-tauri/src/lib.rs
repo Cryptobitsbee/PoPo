@@ -48,10 +48,10 @@ use crate::commands::settings as settings_cmds;
 
 /// Prewarm whichever Gemini provider the user selected. Branches on
 /// `PopoState.gemini_provider`:
-///   - "vertex": mints an OAuth token from the GCP service account
-///     (the same credential transcription uses) and warms the Vertex endpoint.
-///   - "aistudio" (default): warms the AI Studio endpoint with the
-///     stored API key.
+///   - "vertex" (default): mints an OAuth token from the GCP service
+///     account (the same credential transcription uses) and warms the
+///     Vertex endpoint.
+///   - "aistudio": warms the AI Studio endpoint with the stored API key.
 /// No-op when the chosen provider's credentials aren't configured.
 /// Shared by the boot prewarm + the 4-minute keep-warm loop.
 async fn prewarm_gemini_for_state(state: &crate::hotkey::PopoState) {
@@ -59,9 +59,9 @@ async fn prewarm_gemini_for_state(state: &crate::hotkey::PopoState) {
         .gemini_provider
         .lock()
         .map(|g| g.clone())
-        .unwrap_or_else(|_| "aistudio".to_string());
+        .unwrap_or_else(|_| "vertex".to_string());
 
-    if provider == "vertex" {
+    if provider != "aistudio" {
         let gcp_snap = state.gcp.lock().ok().and_then(|g| g.clone());
         let location = state
             .vertex_location
@@ -128,10 +128,29 @@ use crate::hotkey::{default_hotkey, switcher_hotkey, PopoState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // The dictation settings saved last time (commands/engine_snapshot),
+    // applied before any window exists, so the first dictation after
+    // Windows sign-in uses them and the main window's pushes still win.
+    let state = PopoState::default();
+    let restored = crate::commands::engine_snapshot::restore(&context.config().identifier, &state);
+
     tauri::Builder::default()
         // popo's runtime state (current recording session, future flags).
-        .manage(PopoState::default())
+        .manage(state)
         .manage(TestRecordingState::default())
+        // Closing the main window (Alt+F4, the taskbar's Close window)
+        // hides it, like its own X button. Destroying it would stop
+        // settings reaching the engine and History saving, and leave the
+        // tray's Open with nothing to show. Quit exits through app.exit.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         // ── Single-instance ────────────────────────────────────────
         // If a second popo.exe is launched (e.g. Windows double-firing
         // autostart on resume-from-sleep, or user clicking the shortcut
@@ -223,6 +242,11 @@ pub fn run() {
                 crate::commands::switcher::cmd_clear_pending_forced_mode,
                 audio_cmds::cmd_read_audio_bytes,
                 audio_cmds::cmd_delete_audio_file,
+                audio_cmds::cmd_delete_session_audio,
+                crate::commands::sessions::cmd_local_sessions_save,
+                crate::commands::sessions::cmd_local_sessions_list,
+                crate::commands::sessions::cmd_local_sessions_delete,
+                crate::commands::engine_snapshot::cmd_save_engine_snapshot,
                 audio_cmds::cmd_get_audio_peaks,
                 audio_cmds::cmd_get_cloud_audio_peaks,
                 // Unfinished-recording recovery (ROADMAP #5)
@@ -237,7 +261,7 @@ pub fn run() {
             ];
             command_handler(invoke)
         })
-        .setup(|app| {
+        .setup(move |app| {
             // --- First-run detection -----------------------------------
             // We treat "no marker file in %APPDATA%\popo" as first run.
             // On first run we:
@@ -282,13 +306,38 @@ pub fn run() {
                 .build(app)?;
 
             // --- Register the push-to-talk hotkey -----------------------
-            // Ctrl+Shift+Space. Hotkey events route through
-            // hotkey::on_event (already wired via plugin's with_handler).
-            if let Err(e) = app.global_shortcut().register(default_hotkey()) {
-                tracing::error!("failed to register push-to-talk hotkey Ctrl+Shift+Space: {e}");
-                // Non-fatal: app still runs, just without a global hotkey.
-            } else {
-                tracing::info!("hotkey Ctrl+Shift+Space registered");
+            // The saved one, else Ctrl+Shift+Space. Hotkey events route
+            // through hotkey::on_event (already wired via with_handler).
+            {
+                let state = app.state::<PopoState>();
+                let saved = state.inner().current_hotkey.lock().map(|g| *g).ok();
+                let label = state
+                    .inner()
+                    .current_hotkey_str
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let wanted = saved.unwrap_or_else(default_hotkey);
+                if let Err(e) = app.global_shortcut().register(wanted) {
+                    tracing::error!("failed to register push-to-talk hotkey {label}: {e}");
+                    if wanted != default_hotkey() {
+                        // Fall back to the default rather than no shortcut;
+                        // Settings reports the saved one as rejected when
+                        // the main window pushes it.
+                        if let Ok(mut g) = state.inner().current_hotkey.lock() {
+                            *g = default_hotkey();
+                        }
+                        if let Ok(mut g) = state.inner().current_hotkey_str.lock() {
+                            *g = crate::hotkey::DEFAULT_HOTKEY_STR.to_string();
+                        }
+                        if app.global_shortcut().register(default_hotkey()).is_ok() {
+                            tracing::info!("hotkey Ctrl+Shift+Space registered instead");
+                        }
+                    }
+                    // Non-fatal: app still runs, just without a global hotkey.
+                } else {
+                    tracing::info!("hotkey {label} registered");
+                }
             }
 
             // Quick Mode Switcher hotkey — Ctrl+Shift+M. Non-fatal on
@@ -298,6 +347,23 @@ pub fn run() {
                 tracing::warn!("failed to register switcher hotkey Ctrl+Shift+M: {e}");
             } else {
                 tracing::info!("hotkey Ctrl+Shift+M registered (quick mode switcher)");
+            }
+
+            // Mode shortcuts from the saved settings. After Ctrl+Shift+M,
+            // so a mode cannot take the Quick Switcher's shortcut.
+            if restored {
+                let state = app.state::<PopoState>();
+                let bindings = state
+                    .inner()
+                    .mode_bindings
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                crate::commands::settings::register_mode_hotkeys(
+                    app.handle(),
+                    state.inner(),
+                    &bindings,
+                );
             }
 
             // --- First-run: open main window + enable autostart --------
@@ -650,7 +716,7 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 

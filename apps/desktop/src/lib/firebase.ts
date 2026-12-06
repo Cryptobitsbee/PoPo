@@ -23,6 +23,9 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithCredential,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  type OAuthCredential,
   signOut as fbSignOut,
   type Auth,
   type User,
@@ -220,6 +223,13 @@ export function describeGoogleTokenFailure(
 
 async function signInWithSystemBrowser(): Promise<User> {
   if (!auth) throw new Error("Firebase not configured");
+  const userCred = await signInWithCredential(auth, await googleCredentialFromBrowser());
+  return userCred.user;
+}
+
+/** Google sign-in in the system browser, up to the Google credential. */
+async function googleCredentialFromBrowser(): Promise<OAuthCredential> {
+  if (!auth) throw new Error("Firebase not configured");
 
   const clientId = import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_ID?.trim();
   const clientSecret =
@@ -346,14 +356,36 @@ async function signInWithSystemBrowser(): Promise<User> {
     throw new Error("Token response had no id_token");
   }
 
-  // 8. Sign in to Firebase with the Google ID token. Firebase verifies
-  //    it against Google's public keys and maps it to the Firebase user.
-  const credential = GoogleAuthProvider.credential(
-    tokens.id_token,
-    tokens.access_token,
-  );
-  const userCred = await signInWithCredential(auth, credential);
-  return userCred.user;
+  // 8. The caller signs in to Firebase with the Google ID token.
+  //    Firebase verifies it against Google's public keys.
+  return GoogleAuthProvider.credential(tokens.id_token, tokens.access_token);
+}
+
+/**
+ * Ask the signed-in user to sign in with Google again. Firebase only
+ * deletes an account whose sign-in is recent; without this, deletion
+ * failed for anyone signed in more than a few minutes, after their data
+ * was already gone. Throws if they pick a different Google account.
+ */
+export async function reauthenticateWithGoogle(): Promise<void> {
+  const user = auth?.currentUser;
+  if (!auth || !user) throw new Error("You're not signed in.");
+  try {
+    if (isTauriContext()) {
+      await reauthenticateWithCredential(user, await googleCredentialFromBrowser());
+    } else {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await reauthenticateWithPopup(user, provider);
+    }
+  } catch (error) {
+    if ((error as { code?: string })?.code === "auth/user-mismatch") {
+      throw new Error(
+        `That's a different Google account. Choose ${user.email ?? "the account you're signed in with"} to confirm.`,
+      );
+    }
+    throw error;
+  }
 }
 
 /**

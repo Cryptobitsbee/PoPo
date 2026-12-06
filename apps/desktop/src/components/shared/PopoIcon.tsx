@@ -2,7 +2,7 @@
  * PopoIcon — the canonical app icon (in-app render).
  *
  * Session 56 redesign. Renders the SAME visual treatment as the
- * baked taskbar/installer icons (see `scripts/gen-icons-from-png.mjs`):
+ * baked taskbar/installer icons before the depth tile of `scripts/gen-icons.mjs`:
  *
  *   - Black rounded square (#0a0a0a → #161616 top-down gradient)
  *   - 18.75% corner radius (iOS / macOS / modern Windows tile convention)

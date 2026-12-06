@@ -8,7 +8,7 @@ import {
   Compass,
 } from "@phosphor-icons/react";
 import Button from "../shared/Button";
-import { useSettingsStore } from "../../store/settingsStore";
+import { useSettingsStore, rustLanguageCode } from "../../store/settingsStore";
 import { relativeTime } from "../../lib/time-format";
 import GCPSetupWizard from "../wizard/GCPSetupWizard";
 
@@ -89,7 +89,9 @@ export default function GCPSetup() {
           args: {
             serviceAccountPath: gcp.serviceAccountJsonPath ?? "",
             projectId: gcp.projectId.trim(),
-            languageCode: "",
+            languageCode: rustLanguageCode(
+              useSettingsStore.getState().settings.language,
+            ),
           },
         });
         // No toast / spinner — the Test button is the feedback surface.
@@ -115,7 +117,9 @@ export default function GCPSetup() {
         args: {
           serviceAccountPath: gcp.serviceAccountJsonPath ?? "",
           projectId: gcp.projectId.trim(),
-          languageCode: "",
+          languageCode: rustLanguageCode(
+              useSettingsStore.getState().settings.language,
+            ),
         },
       });
 

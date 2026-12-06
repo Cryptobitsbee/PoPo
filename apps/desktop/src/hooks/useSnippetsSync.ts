@@ -1,28 +1,20 @@
-import { useEffect } from "react";
-import { useAuthStore } from "../store/authStore";
+import type { Snippet } from "@popo/shared-types";
+import { deleteSnippet, saveSnippet, subscribeToSnippets } from "../lib/firestore";
 import { useSnippetsStore } from "../store/snippetsStore";
-import { subscribeToSnippets } from "../lib/firestore";
+import { useCollectionSync } from "./useCollectionSync";
 
 /**
- * useSnippetsSync — subscribe to `users/{uid}/snippets` and hydrate
- * `snippetsStore`. Follows the same pattern as `useAppIconsSync`.
- *
- * On sign-out the store keeps its last hydrated state in-memory +
- * localStorage so the user isn't left with a blank Snippets list if
- * they sign back in to the same account. If they sign in to a
- * DIFFERENT account the next subscribe overwrites it via `setAll`.
+ * useSnippetsSync — keep snippets in step with `users/{uid}/snippets`
+ * while signed in. Each cloud snapshot is merged with this PC's changes
+ * that the cloud has not confirmed yet (hooks/useCollectionSync), so a
+ * snippet added while signed out or offline is kept and uploaded.
  */
 export function useSnippetsSync() {
-  const user = useAuthStore((s) => s.user);
-  const setAll = useSnippetsStore((s) => s.setAll);
-
-  useEffect(() => {
-    if (!user?.uid) return;
-    const unsub = subscribeToSnippets(user.uid, (items) => {
-      setAll(items);
-    });
-    return () => {
-      unsub();
-    };
-  }, [user?.uid, setAll]);
+  useCollectionSync<Snippet>({
+    collection: "snippets",
+    subscribe: subscribeToSnippets,
+    write: saveSnippet,
+    remove: deleteSnippet,
+    apply: (items) => useSnippetsStore.getState().setAll(items),
+  });
 }

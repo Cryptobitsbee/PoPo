@@ -13,8 +13,8 @@
 //   3. Rust validates the URL and opens it through the Tauri opener plugin.
 //   4. User signs in normally in Chrome/Edge/Firefox.
 //   5. Google redirects to 127.0.0.1:{port}/?code=...&state=...
-//   6. Rust listener accepts one connection, serves a beautiful HTML
-//      "you can close this tab" response, emits `oauth:callback`.
+//   6. Rust listener accepts one connection, serves a "you can close
+//      this tab" page (or a cancelled one), emits `oauth:callback`.
 //   7. Frontend exchanges code for id_token at Google's token endpoint
 //      then calls signInWithCredential(GoogleAuthProvider.credential(
 //      id_token, access_token)) to complete Firebase sign-in.
@@ -45,106 +45,109 @@ const CALLBACK_HTML_TEMPLATE: &str = concat!(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>popo</title>
+  <meta name="color-scheme" content="dark">
+  <title>__POPO_TITLE__ · PoPo</title>
   <style>
     @font-face{
       font-family:'Geist Pixel Square';
       src:url(data:font/woff2;base64,__POPO_GEIST_PIXEL_SQUARE__) format('woff2');
-      font-weight:500;font-style:normal;font-display:swap
+      font-weight:500;font-style:normal;font-display:block
     }
     *{box-sizing:border-box;margin:0;padding:0}
     body{
       background:#080808;color:#edebe6;
       font-family:'Geist Pixel Square',ui-monospace,monospace;
-      display:flex;flex-direction:column;
-      align-items:center;justify-content:center;
-      min-height:100vh;gap:0;padding:40px
+      -webkit-font-smoothing:antialiased;
+      display:flex;align-items:center;justify-content:center;
+      min-height:100vh;padding:40px
     }
     .card{
-      background:#0d0d0d;
-      border:1px solid #202020;
-      border-radius:16px;
-      padding:40px 48px;
-      text-align:center;
-      max-width:400px;width:100%;
-      animation:up .45s cubic-bezier(.16,1,.3,1) both
+      background:#0d0d0d;border:1px solid #2c2a27;border-radius:16px;
+      padding:44px 48px 36px;text-align:center;max-width:420px;width:100%;
+      animation:rise .45s cubic-bezier(.16,1,.3,1) both
     }
-    @keyframes up{
-      from{opacity:0;transform:translateY(18px)}
-      to{opacity:1;transform:none}
-    }
-    .mark{
-      display:flex;align-items:center;
-      justify-content:center;
-      margin:0 auto 20px
-    }
-    .check{
-      width:48px;height:48px;
-      background:#1a2e22;
-      border-radius:50%;
+    .icon{position:relative;width:64px;height:64px;margin:0 auto 28px}
+    .icon svg{display:block}
+    .badge{
+      position:absolute;right:-7px;bottom:-7px;
+      width:24px;height:24px;border-radius:50%;
+      border:3px solid #0d0d0d;
       display:flex;align-items:center;justify-content:center;
-      margin:0 auto 24px;
-      animation:pop .5s .2s cubic-bezier(.16,1,.3,1) both
+      animation:pop .4s .25s cubic-bezier(.16,1,.3,1) both
     }
-    @keyframes pop{
-      from{opacity:0;transform:scale(.5)}
-      to{opacity:1;transform:scale(1)}
-    }
-    h1{
-      font-family:'Geist Pixel Square',ui-monospace,monospace;
-      font-size:19px;font-weight:500;
-      letter-spacing:-.01em;
-      color:#edebe6;
-      margin-bottom:8px
-    }
-    .sub{
-      font-size:13px;color:#7a786f;
-      line-height:1.55
-    }
-    .hint{
-      font-family:'Geist Pixel Square',ui-monospace,monospace;
-      font-size:11px;color:#6a6862;
-      margin-top:20px;
-      letter-spacing:.06em;
-      text-transform:uppercase
-    }
-    @media (prefers-reduced-motion:reduce){
-      .card,.check{animation:none}
-    }
+    .ok .badge{background:#2d6a4f}
+    .cancelled .badge{background:#8b2323}
+    h1{font-size:19px;font-weight:500;line-height:1.3;color:#edebe6;margin-bottom:10px}
+    p{font-size:13px;line-height:1.6;color:#9a978c}
+    .hint{margin-top:24px;padding-top:18px;border-top:1px solid #232320;font-size:11px;color:#807e75}
+    @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+    @keyframes pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+    @media (prefers-reduced-motion:reduce){.card,.badge{animation:none}}
   </style>
 </head>
 <body>
-  <div class="card">
-    <!-- popo 3-bar waveform mark -->
-    <div class="mark">
-      <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="5"  y="11" width="5" height="10" rx="2.5" fill="#edebe6"/>
-        <rect x="13" y="7"  width="5" height="18" rx="2.5" fill="#edebe6"/>
-        <rect x="21" y="9"  width="5" height="14" rx="2.5" fill="#edebe6"/>
-      </svg>
+  <main class="card __POPO_OUTCOME__">
+    <div class="icon">
+      __POPO_ICON_SVG__
+      <span class="badge" aria-hidden="true">__POPO_BADGE__</span>
     </div>
-    <!-- success check -->
-    <div class="check">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-        <polyline points="4,10 8.5,14.5 16,6"
-          stroke="#2d6a4f" stroke-width="2.2"
-          stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </div>
-    <h1>Authorization response received</h1>
-    <p class="sub">Return to PoPo to finish sign-in.<br>Your account is connected only after PoPo completes the secure token exchange.</p>
-    <p class="hint">You can close this tab</p>
-  </div>
+    <h1>__POPO_TITLE__</h1>
+    <p>__POPO_MESSAGE__</p>
+    <p class="hint">You can close this tab.</p>
+  </main>
 </body>
 </html>"##
 );
 
-static CALLBACK_HTML: Lazy<String> = Lazy::new(|| {
+/// The page's icon: the app icon tile, inline because the page's CSP
+/// allows no images. Generated by scripts/gen-icons.mjs.
+const POPO_ICON_SVG: &str = include_str!("../../assets/oauth/popo-icon.svg");
+
+const BADGE_CHECK: &str = r##"<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2 4.9 8.5 9.5 3.6" stroke="#edebe6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+const BADGE_CROSS: &str = r##"<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3.5 3.5 8.5 8.5M8.5 3.5 3.5 8.5" stroke="#edebe6" stroke-width="1.8" stroke-linecap="round"/></svg>"##;
+
+fn callback_page(signed_in: bool) -> String {
     let font = base64::engine::general_purpose::STANDARD.encode(include_bytes!(
         "../../../public/fonts/GeistPixel-Square.woff2"
     ));
-    CALLBACK_HTML_TEMPLATE.replace("__POPO_GEIST_PIXEL_SQUARE__", &font)
-});
+    let (outcome, badge, title, message) = if signed_in {
+        (
+            "ok",
+            BADGE_CHECK,
+            "Signed in with Google",
+            "Switch back to PoPo. It finishes connecting your account in a moment.",
+        )
+    } else {
+        (
+            "cancelled",
+            BADGE_CROSS,
+            "Sign-in cancelled",
+            "Nothing was changed. Try again from PoPo.",
+        )
+    };
+    CALLBACK_HTML_TEMPLATE
+        .replace("__POPO_GEIST_PIXEL_SQUARE__", &font)
+        .replace("__POPO_ICON_SVG__", POPO_ICON_SVG.trim())
+        .replace("__POPO_OUTCOME__", outcome)
+        .replace("__POPO_BADGE__", badge)
+        .replace("__POPO_TITLE__", title)
+        .replace("__POPO_MESSAGE__", message)
+}
+
+/// Google sent an authorization code: the browser side of sign-in is done.
+static CALLBACK_HTML: Lazy<String> = Lazy::new(|| callback_page(true));
+/// Google sent `error=` instead, for example when the user pressed Cancel.
+static CANCELLED_HTML: Lazy<String> = Lazy::new(|| callback_page(false));
+
+/// True when the callback carries a non-empty `code`.
+fn callback_has_code(query: &str) -> bool {
+    reqwest::Url::parse(&format!("http://127.0.0.1/?{query}"))
+        .map(|url| {
+            url.query_pairs()
+                .any(|(key, value)| key == "code" && !value.is_empty())
+        })
+        .unwrap_or(false)
+}
 
 static OAUTH_LISTENER_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -379,7 +382,12 @@ async fn accept_oauth_callback(
 
         // Respond before emitting so the browser receives a clean page even
         // if the frontend immediately tears down its listener.
-        let _ = stream.write_all(CALLBACK_HTML.as_bytes()).await;
+        let page = if callback_has_code(&query) {
+            &*CALLBACK_HTML
+        } else {
+            &*CANCELLED_HTML
+        };
+        let _ = stream.write_all(page.as_bytes()).await;
         let _ = stream.shutdown().await;
         tracing::info!(
             "OAuth callback accepted (code present: {})",

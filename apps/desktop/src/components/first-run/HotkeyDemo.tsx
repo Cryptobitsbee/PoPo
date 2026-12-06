@@ -32,13 +32,15 @@ const STAGE_MS: Record<Exclude<Stage, "success">, number> = {
 const TYPE_INTERVAL_MS = 28;
 const EASE_OUT = [0.25, 1, 0.5, 1] as const;
 
+/** Fixed bars like the real pill: syllable-like loudness, and each bar
+ *  moving at its own rate (each one is a different pitch band). */
 function computeBars(t: number): number[] {
+  const level = Math.max(0, 0.6 + 0.3 * Math.sin(t * 7) + 0.1 * Math.sin(t * 17));
   return Array.from({ length: 16 }, (_, i) => {
-    const p = t * 4 + i * 0.4;
-    return Math.max(
-      0,
-      Math.min(1, 0.45 + 0.4 * Math.sin(p) + 0.15 * Math.sin(p * 2.7)),
-    );
+    const fromCentre = Math.abs(i - 7.5) / 7.5;
+    const envelope = 1 - 0.35 * fromCentre * fromCentre;
+    const own = 0.5 + 0.5 * Math.sin(t * (6 + ((i * 7) % 11) * 0.9) + i * 2.3);
+    return Math.min(1, level * envelope * own ** 1.3);
   });
 }
 

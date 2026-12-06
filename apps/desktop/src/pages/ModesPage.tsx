@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Plus } from "@phosphor-icons/react";
+import { Info, Plus } from "@phosphor-icons/react";
 import type { Mode } from "@popo/shared-types";
 import { useModesStore } from "../store/modesStore";
+import { useSettingsStore } from "../store/settingsStore";
 import Button from "../components/shared/Button";
 import PageShell from "../components/layout/PageShell";
 import ModeGrid from "../components/modes/ModeGrid";
@@ -21,6 +22,8 @@ export default function ModesPage() {
   const modes = useModesStore((s) => s.modes);
   const upsert = useModesStore((s) => s.upsert);
   const remove = useModesStore((s) => s.remove);
+  const autoFormat = useSettingsStore((s) => s.settings.autoFormat);
+  const updateSettings = useSettingsStore((s) => s.update);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingMode, setEditingMode] = useState<Mode | null>(null);
@@ -55,6 +58,16 @@ export default function ModesPage() {
   };
   const confirmDelete = () => {
     if (pendingDeleteId) {
+      // Deleting the default mode: Auto (or the first mode left) becomes
+      // the default, so Settings and dictation never point at a mode
+      // that no longer exists.
+      const defaultId = useSettingsStore.getState().settings.defaultModeId;
+      const deleted = modes.find((m) => m.id === pendingDeleteId);
+      if (defaultId === pendingDeleteId || (!defaultId && deleted?.isDefault)) {
+        const left = modes.filter((m) => m.id !== pendingDeleteId);
+        const next = left.find((m) => m.id === "mode-auto") ?? left[0];
+        updateSettings({ defaultModeId: next?.id ?? null });
+      }
       remove(pendingDeleteId);
       setPendingDeleteId(null);
     }
@@ -115,6 +128,42 @@ export default function ModesPage() {
         with no extra AI step. Auto-format must be on in Settings for any mode
         to apply.
       </p>
+      {!autoFormat && (
+        <div
+          role="status"
+          style={{
+            marginTop: "var(--sp-4)",
+            display: "flex",
+            alignItems: "center",
+            gap: "var(--sp-3)",
+            padding: "var(--sp-3) var(--sp-4)",
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border-default)",
+            borderRadius: "var(--radius-button)",
+            maxWidth: 640,
+          }}
+        >
+          <Info size={14} weight="regular" color="var(--text-secondary)" />
+          <span
+            style={{
+              flex: 1,
+              fontFamily: "var(--font-pixel-line)",
+              fontSize: "var(--text-xs)",
+              lineHeight: 1.5,
+              color: "var(--text-secondary)",
+            }}
+          >
+            Auto-format is off, so these modes, their apps and their shortcuts
+            don't apply. Dictation pastes exactly what you say.
+          </span>
+          <Button
+            variant="subtle"
+            onClick={() => updateSettings({ autoFormat: true })}
+          >
+            Turn on
+          </Button>
+        </div>
+      )}
         </>
       }
     >
@@ -143,13 +192,8 @@ export default function ModesPage() {
         title={`Delete "${pendingDeleteMode?.name ?? "mode"}"?`}
         description={
           <>
-            This will permanently remove the mode and any app bindings, hotkey,
-            and sound preset configured for it.
-            <br />
-            <br />
-            Factory-default modes (Auto, Casual, Professional, Email, Code)
-            re-seed automatically when the app restarts, so deletion is
-            reversible for those.
+            This permanently removes the mode with its app bindings, hotkey
+            and sound preset, on every PC signed in to your account.
           </>
         }
         confirmLabel="Delete mode"

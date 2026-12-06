@@ -142,7 +142,7 @@ pub async fn fake_transcribe(_samples: &Arc<Mutex<VecDeque<f32>>>) -> String {
     // The exact text that gets pasted at the user's cursor. Short
     // enough to drop into a chat box, long enough to be actionable.
     // Keep it single-line so it survives IDE auto-indent rules.
-    "[popo] Add your Google Cloud credentials in Settings → GCP Setup to enable real dictation."
+    "[popo] Add your Google Cloud credentials in Settings → Google Cloud to enable real dictation."
         .to_string()
 }
 
@@ -151,4 +151,4 @@ pub async fn fake_transcribe(_samples: &Arc<Mutex<VecDeque<f32>>>) -> String {
 /// tooltip width. Kept in one place so the Rust event and the React
 /// ErrorTooltip can't drift out of sync.
 pub const GCP_SETUP_HINT: &str =
-    "Setup needed. Open Settings → GCP Setup to connect your Google Cloud account.";
+    "Setup needed. Open Settings → Google Cloud to connect your Google Cloud account.";

@@ -24,7 +24,15 @@
  */
 
 export interface PopoMarkProps {
+  /** Box size in px; with `tight`, the mark's height. */
   size?: number;
+  /**
+   * Draw the mark cropped to its own outline, from `/popo-mark.svg`
+   * (scripts/gen-icons.mjs), so it stays crisp and readable at small
+   * sizes. The PNG keeps the padding it was drawn with, which leaves a
+   * 24 px box with a mark about 16 px wide.
+   */
+  tight?: boolean;
   /**
    * Optional CSS filter for tinting. Default: leaves the white logo
    * white. If you ever need the mark in a different tone (e.g. a
@@ -33,11 +41,14 @@ export interface PopoMarkProps {
   filter?: string;
 }
 
-export default function PopoMark({ size = 16, filter }: PopoMarkProps) {
+/** Width over height of the mark's grid (30 × 22 cells). */
+const TIGHT_ASPECT = 30 / 22;
+
+export default function PopoMark({ size = 16, filter, tight = false }: PopoMarkProps) {
   return (
     <img
-      src="/popo-mark.png"
-      width={size}
+      src={tight ? "/popo-mark.svg" : "/popo-mark.png"}
+      width={tight ? Math.round(size * TIGHT_ASPECT) : size}
       height={size}
       alt="popo"
       style={{

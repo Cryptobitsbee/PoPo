@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useHistoryStore } from "../store/historyStore";
+import { useAllSessions } from "../lib/allSessions";
 import {
   computeMetrics,
   computeLanguageBuckets,
@@ -28,7 +28,8 @@ import WeekHeatmap from "../components/stats/WeekHeatmap";
  */
 
 export default function StatsPage() {
-  const sessions = useHistoryStore((s) => s.sessions);
+  // Every session, not just the ones History has loaded.
+  const sessions = useAllSessions();
 
   const metrics = useMemo(() => computeMetrics(sessions), [sessions]);
   const languageBuckets = useMemo(

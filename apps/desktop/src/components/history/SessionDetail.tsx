@@ -13,8 +13,7 @@ import type { Session } from "@popo/shared-types";
 import Textarea from "../shared/Textarea";
 import { useHistoryStore } from "../../store/historyStore";
 import { useAuthStore } from "../../store/authStore";
-import { useSettingsStore } from "../../store/settingsStore";
-import { saveSession } from "../../lib/firestore";
+import { saveSessionEdit } from "../../lib/firestore";
 import { trackSync } from "../../store/syncLogStore";
 import { resolveCloudAudioUrl } from "../../lib/cloudAudio";
 import { computeWavPeaks } from "../../lib/wav-peaks";
@@ -423,12 +422,20 @@ export default function SessionDetail({
       formattedTranscript: newText,
     });
 
-    // Firestore write — fire-and-forget via trackSync.
+    // A session already in the cloud gets the edit there too, whatever
+    // "Keep sessions local" says now (deleting works the same way).
+    // A session kept on this PC was updated above; if it is waiting for
+    // its upload, the upload carries the edit.
     const uid = useAuthStore.getState().user?.uid;
-    const privacyMode = useSettingsStore.getState().settings.privacyMode;
-    if (uid && !privacyMode) {
+    const inCloud = useHistoryStore
+      .getState()
+      .remote.some((s) => s.id === session.id);
+    if (uid && inCloud) {
       trackSync("write", `users/${uid}/sessions/${session.id}`, () =>
-        saveSession(uid, updated),
+        saveSessionEdit(uid, session.id, {
+          rawTranscript: updated.rawTranscript,
+          formattedTranscript: updated.formattedTranscript,
+        }),
       ).catch(() => {
         /* already surfaced through trackSync */
       });

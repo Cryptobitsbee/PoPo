@@ -93,7 +93,7 @@ export default function VertexSetupWizard({
     if (!open || step !== TOTAL_STEPS - 1) return;
     if (!gcpReady) {
       setTestState("failed");
-      setTestNote("Finish GCP Setup first — Vertex reuses that service account.");
+      setTestNote("Set up Google Cloud first (Settings → Google Cloud). Vertex reuses that service account.");
       return;
     }
     void runTest();

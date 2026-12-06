@@ -73,7 +73,7 @@ impl Authenticator {
     pub async fn access_token(&self) -> Result<String> {
         if !self.source_file_available() {
             return Err(anyhow!(
-                "GCP service-account JSON is no longer available at the configured path. Reselect it in Settings → GCP Setup."
+                "GCP service-account JSON is no longer available at the configured path. Reselect it in Settings → Google Cloud."
             ));
         }
 

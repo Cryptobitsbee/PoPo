@@ -5,9 +5,11 @@ import { useMemo } from "react";
  * WaveformCanvas — the 16-bar live waveform. Reusable.
  *
  * Spec:
- *   16 bars total · bar width 3px · gap 2px · total width 78px centered
- *   max bar height 24px (peak voice) · min 3px (silence)
- *   bar-radius 2px top, 0 bottom
+ *   16 bars · bar width 3px · gap 3px · total width 93px centered
+ *   bars stay in place and grow up and down from the centre line;
+ *   Rust gives each bar its own frequency band (audio/processor.rs)
+ *   max bar height 26px (peak voice) · min 3px (silence, a round dot)
+ *   fully rounded ends · both sides fade into the pill
  *   active color: --wave-primary · flat color: --wave-flat
  *   flat-state idle motion: gentle ±1px organic noise for life
  *
@@ -36,10 +38,10 @@ export interface WaveformCanvasProps {
 
 const DEFAULTS = {
   barCount: 16,
-  barWidth: 4,
-  barGap: 4,
+  barWidth: 3,
+  barGap: 3,
   barMinHeight: 3,
-  barMaxHeight: 24,
+  barMaxHeight: 26,
 } as const;
 
 export default function WaveformCanvas({
@@ -71,7 +73,7 @@ export default function WaveformCanvas({
       aria-label={tone === "active" ? "Recording voice" : "Ready, no voice"}
       style={{
         display: "flex",
-        alignItems: "flex-end", // bars grow from the bottom
+        alignItems: "center", // bars grow up and down from the middle
         justifyContent: "center",
         gap: `${barGap}px`,
         height: `${barMaxHeight}px`,
@@ -109,11 +111,8 @@ export default function WaveformCanvas({
             style={{
               width: `${barWidth}px`,
               background: color,
-              // 2px top radius, 0 bottom per brief.
-              borderTopLeftRadius: 2,
-              borderTopRightRadius: 2,
-              borderBottomLeftRadius: 0,
-              borderBottomRightRadius: 0,
+              // Rounded at both ends, so silence reads as a row of dots.
+              borderRadius: barWidth / 2,
               display: "block",
               flexShrink: 0,
             }}

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Warning, Trash } from "@phosphor-icons/react";
 import { deleteUser } from "firebase/auth";
+import { reauthenticateWithGoogle, signOut } from "../../lib/firebase";
+import { clearAllPending } from "../../lib/pendingSync";
 import { useAuthStore } from "../../store/authStore";
 import { useHistoryStore } from "../../store/historyStore";
 import { useModesStore } from "../../store/modesStore";
@@ -24,14 +26,19 @@ import ConfirmDialog from "../shared/ConfirmDialog";
  *
  * Only visible when the user is signed in. The button fires a
  * destructive ConfirmDialog; on confirm, we:
- *   1. Delete every Firestore doc across all user sub-collections.
- *   2. Clear local Rust state (WAVs + runtime caches).
- *   3. Reset all Zustand stores to initial state.
- *   4. Delete the Firebase Auth user (irreversible).
+ *   0. Ask for a fresh Google sign-in. Firebase refuses to delete an
+ *      account whose sign-in is old, and before this check that refusal
+ *      came after the data was already deleted.
+ *   1. Pause syncing, so nothing deleted is written back.
+ *   2. Delete every Firestore doc across all user sub-collections.
+ *   3. Clear local Rust state (recordings, local sessions, runtime caches).
+ *   4. Reset all Zustand stores, the pending-change record and
+ *      localStorage, without any Firestore write.
+ *   5. Delete the Firebase Auth user. If Google still refuses, sign out,
+ *      so the empty account cannot be refilled from this PC.
  *
- * Errors surface inline; the sequence aborts on first failure so
- * the user can retry. Whatever partial deletes did succeed stay
- * applied — Firestore delete is idempotent.
+ * Errors surface inline. A failure before step 3 leaves this PC's data
+ * untouched so the user can retry; Firestore delete is idempotent.
  */
 export default function AccountDangerZone() {
   const user = useAuthStore((s) => s.user);
@@ -44,8 +51,16 @@ export default function AccountDangerZone() {
   const handleConfirm = async () => {
     setBusy(true);
     setError(null);
+    const { setDeleting } = useAuthStore.getState();
+    // How far it got, for an error message that says what happened.
+    let stage: "confirm" | "cloud" | "local" | "done" = "confirm";
     try {
       const uid = user.uid;
+
+      // 0. Fresh sign-in (opens the browser).
+      await reauthenticateWithGoogle();
+      setDeleting(true);
+      stage = "cloud";
 
       // 1. Delete every currently-known remote document and recursively
       //    remove audio/{uid}/**. This queries Firestore directly rather
@@ -58,16 +73,13 @@ export default function AccountDangerZone() {
       //    This removes WAVs, gcp.json, the DPAPI-protected Gemini key,
       //    first-run state, and runtime caches. It does not delete the
       //    user's external service-account JSON source file.
+      stage = "local";
       await invoke("cmd_clear_local_user_data");
+      stage = "done";
 
-      // 3. Delete Auth. This is intentionally after cloud deletion because
-      //    Firestore and Storage rules require the current UID.
-      await deleteUser(user);
-
-      // 4. Clear browser-owned state with reset methods that NEVER write to
-      //    Firestore. The previous reset() calls could recreate modes and
-      //    settings immediately after they had been deleted.
-      useHistoryStore.setState({ sessions: [], hydrated: true });
+      // 3. Clear browser-owned state with reset methods that NEVER write to
+      //    Firestore, before the account goes, so nothing can be re-uploaded.
+      useHistoryStore.getState().clearAll();
       useModesStore.getState().resetLocal();
       useSnippetsStore.getState().reset();
       useDictionaryStore.getState().reset();
@@ -79,13 +91,31 @@ export default function AccountDangerZone() {
       // The Tauri app has a dedicated origin. Clearing it removes one-off
       // onboarding counters and any legacy PoPo keys not represented by a
       // current store, while the in-memory stores above remain reset.
+      clearAllPending();
       window.localStorage.clear();
+
+      // 4. Delete Auth, after the cloud deletion: the rules need the UID.
+      try {
+        await deleteUser(user);
+      } catch {
+        await signOut();
+        throw new Error(
+          "Your data is deleted, but Google kept the sign-in. You're signed out; sign in again and choose Delete everything to remove the account itself.",
+        );
+      }
 
       setConfirmOpen(false);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setError(msg);
+      const prefix = {
+        confirm: "Nothing was deleted. ",
+        cloud: "Some of your cloud data may already be deleted; nothing on this PC is. Try again to finish. ",
+        local: "Your cloud data is deleted, but this PC's data couldn't be cleared. Try again to finish. ",
+        done: "",
+      }[stage];
+      setError(prefix + msg);
     } finally {
+      setDeleting(false);
       setBusy(false);
     }
   };
@@ -174,9 +204,7 @@ export default function AccountDangerZone() {
           <>
             This permanently removes:
             <ul style={{ margin: "8px 0", paddingLeft: 20 }}>
-              <li>
-                {useHistoryStore.getState().sessions.length} session(s)
-              </li>
+              <li>Every session in your history, with its recording</li>
               <li>{useModesStore.getState().modes.length} mode(s)</li>
               <li>
                 {useSnippetsStore.getState().snippets.length} snippet(s)
@@ -188,6 +216,8 @@ export default function AccountDangerZone() {
               <li>All locally-stored audio files</li>
               <li>Your popo Google account link (you'll be signed out)</li>
             </ul>
+            Google asks you to sign in once more to confirm.
+            <br />
             You can always sign in again later and start fresh. This cannot
             be undone.
           </>

@@ -21,8 +21,15 @@ const USER_SUBCOLLECTIONS = [
   "snippets",
   "dictionary",
   "appIcons",
-  "settings",
-  "_diagnostics",
+] as const;
+
+/**
+ * Collections with one fixed document. The rules allow only that id, so
+ * listing the collection is refused; delete the document directly.
+ */
+const USER_FIXED_DOCUMENTS = [
+  ["settings", "doc"],
+  ["_diagnostics", "ping"],
 ] as const;
 
 const MAX_BATCH_WRITES = 450;
@@ -96,6 +103,9 @@ export async function deleteAllCloudUserData(uid: string): Promise<void> {
     for (const documentSnapshot of snapshot.docs) {
       documentRefs.push(documentSnapshot.ref);
     }
+  }
+  for (const [name, id] of USER_FIXED_DOCUMENTS) {
+    documentRefs.push(doc(db, "users", uid, name, id));
   }
 
   await Promise.all([

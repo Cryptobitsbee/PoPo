@@ -63,6 +63,9 @@ pub async fn cmd_clear_local_user_data(
         return Err("local user-data erasure is available only from the main window".into());
     }
     let mut deleted_audio: u64 = 0;
+    // Private data that could not be removed; reported after everything
+    // else is cleared, so the caller's retry finishes the job.
+    let mut failed: Vec<&str> = Vec::new();
 
     // 1. Audio cache.
     if let Ok(audio_dir) = audio_dir_path(&app) {
@@ -105,6 +108,30 @@ pub async fn cmd_clear_local_user_data(
         }
     }
 
+    // 1b2. Saved dictation settings: snippets, mode prompts, dictionary.
+    if let Ok(path) = crate::commands::engine_snapshot::snapshot_path(&app) {
+        if let Err(e) = std::fs::remove_file(&path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!("cmd_clear_local_user_data: failed to delete engine snapshot: {e}");
+                failed.push("saved dictation settings");
+            }
+        }
+    }
+
+    // 1c. Sessions kept on this PC (commands/sessions.rs).
+    if let Ok(dir) = crate::commands::sessions::local_sessions_dir(&app) {
+        if dir.exists() {
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(
+                        "cmd_clear_local_user_data: failed to delete local sessions: {e}"
+                    );
+                    failed.push("saved sessions");
+                }
+            }
+        }
+    }
+
     // 2. GCP/Gemini config in PopoState and on disk. The external
     // service-account JSON selected by the user is never touched.
     if let Ok(mut guard) = state.inner().gcp.lock() {
@@ -139,6 +166,9 @@ pub async fn cmd_clear_local_user_data(
         *g = Vec::new();
     }
 
+    if !failed.is_empty() {
+        return Err(format!("Couldn't delete the {}.", failed.join(" and ")));
+    }
     tracing::info!(
         "cmd_clear_local_user_data: wiped {} audio file(s) + GCP metadata + protected Gemini key + runtime caches",
         deleted_audio

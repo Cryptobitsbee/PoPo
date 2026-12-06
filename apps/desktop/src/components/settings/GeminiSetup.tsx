@@ -46,7 +46,7 @@ export default function GeminiSetup() {
       // on screen even if the debounced sync hook hasn't fired yet.
       await invoke("cmd_set_gemini_api_key", { key: gcp.geminiApiKey ?? null });
       await invoke("cmd_set_gemini_provider", {
-        provider: gcp.geminiProvider ?? "aistudio",
+        provider: gcp.geminiProvider ?? "vertex",
         location: gcp.vertexLocation ?? "global",
       });
       const res = await invoke<{ ok: boolean; message: string }>(
@@ -67,13 +67,13 @@ export default function GeminiSetup() {
       {/* Provider picker */}
       <SettingRow
         label="AI provider"
-        hint="AI Studio uses a free API key from ai.dev — simplest to set up. Vertex AI runs Gemini on Google Cloud and reuses the service account from GCP Setup below — pick it if AI Studio's free limits are too tight."
+        hint="Vertex AI runs Gemini on Google Cloud with the same service-account key PoPo uses for transcription, so there is nothing else to set up once the Vertex AI API is on and the service account has the Vertex AI User role. AI Studio uses a separate free API key from ai.dev instead."
       >
         <Select
-          value={gcp.geminiProvider ?? "aistudio"}
+          value={gcp.geminiProvider ?? "vertex"}
           options={[
-            { value: "aistudio", label: "AI Studio" },
             { value: "vertex", label: "Vertex AI" },
+            { value: "aistudio", label: "AI Studio" },
           ]}
           onChange={(v) =>
             updateGcp({ geminiProvider: v as "aistudio" | "vertex" })
@@ -133,7 +133,7 @@ export default function GeminiSetup() {
           <SettingRow
             label="Vertex AI"
             description="Reuses your GCP service account."
-            hint="Vertex needs the Vertex AI API enabled and the Vertex AI User role (roles/aiplatform.user) on the same service account you configured in GCP Setup. The setup guide walks you through both, step by step."
+            hint="Vertex needs the Vertex AI API enabled and the Vertex AI User role (roles/aiplatform.user) on the same service account you set up in the Google Cloud tab. The setup guide walks you through both, step by step."
           >
             <Button
               variant="primary"

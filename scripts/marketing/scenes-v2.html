@@ -1,0 +1,419 @@
+<!doctype html>
+<!--
+  Marketing scenes, v2: one idea per image, a big headline, one large
+  visual built from PoPo's own UI pieces (pill, chips, cards, pixel type).
+  Rendered by scripts/marketing/build.mjs at 1920x1080 CSS pixels:
+
+    scenes-v2.html?scene=cover
+
+  ui/*.png are real app captures (3x) made with demo data by
+  scripts/marketing/capture.json. Fonts and logo.png are copied next to
+  this file by the build.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>PoPo marketing scene v2</title>
+<style>
+  @font-face { font-family: "Geist Pixel Square"; src: url("fonts/GeistPixel-Square.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Regular.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Medium.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-SemiBold.woff2") format("woff2"); font-weight: 600; }
+
+  :root {
+    --pixel: "Geist Pixel Square", ui-monospace, monospace;
+    /* Native-script fallbacks for the language chips (all ship with Windows). */
+    --sans: "Geist", "Nirmala UI", "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body { -webkit-font-smoothing: antialiased; }
+
+  .canvas { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+
+  /* Two themes, alternated across the set like a deck. Neither is pure
+     black or white (Store guidance: avoid extreme light or dark). */
+  .light {
+    --bg: #f1efea;
+    --ink: #1c1b19;
+    --ink-2: #6f6b62;
+    --ink-3: #a29e94;
+    --card: #ffffff;
+    --card-ink: #1c1b19;
+    --hair: rgba(28, 27, 25, 0.07);
+    --shadow: 0 30px 80px rgba(48, 40, 28, 0.14), 0 8px 22px rgba(48, 40, 28, 0.08);
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .dark {
+    --bg: #1a1917;
+    --ink: #edebe6;
+    --ink-2: #9a978c;
+    --ink-3: #66635c;
+    --card: #2a2825;
+    --card-ink: #edebe6;
+    --hair: rgba(237, 235, 230, 0.08);
+    --shadow: 0 30px 80px rgba(0, 0, 0, 0.45), 0 8px 22px rgba(0, 0, 0, 0.30);
+    background: var(--bg);
+    color: var(--ink);
+  }
+
+  .head { position: absolute; top: 112px; left: 0; right: 0; text-align: center; }
+  h1 {
+    margin: 0;
+    font: 500 112px/1.04 var(--pixel);
+    letter-spacing: -0.01em;
+  }
+  .sub {
+    margin: 30px auto 0;
+    max-width: 1160px;
+    font: 400 38px/1.4 var(--sans);
+    color: var(--ink-2);
+    text-wrap: balance;
+  }
+
+  .abs { position: absolute; }
+  .card {
+    position: absolute;
+    border-radius: 28px;
+    background: var(--card);
+    color: var(--card-ink);
+    box-shadow: 0 0 0 1px var(--hair), var(--shadow);
+  }
+
+  /* PoPo waveform bars: rounded tops, flat bottoms, faded edges. */
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
+  }
+  .bars span { display: block; flex-shrink: 0; background: currentColor; }
+
+  /* The PoPo pill: near-black capsule with light bars. */
+  .pill {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 34px;
+    border-radius: 9999px;
+    background: #0b0b0a;
+    color: #edebe6;
+    box-shadow: 0 0 0 1.5px rgba(237, 235, 230, 0.09), 0 24px 60px rgba(0, 0, 0, 0.35);
+  }
+  .pill .quote { font: 400 36px/1 var(--sans); color: #edebe6; white-space: nowrap; }
+
+  /* App tag chip, as in the History list. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 10px;
+    font: 500 24px/1 var(--pixel);
+    background: rgba(237, 235, 230, 0.10);
+    color: #edebe6;
+  }
+  .light .chip { background: #1c1b19; color: #f1efea; }
+  .chip.soft { background: rgba(28, 27, 25, 0.07); color: #4a473f; }
+
+  .caret { display: inline-block; width: 3px; height: 1.1em; background: currentColor; vertical-align: -0.18em; margin-left: 4px; }
+  .strike { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 2.5px; }
+
+  /* Real app capture in a window. */
+  .win { position: absolute; overflow: hidden; border-radius: 22px; background: #0c0c0c; box-shadow: 0 0 0 1.5px rgba(237, 235, 230, 0.10), 0 40px 100px rgba(0, 0, 0, 0.5); }
+  .win img { position: absolute; display: block; max-width: none; }
+
+  /* Pill-shaped language / dictionary chips. */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    height: 88px;
+    padding: 0 38px;
+    border-radius: 9999px;
+    background: var(--card);
+    color: var(--card-ink);
+    font: 400 36px/1 var(--sans);
+    box-shadow: 0 0 0 1px var(--hair), 0 14px 34px rgba(0, 0, 0, 0.18);
+    white-space: nowrap;
+  }
+  .light .tag { box-shadow: 0 0 0 1px var(--hair), 0 12px 30px rgba(48, 40, 28, 0.10); }
+  .tag.on { background: #edebe6; color: #1a1917; font-family: var(--pixel); font-weight: 500; }
+  .tags { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  .tags > div { display: flex; gap: 20px; }
+
+  /* Settings rows drawn in the app's own style (privacy scene). */
+  .rows { font-family: var(--pixel); }
+  .row { display: flex; align-items: center; justify-content: space-between; padding: 34px 0; border-bottom: 1.5px solid rgba(237, 235, 230, 0.08); }
+  .row:last-child { border-bottom: 0; }
+  .row b { display: block; font-weight: 500; font-size: 34px; color: #edebe6; }
+  .row small { display: block; margin-top: 10px; font-size: 24px; color: #8f8c82; max-width: 760px; line-height: 1.35; }
+  .toggle { width: 84px; height: 46px; border-radius: 9999px; position: relative; flex-shrink: 0; }
+  .toggle::after { content: ""; position: absolute; top: 7px; width: 32px; height: 32px; border-radius: 50%; }
+  .toggle.on { background: #edebe6; }
+  .toggle.on::after { right: 7px; background: #0d0d0c; }
+  .toggle.off { background: #2b2926; }
+  .toggle.off::after { left: 7px; background: #77736b; }
+  .btn { height: 64px; padding: 0 30px; border-radius: 14px; display: inline-flex; align-items: center; gap: 14px; font-size: 28px; color: #c9c6bd; box-shadow: 0 0 0 1.5px rgba(237, 235, 230, 0.12); }
+
+  /* Big-number cards (cost scene). */
+  .num-label { font: 500 30px/1.2 var(--pixel); color: var(--label, #9a978c); }
+  .num { margin-top: 44px; height: 190px; display: flex; align-items: flex-end; font: 500 210px/0.9 var(--pixel); letter-spacing: -0.02em; }
+  .num small { font: 500 64px/1 var(--pixel); letter-spacing: 0; margin-left: 18px; }
+  .num-foot { margin-top: 34px; font: 400 32px/1.3 var(--sans); color: var(--label, #9a978c); }
+</style>
+</head>
+<body>
+<div class="canvas" id="canvas"></div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const scene = params.get("scene") || "cover";
+
+  // Speech-like bar heights (0..1), repeated as needed.
+  const VOICE = [0.1, 0.18, 0.35, 0.6, 0.85, 1, 0.7, 0.9, 0.55, 1, 0.8, 0.45, 0.65, 0.3, 0.5, 0.75,
+    0.95, 0.6, 0.4, 0.7, 0.85, 0.5, 0.3, 0.55, 0.9, 0.65, 0.35, 0.2, 0.45, 0.7];
+  function bars(count, w, gap, max, min = 0.12) {
+    const spans = Array.from({ length: count }, (_, i) => {
+      const h = Math.max(min, VOICE[i % VOICE.length]) * max;
+      return `<span style="width:${w}px;height:${h.toFixed(1)}px;border-radius:${w / 2}px ${w / 2}px 0 0"></span>`;
+    }).join("");
+    return `<div class="bars" style="gap:${gap}px;height:${max}px">${spans}</div>`;
+  }
+
+  /** Black pill with bars and an optional spoken quote. */
+  function pill({ left, top, height = 112, quote = "", count = 16, padX = 46, center = false }) {
+    const style = center
+      ? `top:${top}px;height:${height}px;left:50%;transform:translateX(-50%);padding:0 ${padX}px`
+      : `left:${left}px;top:${top}px;height:${height}px;padding:0 ${padX}px`;
+    const q = quote ? `<span class="quote">&ldquo;${quote}&rdquo;</span>` : "";
+    return `<div class="pill" style="${style}">${bars(count, 6, 4, Math.round(height * 0.42))}${q}</div>`;
+  }
+
+  /** Dot arrow pointing right, in the PoPo dot style. */
+  function arrow(left, top, color = "currentColor") {
+    const at = (c, r) => [7 + c * 14, 49 + r * 14];
+    const p = [];
+    for (let c = 0; c <= 7; c++) p.push(at(c, 0));
+    for (let k = 1; k <= 3; k++) p.push(at(7 - k, -k), at(7 - k, k));
+    const dots = p.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5.2"/>`).join("");
+    return `<svg class="abs" style="left:${left}px;top:${top}px;color:${color}" width="112" height="98" viewBox="0 0 112 98" aria-hidden="true"><g fill="currentColor">${dots}</g></svg>`;
+  }
+
+  /** Part of a real capture. x/y/w/h are CSS px in the 1240x780 capture. */
+  function crop(src, x, y, w, h, z, left, top, extra = "") {
+    return `<div class="win" style="left:${left}px;top:${top}px;width:${w * z}px;height:${h * z}px;${extra}">
+      <img src="ui/${src}.png" alt="" style="width:${1240 * z}px;left:${-x * z}px;top:${-y * z}px">
+    </div>`;
+  }
+
+  /** Real app logo (logos/*.svg, downloaded by build.mjs). */
+  const logo = (name, size) =>
+    `<img src="logos/${name}.svg" alt="" style="width:${size}px;height:${size}px;object-fit:contain;flex-shrink:0;display:block">`;
+  /** Logo on a white rounded tile, like an app icon. */
+  const tile = (name, size) =>
+    `<span style="width:${size}px;height:${size}px;border-radius:${size * 0.24}px;background:#fff;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(28,27,25,.06),0 10px 24px rgba(0,0,0,.14);flex-shrink:0">${logo(name, size * 0.62)}</span>`;
+
+  const head = (h1, sub) => `<div class="head"><h1>${h1}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}</div>`;
+
+  const scenes = {
+    // 1. Cover: the whole idea in one picture.
+    cover: {
+      theme: "light",
+      html: () => `
+        <img class="abs" src="logo.png" alt="" style="left:120px;top:96px;width:84px;height:84px">
+        <div class="abs" style="left:226px;top:114px;font:500 54px/1 var(--pixel)">PoPo</div>
+
+        <div class="abs" style="left:116px;top:282px;font:500 176px/1 var(--pixel);letter-spacing:-0.02em">
+          <div>Hold.</div><div style="color:#a29e94">Talk.</div><div>Let go.</div>
+        </div>
+        <p class="abs" style="left:122px;top:852px;margin:0;width:820px;font:400 36px/1.4 var(--sans);color:var(--ink-2)">
+          Voice typing for Windows.<br>Hold Ctrl&nbsp;+&nbsp;Shift&nbsp;+&nbsp;Space, talk, and let go.
+        </p>
+
+        <div class="card" style="left:880px;top:318px;width:920px;height:286px;background:#141312;color:#edebe6;padding:46px 52px;border-radius:40px">
+          <div style="color:#edebe6">${bars(58, 8, 6, 76)}</div>
+          <div style="margin-top:34px;font:400 38px/1.3 var(--sans);color:#b6b2a7">
+            <span class="strike" style="color:#5f5c55">um so</span> can we move the review to
+            <span class="strike" style="color:#5f5c55">thursday, sorry,</span> friday
+          </div>
+        </div>
+        <div class="card" style="left:900px;top:640px;width:880px;height:150px;border-radius:36px;display:flex;align-items:center;padding:0 52px;font:500 45px/1 var(--sans);white-space:nowrap">
+          Can we move the review to Friday?<span class="caret"></span>
+        </div>
+      `,
+    },
+
+    // 2. Works everywhere you can paste.
+    apps: {
+      theme: "dark",
+      html: () => `
+        ${head("Speak into any app", "PoPo types into the app you're using, anywhere you can paste text.")}
+        <div class="card" style="left:-30px;top:548px;width:720px;height:440px;transform:rotate(-5deg);padding:44px 48px">
+          <div style="display:flex;align-items:center;gap:20px">${logo("outlook", 60)}<span style="font:500 36px var(--sans)"><span style="color:var(--ink-3)">To</span> Priya</span></div>
+          <p style="margin:30px 0 0;font:400 32px/1.5 var(--sans);color:#cfccc3">Hi Priya, thanks for the Q3 numbers. Could you pull the cohort breakdown by region before Thursday?</p>
+        </div>
+        <div class="card" style="left:1250px;top:552px;width:720px;height:440px;transform:rotate(-4deg);padding:44px 48px 44px 104px">
+          <div style="display:flex;align-items:center;gap:20px">${logo("vscode", 60)}<span style="font:500 36px var(--sans)"><span style="color:var(--ink-3)">in</span> upload.ts</span></div>
+          <p style="margin:30px 0 0;font:400 30px/1.55 var(--mono);color:#cfccc3">// Retry the upload with exponential backoff, capped at five attempts.</p>
+        </div>
+        <div class="card" style="left:600px;top:476px;width:720px;height:420px;transform:rotate(3deg);padding:44px 48px;background:#33312d">
+          <div style="display:flex;align-items:center;gap:20px">${logo("slack", 60)}<span style="font:500 36px var(--sans)"><span style="color:var(--ink-3)">to</span> #launch</span></div>
+          <p style="margin:30px 0 0;font:400 32px/1.5 var(--sans);color:#e2dfd7">Pushed the fix for the login timeout. Can someone from QA give it a quick look before the 4 pm release?</p>
+        </div>
+      `,
+    },
+
+    // 3. Cleanup and formatting.
+    cleanup: {
+      theme: "dark",
+      html: () => `
+        ${head("Clean text, every time", "Filler words drop out, corrections are applied, and lists come out as lists.")}
+        <div class="card" style="left:290px;top:548px;width:1340px;height:700px;transform:rotate(-3deg);background:#f7f5f1;color:#1c1b19;padding:22px 64px;box-shadow:0 40px 100px rgba(0,0,0,.5)">
+          <div style="display:flex;align-items:center;gap:18px;height:80px;border-bottom:1.5px solid #e4e1d9;font:500 30px var(--sans)">${logo("outlook", 48)}<span>New message</span></div>
+          <div style="display:flex;gap:26px;align-items:center;height:76px;border-bottom:1.5px solid #e4e1d9;font:400 30px var(--sans)"><span style="color:#8d897f;width:110px">To</span><span style="font-weight:500">Priya Raman</span></div>
+          <div style="display:flex;gap:26px;align-items:center;height:76px;border-bottom:1.5px solid #e4e1d9;font:400 30px var(--sans)"><span style="color:#8d897f;width:110px">Subject</span><span style="font-weight:500">Friday's design review</span></div>
+          <div style="padding-top:22px;font:400 31px/1.5 var(--sans)">
+            Hi Priya, here's the plan for Friday:
+            <div style="margin-top:6px">1. Walk through the new onboarding flow</div>
+            <div>2. Agree on the pricing copy</div>
+            <div>3. Pick a launch date</div>
+          </div>
+        </div>
+        <div class="pill" style="left:50%;top:494px;transform:translateX(-50%);height:108px;padding:0 64px">${bars(16, 7, 5, 46)}</div>
+      `,
+    },
+
+    // 4. Modes, chosen per app.
+    modes: {
+      theme: "light",
+      html: () => `
+        ${head("A mode for every app", "Casual for chat, Professional for docs, Code for your editor. Each mode can switch on by itself in the apps you pick.")}
+        ${pill({ top: 462, quote: "tell the team the build passed and we ship at five", center: true })}
+        ${[
+          ["Casual", "Slack", "slack", `<span style="font:400 38px/1.45 var(--sans)">Build passed, we ship at 5!</span>`],
+          ["Professional", "Word", "word", `<span style="font:400 38px/1.45 var(--sans)">The build has passed. We will ship at 5 PM.</span>`],
+          ["Code", "VS Code", "vscode", `<span style="font:400 33px/1.5 var(--mono)">// Build passed. Ship at 5 PM.</span>`],
+        ].map(([mode, app, key, body], i) => `
+          <div class="card" style="left:${120 + i * 570}px;top:640px;width:540px;height:300px;padding:40px 44px">
+            <div style="display:flex;align-items:center;gap:16px"><span class="chip">${mode}</span><span style="display:inline-flex;align-items:center;gap:10px;font:400 28px var(--sans);color:var(--ink-2)">in ${logo(key, 34)}${app}</span></div>
+            <div style="margin-top:34px;text-wrap:balance">${body}</div>
+          </div>`).join("")}
+      `,
+    },
+
+    // 5. Languages.
+    languages: {
+      theme: "dark",
+      html: () => `
+        ${head("85+ languages", "Auto-detect keeps up, even when you switch languages mid-sentence.")}
+        <div class="tags" style="top:500px">
+          <div><span class="tag on">Auto-detect</span><span class="tag">English</span><span class="tag">हिन्दी</span><span class="tag">Español</span><span class="tag">Français</span></div>
+          <div><span class="tag">Deutsch</span><span class="tag">日本語</span><span class="tag">Português</span><span class="tag">한국어</span><span class="tag">Italiano</span><span class="tag">中文</span></div>
+          <div style="opacity:.45"><span class="tag">Русский</span><span class="tag">Nederlands</span><span class="tag">Türkçe</span><span class="tag">Polski</span><span class="tag">Svenska</span></div>
+        </div>
+      `,
+    },
+
+    // 6. Snippets and dictionary.
+    snippets: {
+      theme: "light",
+      html: () => `
+        ${head("Shortcuts you can say", "Say “my address” and the whole address is typed. Add names and terms so they're always spelled right.")}
+        ${pill({ left: 150, top: 556, quote: "my address", padX: 50 })}
+        ${arrow(752, 563, "#1c1b19")}
+        <div class="card" style="left:900px;top:510px;width:870px;height:206px;padding:0 54px;display:flex;align-items:center;font:500 42px/1.4 var(--sans)">
+          <div>4th Floor, 12 Residency Road,<br>Bengaluru 560025<span class="caret"></span></div>
+        </div>
+        <div class="tags" style="top:806px">
+          <div><span class="tag">Priya Raman</span><span class="tag">Kubernetes</span><span class="tag">Indiranagar</span><span class="tag">PostgreSQL</span><span class="tag">Vertex AI</span></div>
+        </div>
+      `,
+    },
+
+    // 7. History (real UI).
+    history: {
+      theme: "dark",
+      html: () => `
+        ${head("Find anything you said", "Every dictation is saved with the app it went to. Search it, copy it, or play it back.")}
+        ${crop("history", 150, 50, 1010, 520, 1.3, 304, 464)}
+      `,
+    },
+
+    // 8. Privacy.
+    privacy: {
+      theme: "light",
+      html: () => `
+        ${head("Your data stays yours", "Keep transcripts on this PC, or sync them to your PoPo account. Saving audio is up to you.")}
+        <div class="card rows" style="left:330px;top:482px;width:1260px;height:640px;background:#121110;padding:18px 64px;box-shadow:0 40px 100px rgba(48,40,28,.28)">
+          <div class="row"><div><b>Keep sessions local</b><small>Don't sync transcripts or recordings to the cloud.</small></div><span class="toggle on"></span></div>
+          <div class="row"><div><b>Store audio</b><small>Save the recording with each transcript.</small></div><span class="toggle off"></span></div>
+          <div class="row"><div><b>Export history</b><small>Every session, as a file you keep.</small></div><span class="btn">Export…</span></div>
+        </div>
+      `,
+    },
+
+    // GitHub social preview (1280x640).
+    social: {
+      theme: "light",
+      size: [1280, 640],
+      html: () => `
+        <img class="abs" src="logo.png" alt="" style="left:72px;top:60px;width:60px;height:60px">
+        <div class="abs" style="left:148px;top:72px;font:500 40px/1 var(--pixel)">PoPo</div>
+        <div class="abs" style="left:68px;top:158px;font:500 100px/1 var(--pixel);letter-spacing:-0.02em">
+          <div>Hold.</div><div style="color:#a29e94">Talk.</div><div>Let go.</div>
+        </div>
+        <p class="abs" style="left:72px;top:492px;margin:0;font:400 28px/1.4 var(--sans);color:var(--ink-2)">
+          Voice typing for Windows.<br>Free and open source.
+        </p>
+        <div class="card" style="left:660px;top:92px;width:560px;height:200px;background:#141312;color:#edebe6;padding:30px 34px;border-radius:28px">
+          <div>${bars(40, 5, 4, 48)}</div>
+          <div style="margin-top:22px;font:400 25px/1.35 var(--sans);color:#b6b2a7">
+            <span class="strike" style="color:#5f5c55">um so</span> can we move the review to
+            <span class="strike" style="color:#5f5c55">thursday, sorry,</span> friday
+          </div>
+        </div>
+        <div class="card" style="left:680px;top:316px;width:540px;height:96px;border-radius:26px;display:flex;align-items:center;padding:0 34px;font:500 29px/1 var(--sans);white-space:nowrap">
+          Can we move the review to Friday?<span class="caret"></span>
+        </div>
+        <div class="abs" style="left:680px;top:476px;display:flex;gap:13px">
+          ${["outlook", "slack", "teams", "word", "vscode", "notion", "chrome"].map((n) => tile(n, 64)).join("")}
+        </div>
+      `,
+    },
+
+    // 9. Cost.
+    cost: {
+      theme: "dark",
+      html: () => `
+        ${head("No subscription", "PoPo is free and open source. Speech runs in your own Google Cloud project, billed by Google.")}
+        <div class="card" style="left:150px;top:500px;width:790px;height:640px;padding:56px 64px">
+          <div class="num-label">PoPo app</div>
+          <div class="num">Free</div>
+          <div class="num-foot">Open source, Apache 2.0</div>
+        </div>
+        <div class="card" style="left:980px;top:500px;width:790px;height:640px;padding:56px 64px;background:#f1efea;color:#1c1b19;--label:#6f6b62">
+          <div class="num-label">Speech, in your Google Cloud</div>
+          <div class="num" style="font-size:172px">$0.009</div>
+          <div class="num-foot">per minute, about $0.54 an hour</div>
+        </div>
+      `,
+    },
+  };
+
+  const s = scenes[scene];
+  const canvas = document.getElementById("canvas");
+  canvas.className = `canvas ${s.theme}`;
+  if (s.size) {
+    const [w, h] = s.size;
+    for (const el of [document.documentElement, document.body, canvas]) {
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+    }
+  }
+  canvas.innerHTML = s.html();
+  document.title = `scene ${scene}`;
+</script>
+</body>
+</html>

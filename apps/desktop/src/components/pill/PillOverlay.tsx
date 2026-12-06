@@ -46,12 +46,13 @@ const PILL_STYLES: Record<PillState, PillStyleSpec> = {
   // zone in src-tauri/src/lib.rs was shrunk to match (pill_half_w
   // 40 → 28) so the user's grab area still tracks the visible bar.
   sleep: { width: 56, height: 10 },
-  // Active/ready: minimal 176×40 (down from 220×44 — 20% narrower, 10% shorter)
-  ready: { width: 176, height: 40 },
-  active: { width: 176, height: 40 },
-  processing: { width: 144, height: 40 },
+  // Active/ready: 132×40 (25% narrower than the earlier 176×40).
+  // Processing and error shrank to match, so nothing widens mid-flow.
+  ready: { width: 132, height: 40 },
+  active: { width: 132, height: 40 },
+  processing: { width: 108, height: 40 },
   success: { width: 96, height: 40 },
-  error: { width: 144, height: 40 },
+  error: { width: 108, height: 40 },
 };
 
 // Spring tuned per brief §2: "stiffness:380, damping:28". Critically damped,

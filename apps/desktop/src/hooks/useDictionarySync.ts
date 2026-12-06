@@ -1,23 +1,23 @@
-import { useEffect } from "react";
-import { useAuthStore } from "../store/authStore";
+import type { DictionaryEntry } from "@popo/shared-types";
+import {
+  deleteDictionaryEntry,
+  saveDictionaryEntry,
+  subscribeToDictionary,
+} from "../lib/firestore";
 import { useDictionaryStore } from "../store/dictionaryStore";
-import { subscribeToDictionary } from "../lib/firestore";
+import { useCollectionSync } from "./useCollectionSync";
 
 /**
- * useDictionarySync — subscribe to `users/{uid}/dictionary` and
- * hydrate `dictionaryStore`. Mounted in AppShell.
+ * useDictionarySync — keep the dictionary in step with
+ * `users/{uid}/dictionary` while signed in, merging this PC's changes
+ * the cloud has not confirmed yet (hooks/useCollectionSync).
  */
 export function useDictionarySync() {
-  const user = useAuthStore((s) => s.user);
-  const setAll = useDictionaryStore((s) => s.setAll);
-
-  useEffect(() => {
-    if (!user?.uid) return;
-    const unsub = subscribeToDictionary(user.uid, (items) => {
-      setAll(items);
-    });
-    return () => {
-      unsub();
-    };
-  }, [user?.uid, setAll]);
+  useCollectionSync<DictionaryEntry>({
+    collection: "dictionary",
+    subscribe: subscribeToDictionary,
+    write: saveDictionaryEntry,
+    remove: deleteDictionaryEntry,
+    apply: (items) => useDictionaryStore.getState().setAll(items),
+  });
 }
