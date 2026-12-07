@@ -76,7 +76,7 @@ pnpm --filter desktop tauri:build:msix
 
 The package is written to `apps/desktop/src-tauri/target/release/bundle/msix/PoPo_<packageVersion>_x64.msix`. The script checks the identity values, builds the release app and verifies the package before it reports success.
 
-- Every submission needs a higher version than the last: set `packageVersion` in the identity file. The last number must stay `0`. The Store version follows the app version: app `0.<minor>.<patch>` ships as `1.<minor>.<patch>.0`. So far: `1.0.0.0` to `1.0.2.0` (app 0.1.0), then `1.2.0.0` (app 0.2.0).
+- Every submission needs a higher version than the last: set `packageVersion` in the identity file. The last number must stay `0`. From app 0.2.0 on, the Store version follows the app version: app `0.<minor>.<patch>` ships as `1.<minor>.<patch>.0`, so app 0.2.0 is `1.2.0.0`. App 0.1.0 came before this rule and shipped as `1.0.0.0` to `1.0.2.0`.
 - The script also writes the taskbar icon sizes (`Square44x44Logo.targetsize-*`, with unplated variants for dark and light themes) and indexes them in `resources.pri` with MakePri. Without them Windows shows the icon small, on a square in the accent colour.
 - Do not try to install this file yourself. It is unsigned and only installs after the Store signs it. For local testing, see the loose-registration steps in `docs/MICROSOFT_PARTNER_CENTER_TESTING.md`.
 
