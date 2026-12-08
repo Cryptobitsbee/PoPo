@@ -1,6 +1,6 @@
 [package]
 name = "popo"
-version = "0.2.0"
+version = "0.2.1"
 description = "PoPo — system-wide AI voice dictation for Windows"
 authors = ["PoPo"]
 license = "Apache-2.0"
