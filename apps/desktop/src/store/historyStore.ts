@@ -97,6 +97,15 @@ function merge(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/** How many times "Delete all my data" emptied the store. */
+let clears = 0;
+
+/** Compare before and after an async read: a changed count means the
+ *  data was deleted meanwhile, and the read must not be committed. */
+export function historyClears(): number {
+  return clears;
+}
+
 /** Resolves false when the entry could not be written. */
 function saveToDisk(entry: LocalSessionEntry): Promise<boolean> {
   // "Delete all my data" removes the folder; a write landing after that
@@ -253,7 +262,8 @@ export const useHistoryStore = create<HistoryStore>((set, get) => {
       commit({ remote, local, audioPaths });
     },
 
-    clearAll: () =>
+    clearAll: () => {
+      clears += 1;
       set({
         sessions: [],
         remote: [],
@@ -261,6 +271,7 @@ export const useHistoryStore = create<HistoryStore>((set, get) => {
         audioPaths: {},
         hydrated: true,
         remoteLimit: HISTORY_PAGE,
-      }),
+      });
+    },
   };
 });

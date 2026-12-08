@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { subscribeToSessions } from "../lib/firestore";
 import { loadLocalAudioPaths, loadLocalSessions, retryUploads } from "../lib/sessionUpload";
 import { dataOwner } from "../lib/pendingSync";
-import { useHistoryStore } from "../store/historyStore";
+import { historyClears, useHistoryStore } from "../store/historyStore";
 import { useAuthStore } from "../store/authStore";
 import { isFirebaseConfigured } from "../lib/firebase";
 
@@ -26,12 +26,15 @@ export function useHistorySync() {
 
   useEffect(() => {
     let cancelled = false;
+    const clearsBefore = historyClears();
     // Both first: an upload needs the session's recording path, and a
     // session saved before its recording was encoded finds it only in
     // the scan. Retried uploads wait for both (`localLoaded`).
     void Promise.all([loadLocalAudioPaths(), loadLocalSessions()]).then(
       ([paths, entries]) => {
-        if (cancelled) return;
+        // "Delete all my data" ran while this read was out: its result
+        // is the deleted list and must not come back.
+        if (cancelled || historyClears() !== clearsBefore) return;
         useHistoryStore.getState().setAudioPaths(paths);
         useHistoryStore.getState().setLocal(entries);
         localLoaded = true;
