@@ -241,7 +241,19 @@ export interface Mode {
   id: string;
   name: string;
   systemPrompt: string;
+  /**
+   * Spoken-language hint while this mode applies: a code from
+   * `TRANSCRIBE_LANGUAGE_OPTIONS`, or "auto" to force auto-detect.
+   * `undefined` uses `Settings.language`. Sent to Rust as
+   * `ModeBinding.language`. A hint only: the speech model still
+   * transcribes other languages it hears.
+   */
   language?: string;
+  /**
+   * Legacy and unused: nothing reads it, and the editor no longer shows
+   * it. Still written because `firestore.rules` requires it on every
+   * mode; a mode's prompt decides its shape.
+   */
   outputFormat: "paragraph" | "bullets" | "raw";
   isDefault: boolean;
   usageCount: number;
@@ -293,23 +305,10 @@ export interface Mode {
    */
   soundPreset?: "default" | "soft" | "chime" | "bell" | "none";
   /**
-   * If set, the cleaned transcript is translated to this target
-   * language during the AI-formatting step. Use BCP-47 codes:
-   *   - "en-US" English (US)
-   *   - "hi-IN" Hindi
-   *   - "es-ES" Spanish
-   *   ...
-   *
-   * When set, the mode's `systemPrompt` should be a translation-
-   * aware prompt (the ModeEditor auto-fills one when the user
-   * picks a language; they can still customise the prompt
-   * afterwards). The translation runs through Gemini polish,
-   * so `Settings.autoFormat` must be ON and a Gemini API key
-   * configured for the translation to actually take effect —
-   * without those, popo keeps the original-language
-   * transcript and the badge in ModeCard shows a warning.
-   *
-   * Session 51 — feature #12.
+   * Legacy and unused. Translation is just the mode's prompt: the
+   * editor's Translate picker writes a translation prompt, and
+   * `translationTarget()` reads the language back out of it. Older
+   * modes may still carry this field; nothing reads it.
    */
   translateTo?: string;
 }

@@ -76,7 +76,7 @@ pnpm --filter desktop tauri:build:msix
 
 The package is written to `apps/desktop/src-tauri/target/release/bundle/msix/PoPo_<packageVersion>_x64.msix`. The script checks the identity values, builds the release app and verifies the package before it reports success.
 
-- Every submission needs a higher version than the last: set `packageVersion` in the identity file. The last number must stay `0`. From app 0.2.0 on, the Store version follows the app version: app `0.<minor>.<patch>` ships as `1.<minor>.<patch>.0`, so app 0.2.0 is `1.2.0.0`. App 0.1.0 came before this rule and shipped as `1.0.0.0` to `1.0.2.0`.
+- Every submission needs a higher version than the last: set `packageVersion` in the identity file. The last number must stay `0`. From app 0.2.0 on, the Store version follows the app version: app `0.<minor>.<patch>` ships as `1.<minor>.<patch>.0`, so app 0.2.0 is `1.2.0.0` and app 0.2.1 is `1.2.1.0`. App 0.1.0 came before this rule and shipped as `1.0.0.0` to `1.0.2.0`.
 - The script also writes the taskbar icon sizes (`Square44x44Logo.targetsize-*`, with unplated variants for dark and light themes) and indexes them in `resources.pri` with MakePri. Without them Windows shows the icon small, on a square in the accent colour.
 - Do not try to install this file yourself. It is unsigned and only installs after the Store signs it. For local testing, see the loose-registration steps in `docs/MICROSOFT_PARTNER_CENTER_TESTING.md`.
 
@@ -187,12 +187,24 @@ Skip Short title, Sort title, Voice title, trailers, 2:3 poster art and 1:1 box 
 
 | Field | Value |
 | --- | --- |
-| What's new in this version | The text below for 1.2.0.0 (app 0.2.0); for later updates, a short version of the GitHub release notes |
+| What's new in this version | The text below for the current version; for later updates, a short version of the GitHub release notes |
 | Copyright and trademark info | `Copyright 2026 Tiwari Naga Ganesh Prasad and the PoPo contributors` |
 | Additional license terms | `PoPo is licensed under the Apache License 2.0.` |
 | Developed by | `Tiwari Naga Ganesh Prasad` |
 
-**What's new in this version** (1.2.0.0, app 0.2.0):
+**What's new in this version** (1.2.1.0, app 0.2.1):
+
+```
+- A new setup assistant, one step at a time. Connecting Google Cloud is now one "Choose key file" button.
+- Each mode can have its own spoken language, and mode options are simpler.
+- New dictations made while signed out are uploaded the next time you sign in to the same account. "Keep sessions local" keeps them on this PC, as do ones made signed out with earlier versions.
+- Better keyboard and screen reader support across the app.
+- Forms show what is missing next to the field.
+- Deleting a dictation from an open History entry now asks first.
+- Fixes for switching accounts, deleting your account and uninstalling.
+```
+
+Earlier text, 1.2.0.0 (app 0.2.0):
 
 ```
 - A label above the pill shows which mode each dictation uses.
@@ -223,7 +235,7 @@ PoPo is voice dictation for Windows. Dictation needs a Google Cloud service-acco
 Test key (JSON file): <DOWNLOAD LINK>
 
 1. Start PoPo. A setup assistant opens (Welcome, Google Cloud, Try it, Finish).
-2. Google Cloud step: Browse, choose the downloaded key file, then Connect. The project ID fills in from the key, and "Connected to <PROJECT ID>" appears.
+2. Google Cloud step: select "Choose key file..." and pick the downloaded key file. PoPo reads the project ID from the key and connects; "Connected to <PROJECT ID>" appears.
 3. Try it step: click in the box, hold Ctrl+Shift+Space, say a sentence, and release. The text appears in the box. A pill at the bottom of the screen shows recording and processing.
 4. It works the same way in any app, for example Notepad.
 

@@ -15,18 +15,35 @@ export default function ModeChip() {
   const state = usePillStore((s) => s.state);
   const mode = usePillStore((s) => s.mode);
   const error = usePillStore((s) => s.error);
-  const reduceMotion = useReducedMotion();
 
   const recording = state === "ready" || state === "active";
   const visible = recording && Boolean(mode) && !error && !firstRunHintsLeft();
 
+  return <ModeLabel mode={visible ? (mode ?? null) : null} announce />;
+}
+
+/**
+ * The chip itself, shared with the setup assistant's demo. Shows `mode`
+ * when it is set and fades out when it becomes null.
+ */
+export function ModeLabel({
+  mode,
+  announce = false,
+}: {
+  mode: string | null;
+  /** The real chip is a status, so the mode is read out on each press. */
+  announce?: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+
   return (
     <AnimatePresence>
-      {visible && (
+      {mode && (
         <motion.div
           key={mode}
-          role="status"
-          aria-label={`Mode: ${mode}`}
+          {...(announce
+            ? { role: "status", "aria-label": `Mode: ${mode}` }
+            : {})}
           initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 3 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, transition: { duration: 0.12 } }}

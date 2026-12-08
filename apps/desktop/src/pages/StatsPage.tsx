@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAllSessions } from "../lib/allSessions";
 import {
   computeMetrics,
@@ -27,9 +27,20 @@ import WeekHeatmap from "../components/stats/WeekHeatmap";
  * no sessions yet show empty metrics — we no longer seed demo data.
  */
 
+/**
+ * Whether Stats has been shown in this window yet. The count-up, the bars
+ * growing and the heatmap fading in are a first-look moment; on every
+ * later visit the page opens at rest, like the other pages.
+ */
+let statsShownBefore = false;
+
 export default function StatsPage() {
   // Every session, not just the ones History has loaded.
   const sessions = useAllSessions();
+  const [animateIn] = useState(() => !statsShownBefore);
+  useEffect(() => {
+    statsShownBefore = true;
+  }, []);
 
   const metrics = useMemo(() => computeMetrics(sessions), [sessions]);
   const languageBuckets = useMemo(
@@ -75,23 +86,25 @@ export default function StatsPage() {
 
       {/* 4-metric headline */}
       <StatGrid>
-        <StatCard value={metrics.totalWords} label="Total words" />
-        <StatCard value={metrics.totalSessions} label="Sessions" />
+        <StatCard value={metrics.totalWords} label="Total words" animate={animateIn} />
+        <StatCard value={metrics.totalSessions} label="Sessions" animate={animateIn} />
         <StatCard
           value={metrics.totalMs}
           label="Dictated"
           format={formatHoursCompact}
+          animate={animateIn}
         />
         <StatCard
           value={metrics.gcpCostUsd}
           label="Est. cost"
           format={formatCost}
+          animate={animateIn}
         />
       </StatGrid>
 
       {/* Breakdown sections */}
-      <LanguageBreakdown buckets={languageBuckets} />
-      <WeekHeatmap days={weekDays} />
+      <LanguageBreakdown buckets={languageBuckets} animate={animateIn} />
+      <WeekHeatmap days={weekDays} animate={animateIn} />
 
     </PageShell>
   );

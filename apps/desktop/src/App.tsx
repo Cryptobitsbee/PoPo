@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import AppShell from "./components/layout/AppShell";
+import RouteFocus from "./components/layout/RouteFocus";
 import PillPage from "./pages/PillPage";
 import QuickSwitcherPage from "./pages/QuickSwitcherPage";
 import HistoryPage from "./pages/HistoryPage";
@@ -38,17 +39,22 @@ export default function App() {
       {/* Quick mode switcher webview — standalone, no shell */}
       <Route path="/switcher" element={<QuickSwitcherPage />} />
 
-      {/* Main webview — wrapped in AppShell for sidebar + transitions */}
+      {/* Main webview — wrapped in AppShell for sidebar + transitions.
+          RouteFocus titles each page and moves focus to its heading on
+          navigation; the index redirect sits outside it, so the
+          redirect to History is not counted as a navigation. */}
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/history" replace />} />
-        <Route path="/history" element={<HistoryPage />} />
-        <Route path="/modes" element={<ModesPage />} />
-        <Route path="/snippets" element={<SnippetsPage />} />
-        <Route path="/dictionary" element={<DictionaryPage />} />
-        <Route path="/test" element={<TestPage />} />
-        <Route path="/stats" element={<StatsPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/account" element={<AccountPage />} />
+        <Route element={<RouteFocus />}>
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/modes" element={<ModesPage />} />
+          <Route path="/snippets" element={<SnippetsPage />} />
+          <Route path="/dictionary" element={<DictionaryPage />} />
+          <Route path="/test" element={<TestPage />} />
+          <Route path="/stats" element={<StatsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/account" element={<AccountPage />} />
+        </Route>
       </Route>
     </Routes>
   );

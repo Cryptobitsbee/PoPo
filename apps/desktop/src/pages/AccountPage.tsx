@@ -239,14 +239,15 @@ function SignedOutPanel() {
             marginRight: "auto",
           }}
         >
-          Your dictation history, custom modes, and settings follow you across
-          machines. Audio never leaves this device unless you explicitly enable
-          it in Settings.
+          Your history, modes, snippets, dictionary and settings follow you to
+          every PC you sign in on. Recordings are backed up only while Store
+          audio is on.
         </p>
         <Button
           variant="primary"
           iconLeft={<GoogleLogo size={14} weight="regular" />}
-          disabled={busy || !isFirebaseConfigured}
+          disabled={!isFirebaseConfigured}
+          busy={busy}
           onClick={handleSignIn}
         >
           {busy
@@ -256,38 +257,42 @@ function SignedOutPanel() {
             : "Sign in with Google"}
         </Button>
 
-        {error ? (
-          <div
-            style={{
-              marginTop: "var(--sp-4)",
-              padding: "var(--sp-3) var(--sp-4)",
-              background: "var(--bg-base)",
-              border: "1px solid var(--accent-error)",
-              borderRadius: "var(--radius-button)",
-              fontFamily: "var(--font-pixel-line)",
-              fontSize: "var(--text-xs)",
-              color: "var(--accent-error)",
-              textAlign: "left",
-            }}
-          >
-            {error}
-          </div>
-        ) : null}
+        {/* Rendered empty from the start, so a failed sign-in is read
+            out when its message appears. */}
+        <div role="alert">
+          {error ? (
+            <div
+              style={{
+                marginTop: "var(--sp-4)",
+                padding: "var(--sp-3) var(--sp-4)",
+                background: "var(--bg-base)",
+                border: "1px solid var(--accent-error)",
+                borderRadius: "var(--radius-button)",
+                fontFamily: "var(--font-pixel-line)",
+                fontSize: "var(--text-xs)",
+                color: "var(--accent-error)",
+                textAlign: "left",
+              }}
+            >
+              {error}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* What syncs */}
       <SettingsGroup label="What syncs" first>
         <SyncInfoRow
-          label="Sessions"
-          detail="Every dictation saved to your account"
+          label="History"
+          detail="Every dictation, unless Keep sessions local is on. Recordings too, while Store audio is on. Dictations made signed out with version 0.2.0 or earlier stay on this PC."
         />
         <SyncInfoRow
-          label="Modes"
-          detail="Your custom AI post-processing prompts"
+          label="Modes, snippets and dictionary"
+          detail="Your prompts, app rules, shortcuts and words"
         />
         <SyncInfoRow
           label="Settings"
-          detail="Preferences and GCP config reference"
+          detail="Your preferences. The Google Cloud key and the microphone stay on each PC."
           last
         />
       </SettingsGroup>
@@ -365,7 +370,7 @@ function SignedInPanel() {
         </SettingRow>
         <SettingRow
           label="Signed in since"
-          description="This sign-in session; token refreshes silently."
+          description="When you signed in on this PC."
           last
         >
           <span
@@ -405,34 +410,38 @@ function SignedInPanel() {
         <Button
           variant="ghost"
           iconLeft={<SignOut size={14} weight="regular" />}
-          disabled={busy}
+          busy={busy}
           onClick={handleSignOut}
         >
           {busy ? "Signing out…" : "Sign out"}
         </Button>
       </div>
 
-      {error ? (
-        <div
-          style={{
-            marginTop: "var(--sp-4)",
-            fontFamily: "var(--font-pixel-line)",
-            fontSize: "var(--text-xs)",
-            color: "var(--accent-error)",
-          }}
-        >
-          {error}
-        </div>
-      ) : null}
+      {/* Rendered empty from the start, so a failed sign-out is read out
+          when its message appears. */}
+      <div role="alert">
+        {error ? (
+          <div
+            style={{
+              marginTop: "var(--sp-4)",
+              fontFamily: "var(--font-pixel-line)",
+              fontSize: "var(--text-xs)",
+              color: "var(--accent-error)",
+            }}
+          >
+            {error}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
+// The photo sits next to the name, so it is decorative (alt="").
 function Avatar({
   photoURL,
-  displayName,
 }: {
   photoURL: string | null;
   displayName: string | null;
@@ -441,7 +450,7 @@ function Avatar({
     return (
       <img
         src={photoURL}
-        alt={displayName ?? "profile"}
+        alt=""
         referrerPolicy="no-referrer"
         style={{
           width: 52,
@@ -449,7 +458,10 @@ function Avatar({
           borderRadius: "50%",
           flexShrink: 0,
           objectFit: "cover",
-          border: "2px solid var(--border-subtle)",
+          // Content images take a faint white outline inset by 1px
+          // (better-ui), which never changes the image's size.
+          outline: "1px solid rgba(255, 255, 255, 0.1)",
+          outlineOffset: -1,
         }}
       />
     );
@@ -609,6 +621,7 @@ function ProfileCard() {
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
             }}
+            title={user.displayName ?? undefined}
           >
             {user.displayName ?? "Unnamed account"}
           </div>
@@ -618,12 +631,10 @@ function ProfileCard() {
               fontFamily: "var(--font-pixel-line)",
               fontSize: "var(--text-xs)",
               color: "var(--text-secondary)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              overflowWrap: "anywhere",
             }}
           >
-            {user.email ?? "no email"}
+            {user.email ?? "No email"}
           </div>
         </div>
         <div

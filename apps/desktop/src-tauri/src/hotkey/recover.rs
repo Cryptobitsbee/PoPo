@@ -221,7 +221,7 @@ pub async fn recover(app: &AppHandle, id: &str) -> Result<RecoveredSession, Stri
     // 4. Resolve formatting with the live path's rules. The journal's
     //    mode is tried first; if it was deleted since, resolution falls
     //    through to the app binding and then the default mode.
-    let (prompt, mode, vocabulary) = {
+    let (prompt, mode, provider, vocabulary) = {
         let state = app.state::<PopoState>();
         let plan = plan_format(
             state.inner(),
@@ -234,6 +234,7 @@ pub async fn recover(app: &AppHandle, id: &str) -> Result<RecoveredSession, Stri
         (
             plan.prompt,
             plan.transcribe_mode,
+            plan.provider,
             custom_vocabulary_snapshot(state.inner()),
         )
     };
@@ -270,7 +271,7 @@ pub async fn recover(app: &AppHandle, id: &str) -> Result<RecoveredSession, Stri
 
     // 6. Tier-3 polish and snippets, exactly as on release.
     let raw_stt_transcript = transcript.clone();
-    let (transcript, polish) = apply_mode_polish(app, &prompt, transcript).await;
+    let (transcript, polish) = apply_mode_polish(app, &prompt, &provider, transcript).await;
     let polish_applied = polish == Polish::Applied;
     let (transcript, expansions) = expand_with_snippets(app, transcript);
 

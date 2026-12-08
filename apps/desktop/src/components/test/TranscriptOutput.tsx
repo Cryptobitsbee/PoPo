@@ -70,8 +70,11 @@ export default function TranscriptOutput({
           flexDirection: "column",
         }}
       >
-        {/* Body */}
+        {/* Body. A polite live region, so the transcript is read out
+            when it arrives (it is the result of the test). */}
         <div
+          aria-live="polite"
+          aria-busy={showProcessing || undefined}
           style={{
             flex: 1,
             display: "flex",
@@ -154,7 +157,11 @@ function EmptyBody() {
         gap: 12,
       }}
     >
-      <DotMatrix size={22} tone="ghost" />
+      {/* Decoration in the empty state, not a loader: hidden so it is
+          not announced as "Loading". */}
+      <div aria-hidden="true">
+        <DotMatrix size={22} tone="ghost" />
+      </div>
       <span
         style={{
           fontFamily: "var(--font-pixel-line)",
@@ -178,6 +185,8 @@ function ProcessingBody() {
         justifyContent: "center",
       }}
     >
+      {/* No label: HoldToDictateButton's loader is the "Transcribing"
+          status, and this region is aria-busy meanwhile. */}
       <DotMatrix size={22} tone="primary" />
     </div>
   );

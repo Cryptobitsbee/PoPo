@@ -10,6 +10,7 @@
 // requires a regular .opus or .wav file, and is callable only from the main
 // webview.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -110,12 +111,7 @@ pub async fn cmd_delete_session_audio(
     id: String,
 ) -> Result<(), String> {
     require_main_window(&window)?;
-    let valid = !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if !valid {
+    if !valid_session_id(&id) {
         return Err("invalid session id".into());
     }
     let audio_dir = audio_dir_path(&app)?;
@@ -127,6 +123,63 @@ pub async fn cmd_delete_session_audio(
         }
     }
     Ok(())
+}
+
+/// Where each session's recording is on this PC, by session id.
+///
+/// A session uploaded to the cloud loses its local History entry, and the
+/// cloud copy never holds the machine-local path, so after a restart the
+/// frontend would no longer know a recording is here. Read only from
+/// PoPo's own audio folder.
+#[tauri::command]
+pub async fn cmd_local_audio_paths(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<HashMap<String, String>, String> {
+    require_main_window(&window)?;
+    let audio_dir = audio_dir_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || recordings_by_id(&audio_dir))
+        .await
+        .map_err(|e| format!("could not list recordings: {e}"))
+}
+
+/// `<id>.opus` and `<id>.wav` files in `dir`, by id, as the same path
+/// string `audio::storage` reports. Opus wins when both exist.
+fn recordings_by_id(dir: &Path) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out; // no recordings saved yet
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let (Some(id), Some(ext)) = (
+            path.file_stem().and_then(|s| s.to_str()),
+            path.extension().and_then(|e| e.to_str()),
+        ) else {
+            continue;
+        };
+        if !valid_session_id(id) {
+            continue;
+        }
+        let text = path.to_string_lossy().into_owned();
+        if ext.eq_ignore_ascii_case("opus") {
+            out.insert(id.to_string(), text);
+        } else if ext.eq_ignore_ascii_case("wav") {
+            out.entry(id.to_string()).or_insert(text);
+        }
+    }
+    out
+}
+
+fn valid_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Compute normalized waveform peaks from a local PoPo recording.
@@ -548,6 +601,33 @@ mod path_tests {
 
         let error = validate_audio_file(&text, &audio_dir).unwrap_err();
         assert!(error.contains(".wav"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn lists_recordings_by_session_id() {
+        let root = test_root();
+        let audio_dir = root.join("audio");
+        fs::create_dir_all(&audio_dir).unwrap();
+        for name in [
+            "a1.opus",
+            "b2.wav",
+            "c3.wav",
+            "c3.opus",
+            "notes.txt",
+            "bad id.opus",
+        ] {
+            fs::write(audio_dir.join(name), b"x").unwrap();
+        }
+        fs::create_dir_all(audio_dir.join("d4.opus")).unwrap(); // a folder, not a file
+
+        let found = recordings_by_id(&audio_dir);
+        let path = |name: &str| audio_dir.join(name).to_string_lossy().into_owned();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert_eq!(found["a1"], path("a1.opus"));
+        assert_eq!(found["b2"], path("b2.wav"));
+        assert_eq!(found["c3"], path("c3.opus"), "Opus wins over an older WAV");
+        assert!(recordings_by_id(&root.join("missing")).is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 }

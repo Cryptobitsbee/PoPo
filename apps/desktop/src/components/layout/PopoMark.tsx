@@ -50,7 +50,7 @@ export default function PopoMark({ size = 16, filter, tight = false }: PopoMarkP
       src={tight ? "/popo-mark.svg" : "/popo-mark.png"}
       width={tight ? Math.round(size * TIGHT_ASPECT) : size}
       height={size}
-      alt="popo"
+      alt="PoPo"
       style={{
         display: "block",
         // Slight selectability hint — block-display + no drag-image

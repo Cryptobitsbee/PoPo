@@ -42,9 +42,6 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           [data-popo-textarea]::placeholder {
             color: var(--text-ghost);
           }
-          [data-popo-textarea]:focus {
-            border-color: var(--border-default);
-          }
         `}</style>
       </>
     );

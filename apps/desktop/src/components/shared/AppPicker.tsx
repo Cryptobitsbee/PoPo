@@ -10,6 +10,8 @@ import {
   Square,
   X,
 } from "@phosphor-icons/react";
+import { useDropdownKeyboard } from "../../hooks/useDropdownKeyboard";
+import { popoverMotion } from "../../lib/motion";
 import type { RunningApp } from "@popo/shared-types";
 import Input from "./Input";
 
@@ -29,7 +31,9 @@ import Input from "./Input";
  *
  * Visual grammar mirrors Select + MultiSelect: same trigger, popover,
  * option row. The trigger renders either a placeholder or a row of
- * chips (one per selected app name). Chips are removable inline.
+ * chips (one per selected app name). Chips are removable inline: they
+ * are drawn over the trigger, not inside it, so each one's Remove is a
+ * button of its own.
  *
  * Manual-entry escape hatch: the popover has a "+ Add by name" input
  * at the bottom so users can enter an app that isn't currently
@@ -62,6 +66,10 @@ export interface AppPickerProps {
   single?: boolean;
   /** aria label on the trigger. */
   "aria-label"?: string;
+  /** Points the trigger at a message about it, such as a form error. */
+  "aria-describedby"?: string;
+  /** Marks the trigger as failing validation, with the message above. */
+  "aria-invalid"?: boolean;
   /** Disable the whole control. */
   disabled?: boolean;
   /**
@@ -83,6 +91,8 @@ export default function AppPicker({
   minWidth = 260,
   single = false,
   "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
   disabled,
   iconHints,
 }: AppPickerProps) {
@@ -92,8 +102,17 @@ export default function AppPicker({
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [manualValue, setManualValue] = useState("");
+  const manualRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // The trigger and the chips drawn over it.
+  const fieldRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const { onPopoverKeyDown, onTriggerKeyDown } = useDropdownKeyboard({
+    open,
+    setOpen,
+    triggerRef,
+    popoverRef,
+  });
 
   // Fetch once on first open (or on explicit refresh click).
   useEffect(() => {
@@ -129,7 +148,7 @@ export default function AppPicker({
     if (!open) return;
     const onDocClick = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (triggerRef.current?.contains(t)) return;
+      if (fieldRef.current?.contains(t)) return;
       if (popoverRef.current?.contains(t)) return;
       setOpen(false);
       setSearch("");
@@ -192,11 +211,17 @@ export default function AppPicker({
         (v) => v.trim().toLowerCase() !== name.trim().toLowerCase(),
       ),
     );
+    // The Remove button leaves with its chip; focus stays in the field.
+    triggerRef.current?.focus();
   };
 
   const addManual = () => {
     const v = manualValue.trim();
-    if (!v) return;
+    if (!v) {
+      // Add stays enabled; an empty Add sends the user to the field.
+      manualRef.current?.focus();
+      return;
+    }
     if (isSelected(v)) {
       setManualValue("");
       return;
@@ -231,91 +256,116 @@ export default function AppPicker({
 
   return (
     <div style={{ position: "relative", minWidth }}>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        onClick={() => !disabled && setOpen((v) => !v)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          flexWrap: "wrap",
-          width: "100%",
-          minHeight: 32,
-          padding: values.length > 0 ? "4px 10px 4px 6px" : "0 12px",
-          background: "var(--bg-elevated)",
-          border: `1px solid ${
-            open ? "var(--border-default)" : "var(--border-subtle)"
-          }`,
-          borderRadius: "var(--radius-button)",
-          fontFamily: "var(--font-pixel-square)",
-          fontSize: "var(--text-sm)",
-          lineHeight: 1.2,
-          color:
-            values.length > 0 ? "var(--text-primary)" : "var(--text-ghost)",
-          cursor: disabled ? "not-allowed" : "pointer",
-          opacity: disabled ? 0.5 : 1,
-          transition: "border-color 120ms ease",
-          textAlign: "left",
-        }}
-      >
-        {values.length === 0 ? (
-          <span style={{ flex: 1 }}>{placeholder}</span>
-        ) : (
-          <span
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 4,
-              flex: 1,
-              alignItems: "center",
-            }}
-          >
-            {values.map((name) => {
-              const appMeta = apps?.find(
-                (a) => a.name.toLowerCase() === name.toLowerCase(),
-              );
-              // Fallback icon chain: running-apps list → iconHints
-              // (consumer-provided, e.g. pasteOverride.iconBase64).
-              const hint = iconHints?.[name] ?? iconHints?.[name.toLowerCase()];
-              const iconBase64 = appMeta?.iconBase64 ?? hint;
-              return (
-                <SelectedChip
-                  key={name}
-                  name={name}
-                  iconBase64={iconBase64}
-                  onRemove={(e) => removeChip(name, e)}
-                />
-              );
-            })}
-          </span>
-        )}
-        <CaretDown
-          size={12}
-          weight="regular"
-          color="var(--text-secondary)"
-          style={{
-            transform: open ? "rotate(180deg)" : "rotate(0deg)",
-            transition: "transform 150ms ease",
-            flexShrink: 0,
-            marginLeft: "auto",
+      <div ref={fieldRef} style={{ position: "relative" }}>
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          // The chosen apps are part of the name: their chips are drawn
+          // over the button, not inside it.
+          aria-label={
+            values.length > 0
+              ? [ariaLabel, values.join(", ")].filter(Boolean).join(": ")
+              : ariaLabel
+          }
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid || undefined}
+          disabled={disabled}
+          onClick={() => !disabled && setOpen((v) => !v)}
+          onKeyDown={(e) => {
+            onTriggerKeyDown(e);
+            // Backspace removes the last app, a shortcut beside each
+            // chip's own Remove button.
+            if ((e.key === "Backspace" || e.key === "Delete") && values.length > 0 && !open) {
+              e.preventDefault();
+              onChange(values.slice(0, -1));
+            }
           }}
-        />
-      </button>
+          style={{
+            // Fills the field; its height comes from the chip row below.
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: values.length > 0 ? "0 10px 0 6px" : "0 12px",
+            background: "var(--bg-elevated)",
+            border: `1px solid ${
+              open ? "var(--border-default)" : "var(--border-subtle)"
+            }`,
+            borderRadius: "var(--radius-button)",
+            fontFamily: "var(--font-pixel-square)",
+            fontSize: "var(--text-sm)",
+            lineHeight: 1.2,
+            color:
+              values.length > 0 ? "var(--text-primary)" : "var(--text-ghost)",
+            cursor: disabled ? "not-allowed" : "pointer",
+            opacity: disabled ? 0.5 : 1,
+            transition: "border-color 120ms ease",
+            textAlign: "left",
+          }}
+        >
+          {values.length === 0 && <span style={{ flex: 1 }}>{placeholder}</span>}
+          <CaretDown
+            size={12}
+            weight="regular"
+            color="var(--text-secondary)"
+            style={{
+              transform: open ? "rotate(180deg)" : "rotate(0deg)",
+              transition: "transform 150ms ease",
+              flexShrink: 0,
+              marginLeft: "auto",
+            }}
+          />
+        </button>
+
+        {/* The chips, over the trigger and after it in the tab order.
+            Clicks between them fall through to the trigger; a click on a
+            chip is passed to it, so either opens the list as before. The
+            padding matches the trigger's, plus its 1px border and caret. */}
+        <div
+          onClick={() => triggerRef.current?.click()}
+          style={{
+            position: "relative",
+            boxSizing: "border-box",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 4,
+            alignItems: "center",
+            minHeight: 32,
+            padding: values.length > 0 ? "5px 29px 5px 7px" : 0,
+            opacity: disabled ? 0.5 : 1,
+            pointerEvents: "none",
+          }}
+        >
+          {values.map((name) => {
+            const appMeta = apps?.find(
+              (a) => a.name.toLowerCase() === name.toLowerCase(),
+            );
+            // Fallback icon chain: running-apps list → iconHints
+            // (consumer-provided, e.g. pasteOverride.iconBase64).
+            const hint = iconHints?.[name] ?? iconHints?.[name.toLowerCase()];
+            const iconBase64 = appMeta?.iconBase64 ?? hint;
+            return (
+              <SelectedChip
+                key={name}
+                name={name}
+                iconBase64={iconBase64}
+                disabled={disabled}
+                onRemove={(e) => removeChip(name, e)}
+              />
+            );
+          })}
+        </div>
+      </div>
 
       <AnimatePresence>
         {open && (
           <motion.div
             ref={popoverRef}
-            role="listbox"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.12, ease: [0.25, 1, 0.5, 1] }}
+            onKeyDown={onPopoverKeyDown}
+            {...popoverMotion}
             style={{
               position: "absolute",
               top: "calc(100% + 4px)",
@@ -325,6 +375,7 @@ export default function AppPicker({
               maxHeight: 360,
               display: "flex",
               flexDirection: "column",
+              transformOrigin: "top",
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-button)",
@@ -343,6 +394,7 @@ export default function AppPicker({
                 borderBottom: "1px solid var(--border-subtle)",
                 flexShrink: 0,
               }}
+              data-popo-field
             >
               <MagnifyingGlass
                 size={12}
@@ -353,6 +405,7 @@ export default function AppPicker({
               <input
                 type="text"
                 placeholder="Search running apps…"
+                aria-label="Search running apps"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 autoFocus
@@ -405,6 +458,7 @@ export default function AppPicker({
               style={{
                 flex: 1,
                 overflowY: "auto",
+                overscrollBehavior: "contain",
                 minHeight: 60,
               }}
             >
@@ -429,14 +483,22 @@ export default function AppPicker({
                     : "No running apps detected. Try refreshing or add one by name below."}
                 </EmptyLine>
               )}
-              {visibleRows.map((app) => (
-                <AppRow
-                  key={app.name}
-                  app={app}
-                  active={isSelected(app.name)}
-                  onPick={() => toggle(app.name)}
-                />
-              ))}
+              {/* The listbox holds the options only: the search field,
+                  refresh and manual entry around it are not options. */}
+              <div
+                role="listbox"
+                aria-label={ariaLabel}
+                aria-multiselectable={single ? undefined : "true"}
+              >
+                {visibleRows.map((app) => (
+                  <AppRow
+                    key={app.name}
+                    app={app}
+                    active={isSelected(app.name)}
+                    onPick={() => toggle(app.name)}
+                  />
+                ))}
+              </div>
             </div>
 
             {/* Manual entry row */}
@@ -451,6 +513,7 @@ export default function AppPicker({
               }}
             >
               <Input
+                ref={manualRef}
                 value={manualValue}
                 onChange={(e) => setManualValue(e.target.value)}
                 onKeyDown={(e) => {
@@ -459,13 +522,13 @@ export default function AppPicker({
                     addManual();
                   }
                 }}
+                aria-label="App name"
                 placeholder="Or type an app name…"
                 style={{ flex: 1 }}
               />
               <button
                 type="button"
                 onClick={addManual}
-                disabled={!manualValue.trim()}
                 aria-label="Add app"
                 style={{
                   display: "inline-flex",
@@ -483,7 +546,7 @@ export default function AppPicker({
                   color: manualValue.trim()
                     ? "var(--text-primary)"
                     : "var(--text-ghost)",
-                  cursor: manualValue.trim() ? "pointer" : "not-allowed",
+                  cursor: "pointer",
                   flexShrink: 0,
                 }}
               >
@@ -503,10 +566,12 @@ export default function AppPicker({
 function SelectedChip({
   name,
   iconBase64,
+  disabled,
   onRemove,
 }: {
   name: string;
   iconBase64?: string;
+  disabled?: boolean;
   onRemove: (e: React.MouseEvent) => void;
 }) {
   return (
@@ -523,6 +588,9 @@ function SelectedChip({
         fontSize: "var(--text-xs)",
         color: "var(--text-primary)",
         maxWidth: 160,
+        // The row above lets clicks through; a chip takes them.
+        pointerEvents: "auto",
+        cursor: disabled ? "not-allowed" : "pointer",
       }}
       title={name}
     >
@@ -546,7 +614,10 @@ function SelectedChip({
           style={{ flexShrink: 0 }}
         />
       )}
+      {/* Hidden from screen readers: the trigger's name lists the apps,
+          and the Remove button names this one. */}
       <span
+        aria-hidden="true"
         style={{
           whiteSpace: "nowrap",
           overflow: "hidden",
@@ -555,9 +626,11 @@ function SelectedChip({
       >
         {name}
       </span>
-      <span
-        role="button"
+      <button
+        type="button"
         aria-label={`Remove ${name}`}
+        title={`Remove ${name}`}
+        disabled={disabled}
         onClick={onRemove}
         style={{
           display: "inline-flex",
@@ -565,14 +638,17 @@ function SelectedChip({
           justifyContent: "center",
           width: 14,
           height: 14,
+          padding: 0,
+          background: "transparent",
+          border: "none",
           borderRadius: "var(--radius-micro)",
-          cursor: "pointer",
+          cursor: disabled ? "not-allowed" : "pointer",
           color: "var(--text-ghost)",
           flexShrink: 0,
         }}
       >
         <X size={10} weight="regular" />
-      </span>
+      </button>
     </span>
   );
 }

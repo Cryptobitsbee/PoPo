@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
  *   36×20 · radius 9999 (pill)
  *   Off: bg --bg-elevated · knob --text-ghost
  *   On:  bg --text-primary · knob --bg-void
- *   Knob spring: { stiffness: 400, damping: 25 }
+ *   Knob spring: 0.3 s, no bounce (stiffness 400 / damping 25 overshot)
  *   Track: 150ms ease background
  *
  * Designed for boolean settings (autoFormat, restoreClipboard, storeAudio,
@@ -19,6 +19,12 @@ export interface ToggleProps {
   onChange: (checked: boolean) => void;
   label?: string;
   disabled?: boolean;
+  /**
+   * The change is being applied (start at login asks Windows). The
+   * switch keeps focus, reports aria-disabled and ignores clicks until it
+   * settles; native `disabled` would drop keyboard focus to the page.
+   */
+  busy?: boolean;
 }
 
 const TRACK_WIDTH = 36;
@@ -31,6 +37,7 @@ export default function Toggle({
   onChange,
   label,
   disabled,
+  busy = false,
 }: ToggleProps) {
   const offX = KNOB_PADDING;
   const onX = TRACK_WIDTH - KNOB_SIZE - KNOB_PADDING;
@@ -42,7 +49,8 @@ export default function Toggle({
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
-      onClick={() => !disabled && onChange(!checked)}
+      aria-disabled={busy || undefined}
+      onClick={() => !disabled && !busy && onChange(!checked)}
       style={{
         position: "relative",
         width: TRACK_WIDTH,
@@ -51,7 +59,7 @@ export default function Toggle({
         border: "none",
         borderRadius: 9999,
         background: checked ? "var(--text-primary)" : "var(--bg-elevated)",
-        cursor: disabled ? "not-allowed" : "pointer",
+        cursor: disabled ? "not-allowed" : busy ? "progress" : "pointer",
         opacity: disabled ? 0.5 : 1,
         transition: "background-color 150ms ease",
         flexShrink: 0,
@@ -60,7 +68,7 @@ export default function Toggle({
       <motion.span
         aria-hidden
         animate={{ x: checked ? onX : offX }}
-        transition={{ type: "spring", stiffness: 400, damping: 25 }}
+        transition={{ type: "spring", duration: 0.3, bounce: 0 }}
         style={{
           position: "absolute",
           top: (TRACK_HEIGHT - KNOB_SIZE) / 2,

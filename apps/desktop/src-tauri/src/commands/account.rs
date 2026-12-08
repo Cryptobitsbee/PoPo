@@ -108,28 +108,11 @@ pub async fn cmd_clear_local_user_data(
         }
     }
 
-    // 1b2. Saved dictation settings: snippets, mode prompts, dictionary.
-    if let Ok(path) = crate::commands::engine_snapshot::snapshot_path(&app) {
-        if let Err(e) = std::fs::remove_file(&path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!("cmd_clear_local_user_data: failed to delete engine snapshot: {e}");
-                failed.push("saved dictation settings");
-            }
-        }
-    }
-
-    // 1c. Sessions kept on this PC (commands/sessions.rs).
-    if let Ok(dir) = crate::commands::sessions::local_sessions_dir(&app) {
-        if dir.exists() {
-            if let Err(e) = std::fs::remove_dir_all(&dir) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(
-                        "cmd_clear_local_user_data: failed to delete local sessions: {e}"
-                    );
-                    failed.push("saved sessions");
-                }
-            }
-        }
+    // 1c. Sessions kept on this PC (commands/sessions.rs), after any save
+    // or delete of one that is already running.
+    if let Err(e) = crate::commands::sessions::remove_all(&app) {
+        tracing::warn!("cmd_clear_local_user_data: failed to delete local sessions: {e}");
+        failed.push("saved sessions");
     }
 
     // 2. GCP/Gemini config in PopoState and on disk. The external
@@ -140,8 +123,17 @@ pub async fn cmd_clear_local_user_data(
     if let Ok(mut guard) = state.inner().gemini_api_key.lock() {
         *guard = None;
     }
-    crate::commands::gcp::delete_persisted_gcp_config(&app)?;
-    crate::commands::secrets::delete_gemini_api_key(&app)?;
+    // Recorded rather than returned at once, so the steps below still run.
+    if let Err(e) = crate::commands::gcp::delete_persisted_gcp_config(&app) {
+        tracing::warn!(
+            "cmd_clear_local_user_data: failed to delete the Google Cloud settings: {e}"
+        );
+        failed.push("Google Cloud settings");
+    }
+    if let Err(e) = crate::commands::secrets::delete_gemini_api_key(&app) {
+        tracing::warn!("cmd_clear_local_user_data: failed to delete the Gemini key: {e}");
+        failed.push("Gemini API key");
+    }
     schedule_release_log_cleanup();
 
     // 3. First-run marker.
@@ -164,6 +156,14 @@ pub async fn cmd_clear_local_user_data(
     }
     if let Ok(mut g) = state.inner().mode_hotkeys.lock() {
         *g = Vec::new();
+    }
+
+    // 5. Saved dictation settings (snippets, mode prompts, dictionary).
+    // After step 4: a save captured before this point is dropped, and one
+    // captured after finds the caches already empty.
+    if let Err(e) = crate::commands::engine_snapshot::erase(&app) {
+        tracing::warn!("cmd_clear_local_user_data: failed to delete engine snapshot: {e}");
+        failed.push("saved dictation settings");
     }
 
     if !failed.is_empty() {

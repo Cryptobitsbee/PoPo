@@ -21,7 +21,7 @@ export default function SuccessContent() {
         size={12}
         weight="regular"
         color="var(--accent-success)"
-        aria-label="Paste succeeded"
+        aria-label="Pasted"
       />
     </div>
   );

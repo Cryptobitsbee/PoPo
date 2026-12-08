@@ -154,7 +154,7 @@ export default function GCPSetup() {
       const selected = await open({
         multiple: false,
         filters: [{ name: "JSON key", extensions: ["json"] }],
-        title: "Select GCP service account key",
+        title: "Select your service account key",
       });
       if (typeof selected === "string") {
         updateGcp({ serviceAccountJsonPath: selected });
@@ -213,15 +213,22 @@ export default function GCPSetup() {
       <div
         style={{
           display: "flex",
+          flexWrap: "wrap",
           alignItems: "flex-start",
-          gap: "var(--sp-4)",
+          gap: "var(--sp-3) var(--sp-4)",
           minHeight: 56,
           padding: "var(--sp-2) 0",
           borderBottom: "1px solid var(--border-faint)",
         }}
       >
         <div
-          style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}
+          style={{
+            flex: "1 1 280px",
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
         >
           <div
             style={{
@@ -230,7 +237,7 @@ export default function GCPSetup() {
               color: "var(--text-primary)",
             }}
           >
-            Service Account JSON
+            Service account key
           </div>
           <div
             style={{
@@ -239,13 +246,15 @@ export default function GCPSetup() {
               color: "var(--text-secondary)",
             }}
           >
-            Original path to the service-account key. popo never copies the
-            JSON; moving or deleting it pauses transcription and AI formatting.
+            PoPo reads your key from this path and never copies it. Moving
+            or deleting the file pauses transcription and AI formatting.
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <input
             type="text"
+            data-popo-input
+            aria-label="Service account key"
             placeholder="C:\path\to\popo-sa.json"
             value={gcp.serviceAccountJsonPath ?? ""}
             onChange={(e) =>
@@ -305,11 +314,13 @@ export default function GCPSetup() {
               marginTop: 2,
             }}
           >
-            Your GCP project identifier (lowercase, with hyphens).
+            Your Google Cloud project ID, in lowercase with hyphens.
           </div>
         </div>
         <input
           type="text"
+          data-popo-input
+          aria-label="Project ID"
           placeholder="popo-flow"
           value={gcp.projectId}
           onChange={(e) => updateGcp({ projectId: e.target.value })}
@@ -370,7 +381,8 @@ export default function GCPSetup() {
           variant="subtle"
           iconLeft={<Lightning size={14} weight="regular" />}
           onClick={handleTest}
-          disabled={testing || !hasCredentials}
+          disabled={!hasCredentials}
+          busy={testing}
         >
           {testing ? "Testing…" : "Test connection"}
         </Button>

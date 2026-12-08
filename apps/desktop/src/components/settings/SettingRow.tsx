@@ -75,7 +75,7 @@ export default function SettingRow({
           >
             {label}
           </span>
-          {hint && <InfoHint text={hint} />}
+          {hint && <InfoHint text={hint} about={label} />}
         </div>
         {description && (
           <div

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { AnimatePresence } from "framer-motion";
 import { Outlet } from "react-router-dom";
 import Sidebar from "./Sidebar";
@@ -102,19 +102,39 @@ export default function AppShell() {
   // for the IPC-based bridge.
   useCrossWebviewSync();
 
+  // While the setup assistant covers the window, everything behind it
+  // leaves the tab order and the accessibility tree (`inert`). React 18
+  // passes the attribute through as a string.
+  const behindSetup = (showFirstRun ? { inert: "" } : {}) as object;
+
   return (
     <div
       style={{
         display: "flex",
-        width: "100vw",
-        height: "100vh",
+        width: "100%",
+        height: "100%",
         overflow: "hidden",
+        position: "relative", // anchors the window controls
         background: "var(--bg-void)", // absorbs the sidebar bg behind everything
       }}
     >
-      <Sidebar />
+      {/* First stop for Tab: past the eight sidebar links to the page
+          (WCAG 2.4.1). Hidden until it has keyboard focus. */}
+      <a
+        {...behindSetup}
+        href="#main"
+        className="popo-skip-link"
+        onClick={skipToContent}
+      >
+        Skip to content
+      </a>
 
-      <main
+      <div {...behindSetup} style={{ display: "flex", flexShrink: 0 }}>
+        <Sidebar />
+      </div>
+
+      <div
+        {...behindSetup}
         style={{
           flex: 1,
           position: "relative",
@@ -123,9 +143,8 @@ export default function AppShell() {
         }}
       >
         {/*
-          Drag region: the 40px top strip above the content panel. Window
-          controls sit above it (zIndex) with drag-region="false" to stay
-          clickable.
+          Drag region: the 40px top strip above the content panel. The
+          window controls (rendered last, at the root) sit above it.
         */}
         <div
           data-tauri-drag-region
@@ -140,10 +159,11 @@ export default function AppShell() {
           aria-hidden
         />
 
-        <WindowControls />
-
-        {/* Content panel: flush with the right and bottom window edges. */}
-        <div
+        {/* Content panel: flush with the right and bottom window edges.
+            The page's landmark, so the window controls stay outside it. */}
+        <main
+          id="main"
+          tabIndex={-1}
           style={{
             position: "absolute",
             top: 40,
@@ -155,14 +175,19 @@ export default function AppShell() {
             borderLeft: "1px solid var(--border-subtle)",
             borderTopLeftRadius: "var(--radius-card)",
             overflow: "hidden",
+            outline: "none",
           }}
         >
           {/* Page scroll container. Instant page swap, see top-of-file note. */}
           <div style={{ position: "absolute", inset: 0, overflow: "auto" }}>
             <Outlet />
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
+
+      {/* Window controls (z-index 200). While the setup assistant is open
+          it draws them itself, inside its dialog and focus trap. */}
+      {!showFirstRun && <WindowControls />}
 
       {/* First-run setup assistant — covers the entire main window on
           fresh installs. Dismissed by Skip setup or Finish. */}
@@ -176,4 +201,17 @@ export default function AppShell() {
       </AnimatePresence>
     </div>
   );
+}
+
+/** Moves focus to the page heading (or the page itself) without changing the URL. */
+function skipToContent(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  const main = document.getElementById("main");
+  const heading = main?.querySelector<HTMLElement>("h1");
+  if (heading) {
+    heading.setAttribute("tabindex", "-1");
+    heading.focus();
+  } else {
+    main?.focus();
+  }
 }

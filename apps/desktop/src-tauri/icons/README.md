@@ -13,7 +13,7 @@ The script draws the mark from its grid in `apps/setup/src/logo.rs` on a dark ti
 | File | Used by |
 | --- | --- |
 | `icon.ico` (16 to 256 px) | `popo.exe`, the tray, the NSIS installer, `apps/setup` (PoPo Setup and PoPo Uninstall) |
-| `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` | `bundle.icon` in `tauri.conf.json` |
+| `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico` | `bundle.icon` in `tauri.conf.json` |
 | `msix/<size>.png` | `scripts/build-msix.ps1`: Store tiles, StoreLogo and the taskbar target sizes |
 
 The same script also writes the Partner Center logo (`docs/assets/store/logo-300.png`), the icon on the Google sign-in page (`assets/oauth/popo-icon.svg`) and the bare mark used inside the app (`apps/desktop/public/popo-mark.svg`).

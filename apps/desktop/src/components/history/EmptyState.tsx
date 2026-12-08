@@ -1,4 +1,5 @@
 import DotMatrix from "../pill/DotMatrix";
+import { useSettingsStore } from "../../store/settingsStore";
 
 /**
  * EmptyState — shown when the History list has no sessions at all.
@@ -19,11 +20,14 @@ export interface EmptyStateProps {
   headline?: string;
   /** Secondary instructional line. */
   subline?: React.ReactNode;
+  /** One next action under the text, such as Clear filters. */
+  action?: React.ReactNode;
 }
 
 export default function EmptyState({
   headline = "No sessions yet",
   subline,
+  action,
 }: EmptyStateProps) {
   return (
     <div
@@ -38,7 +42,11 @@ export default function EmptyState({
         minHeight: 280,
       }}
     >
-      <DotMatrix size={28} tone="ghost" />
+      {/* Decoration here, not a loader: hidden so it is not announced as
+          "Loading". */}
+      <div aria-hidden="true">
+        <DotMatrix size={28} tone="ghost" />
+      </div>
       <div
         style={{
           marginTop: "var(--sp-4)",
@@ -63,6 +71,7 @@ export default function EmptyState({
           {subline}
         </div>
       )}
+      {action && <div style={{ marginTop: "var(--sp-2)" }}>{action}</div>}
     </div>
   );
 }
@@ -73,9 +82,21 @@ export default function EmptyState({
  * so it's easy to import both pieces together.
  */
 export function StartHintSubline() {
+  // The user's own shortcut, not the default one.
+  const hotkey = useSettingsStore((s) => s.settings.hotkey);
+  const toggle = useSettingsStore((s) => s.settings.recordingMode) === "toggle";
+  const keys = (hotkey || "Ctrl+Shift+Space").split("+").filter(Boolean);
   return (
     <span>
-      Hold <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd> + <Kbd>Space</Kbd> anywhere to start
+      {toggle ? "Press " : "Hold "}
+      {keys.map((key, i) => (
+        <span key={`${key}-${i}`}>
+          {i > 0 && " + "}
+          <Kbd>{key}</Kbd>
+        </span>
+      ))}{" "}
+      {/* Toggle mode records until the second press. */}
+      {toggle ? "in any app to start dictating, and again to paste" : "in any app to start dictating"}
     </span>
   );
 }

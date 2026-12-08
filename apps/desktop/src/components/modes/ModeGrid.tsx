@@ -50,7 +50,7 @@ export default function ModeGrid({
       style={{
         marginTop: "var(--sp-6)",
         display: "grid",
-        gridTemplateColumns: "repeat(2, 1fr)",
+        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
         gap: "var(--sp-4)",
       }}
     >
@@ -63,10 +63,10 @@ export default function ModeGrid({
             animate="animate"
             exit="exit"
             layout
-            style={{ display: "flex" }}
+            style={{ display: "flex", minWidth: 0 }}
           >
-            <div style={{ flex: 1, display: "flex" }}>
-              <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, minWidth: 0, display: "flex" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <ModeCard
                   mode={mode}
                   onEdit={() => onEdit(mode)}

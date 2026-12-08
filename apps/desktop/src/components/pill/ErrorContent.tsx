@@ -46,7 +46,7 @@ export default function ErrorContent() {
         size={12}
         weight="regular"
         color="var(--accent-error)"
-        aria-label="popo encountered an error"
+        aria-label="Dictation failed"
       />
     </div>
   );

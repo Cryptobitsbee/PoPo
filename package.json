@@ -1,7 +1,7 @@
 {
   "name": "popo",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "PoPo — Windows system-level AI voice dictation",
   "packageManager": "pnpm@9.12.0",
   "scripts": {

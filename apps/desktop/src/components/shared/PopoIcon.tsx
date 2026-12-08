@@ -42,7 +42,7 @@ export default function PopoIcon({ size = 64 }: PopoIconProps) {
   return (
     <div
       role="img"
-      aria-label="popo"
+      aria-label="PoPo"
       style={{
         position: "relative",
         width: size,

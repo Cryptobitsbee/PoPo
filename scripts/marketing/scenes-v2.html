@@ -82,27 +82,48 @@
     box-shadow: 0 0 0 1px var(--hair), var(--shadow);
   }
 
-  /* PoPo waveform bars: rounded tops, flat bottoms, faded edges. */
+  /* PoPo waveform, as WaveformCanvas draws it: fixed bars that grow up
+     and down from the centre line, fully rounded, both ends faded. */
   .bars {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
     -webkit-mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
     mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
   }
   .bars span { display: block; flex-shrink: 0; background: currentColor; }
 
-  /* The PoPo pill: near-black capsule with light bars. */
+  /* The PoPo pill while recording (PillOverlay, 132x40) and the mode
+     label above it (ModeChip). Sizes are set per scene by pill(). */
+  .pillbox { flex-shrink: 0; }
+  .pill, .pill-mode {
+    border-style: solid;
+    border-color: rgba(237, 235, 230, 0.07);
+    border-radius: 9999px;
+    background: rgba(8, 8, 8, 0.93);
+  }
   .pill {
-    position: absolute;
     display: flex;
     align-items: center;
-    gap: 34px;
-    border-radius: 9999px;
-    background: #0b0b0a;
+    justify-content: center;
     color: #edebe6;
-    box-shadow: 0 0 0 1.5px rgba(237, 235, 230, 0.09), 0 24px 60px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
   }
-  .pill .quote { font: 400 36px/1 var(--sans); color: #edebe6; white-space: nowrap; }
+  .pill-mode {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--pixel);
+    font-weight: 500;
+    line-height: 1;
+    color: #9a978c;
+    white-space: nowrap;
+  }
+  /* What was said, next to the pill. */
+  .said { font: 400 36px/1.2 var(--sans); white-space: nowrap; }
 
   /* App tag chip, as in the History list. */
   .chip {
@@ -171,24 +192,55 @@
   const params = new URLSearchParams(location.search);
   const scene = params.get("scene") || "cover";
 
-  // Speech-like bar heights (0..1), repeated as needed.
-  const VOICE = [0.1, 0.18, 0.35, 0.6, 0.85, 1, 0.7, 0.9, 0.55, 1, 0.8, 0.45, 0.65, 0.3, 0.5, 0.75,
-    0.95, 0.6, 0.4, 0.7, 0.85, 0.5, 0.3, 0.55, 0.9, 0.65, 0.35, 0.2, 0.45, 0.7];
-  function bars(count, w, gap, max, min = 0.12) {
-    const spans = Array.from({ length: count }, (_, i) => {
-      const h = Math.max(min, VOICE[i % VOICE.length]) * max;
-      return `<span style="width:${w}px;height:${h.toFixed(1)}px;border-radius:${w / 2}px ${w / 2}px 0 0"></span>`;
-    }).join("");
-    return `<div class="bars" style="gap:${gap}px;height:${max}px">${spans}</div>`;
+  // Per-bar levels (0..1) while someone talks. In the app each bar is its
+  // own frequency band (audio/processor.rs) with the voice's core bands in
+  // the middle, so the row is highest there and uneven between neighbours.
+  // The bars stay in place; nothing scrolls.
+  const BANDS = [0.34, 0.7, 0.46, 0.9, 0.62, 0.82, 0.4, 1, 0.86, 0.52, 0.96, 0.58, 0.76, 0.36, 0.66, 0.3];
+  function level(i, count) {
+    const mid = (count - 1) / 2;
+    const d = mid ? (i - mid) / mid : 0;
+    // Rows wider than the pill get a fixed pseudo-random value per bar,
+    // so the pattern doesn't repeat every 16 bars.
+    const v = count <= BANDS.length
+      ? BANDS[i]
+      : 0.22 + 0.78 * ((((Math.sin(i * 12.9898 + 78.233) * 43758.5453) % 1) + 1) % 1);
+    return (1 - 0.35 * d * d) * v;
   }
 
-  /** Black pill with bars and an optional spoken quote. */
-  function pill({ left, top, height = 112, quote = "", count = 16, padX = 46, center = false }) {
-    const style = center
-      ? `top:${top}px;height:${height}px;left:50%;transform:translateX(-50%);padding:0 ${padX}px`
-      : `left:${left}px;top:${top}px;height:${height}px;padding:0 ${padX}px`;
-    const q = quote ? `<span class="quote">&ldquo;${quote}&rdquo;</span>` : "";
-    return `<div class="pill" style="${style}">${bars(count, 6, 4, Math.round(height * 0.42))}${q}</div>`;
+  /** A waveform row as WaveformCanvas draws it: `count` bars `w` wide with
+   *  `gap` between, mirrored about the centre line, fully rounded, from a
+   *  dot (height = w) up to `max`, faded at both ends. */
+  function bars(count, w, gap, max) {
+    const spans = Array.from({ length: count }, (_, i) => {
+      const h = w + level(i, count) * (max - w);
+      return `<span style="width:${w}px;height:${h.toFixed(2)}px;border-radius:${w / 2}px"></span>`;
+    }).join("");
+    const width = count * w + (count - 1) * gap;
+    return `<div class="bars" style="gap:${gap}px;width:${width.toFixed(2)}px;height:${max}px">${spans}</div>`;
+  }
+
+  /** Decorative row wider than the pill, in the app's proportions (gap =
+   *  bar width, max height = 26/3 bar widths): as many bars as fit in
+   *  `width`, `height` tall. */
+  function wideBars(width, height) {
+    const w = (height * 3) / 26;
+    return bars(Math.floor((width + w) / (2 * w)), w, w, height);
+  }
+
+  /** The PoPo pill while recording, scaled from the app's 132x40 to
+   *  `height` px tall: 16 bars 3px wide with 3px gaps, at most 26px.
+   *  `mode` adds the mode label above it (ModeChip: 20px tall, 8px above
+   *  the pill, as in PillPage). `style` places the pill; the label hangs
+   *  above it. */
+  function pill({ height = 112, mode = "", style = "" }) {
+    const k = height / 40;
+    const px = (n) => `${+(n * k).toFixed(2)}px`;
+    const glass = `border-width:${px(1)};-webkit-backdrop-filter:blur(${px(20)});backdrop-filter:blur(${px(20)})`;
+    const label = mode
+      ? `<span class="pill-mode" style="bottom:calc(100% + ${px(8)});height:${px(20)};padding:0 ${px(9)};font-size:${px(11)};${glass}">${mode}</span>`
+      : "";
+    return `<div class="pillbox" style="position:relative;width:${px(132)};height:${px(40)};${style}">${label}<div class="pill" style="width:100%;height:100%;${glass}">${bars(16, 3 * k, 3 * k, 26 * k)}</div></div>`;
   }
 
   /** Dot arrow pointing right, in the PoPo dot style. */
@@ -233,7 +285,7 @@
         </p>
 
         <div class="card" style="left:880px;top:318px;width:920px;height:286px;background:#141312;color:#edebe6;padding:46px 52px;border-radius:40px">
-          <div style="color:#edebe6">${bars(58, 8, 6, 76)}</div>
+          <div style="color:#edebe6">${wideBars(816, 76)}</div>
           <div style="margin-top:34px;font:400 38px/1.3 var(--sans);color:#b6b2a7">
             <span class="strike" style="color:#5f5c55">um so</span> can we move the review to
             <span class="strike" style="color:#5f5c55">thursday, sorry,</span> friday
@@ -281,7 +333,7 @@
             <div>3. Pick a launch date</div>
           </div>
         </div>
-        <div class="pill" style="left:50%;top:494px;transform:translateX(-50%);height:108px;padding:0 64px">${bars(16, 7, 5, 46)}</div>
+        ${pill({ height: 108, mode: "Auto", style: "position:absolute;left:50%;top:494px;transform:translateX(-50%)" })}
       `,
     },
 
@@ -290,7 +342,10 @@
       theme: "light",
       html: () => `
         ${head("A mode for every app", "Casual for chat, Professional for docs, Code for your editor. Each mode can switch on by itself in the apps you pick.")}
-        ${pill({ top: 462, quote: "tell the team the build passed and we ship at five", center: true })}
+        <div class="abs" style="left:0;right:0;top:488px;display:flex;justify-content:center;align-items:center;gap:40px">
+          ${pill({ height: 100, mode: "Auto" })}
+          <span class="said">&ldquo;tell the team the build passed and we ship at five&rdquo;</span>
+        </div>
         ${[
           ["Casual", "Slack", "slack", `<span style="font:400 38px/1.45 var(--sans)">Build passed, we ship at 5!</span>`],
           ["Professional", "Word", "word", `<span style="font:400 38px/1.45 var(--sans)">The build has passed. We will ship at 5 PM.</span>`],
@@ -321,7 +376,10 @@
       theme: "light",
       html: () => `
         ${head("Shortcuts you can say", "Say “my address” and the whole address is typed. Add names and terms so they're always spelled right.")}
-        ${pill({ left: 150, top: 556, quote: "my address", padX: 50 })}
+        <div class="abs" style="left:150px;top:568px;display:flex;align-items:center;gap:30px">
+          ${pill({ height: 88 })}
+          <span class="said">&ldquo;my address&rdquo;</span>
+        </div>
         ${arrow(752, 563, "#1c1b19")}
         <div class="card" style="left:900px;top:510px;width:870px;height:206px;padding:0 54px;display:flex;align-items:center;font:500 42px/1.4 var(--sans)">
           <div>4th Floor, 12 Residency Road,<br>Bengaluru 560025<span class="caret"></span></div>
@@ -336,7 +394,7 @@
     history: {
       theme: "dark",
       html: () => `
-        ${head("Find anything you said", "Every dictation is saved with the app it went to. Search it, copy it, or play it back.")}
+        ${head("Find anything you said", "Every dictation is saved with the app it went to. Search it, copy it, or play back its recording if you keep audio.")}
         ${crop("history", 150, 50, 1010, 520, 1.3, 304, 464)}
       `,
     },
@@ -368,7 +426,7 @@
           Voice typing for Windows.<br>Free and open source.
         </p>
         <div class="card" style="left:660px;top:92px;width:560px;height:200px;background:#141312;color:#edebe6;padding:30px 34px;border-radius:28px">
-          <div>${bars(40, 5, 4, 48)}</div>
+          <div>${wideBars(356, 48)}</div>
           <div style="margin-top:22px;font:400 25px/1.35 var(--sans);color:#b6b2a7">
             <span class="strike" style="color:#5f5c55">um so</span> can we move the review to
             <span class="strike" style="color:#5f5c55">thursday, sorry,</span> friday

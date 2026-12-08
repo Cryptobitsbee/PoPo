@@ -1,4 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowRight,
@@ -12,6 +19,7 @@ import {
 import Modal from "../shared/Modal";
 import Button from "../shared/Button";
 import Input from "../shared/Input";
+import FieldError from "../shared/FieldError";
 import { useSettingsStore, rustLanguageCode } from "../../store/settingsStore";
 
 /**
@@ -54,6 +62,12 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
     "idle" | "testing" | "ok" | "failed"
   >("idle");
   const [testNote, setTestNote] = useState<string | null>(null);
+  // Next on the key step is checked on click, not disabled until both
+  // fields are filled: the empty ones say what they need and the first
+  // takes focus.
+  const [keyTried, setKeyTried] = useState(false);
+  const pathRef = useRef<HTMLInputElement>(null);
+  const projectRef = useRef<HTMLInputElement>(null);
 
   // Reset on open — pre-fill with latest stored values.
   useEffect(() => {
@@ -63,6 +77,7 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
     setProjectId(gcp.projectId);
     setTestState("idle");
     setTestNote(null);
+    setKeyTried(false);
   }, [open, gcp.serviceAccountJsonPath, gcp.projectId]);
 
   const canProceedFromStep3 =
@@ -71,7 +86,12 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
   const handleBack = () => setStep((s) => Math.max(0, s - 1));
 
   const handleNext = async () => {
-    if (step === 3 && !canProceedFromStep3) return;
+    if (step === 3 && !canProceedFromStep3) {
+      setKeyTried(true);
+      // After the errors render, so the field is read with its message.
+      requestAnimationFrame(() => (path?.trim() ? projectRef : pathRef).current?.focus());
+      return;
+    }
     if (step === TOTAL_STEPS - 1) {
       // Finish: push to Rust (auth cache), then commit to
       // frontend store, then close.
@@ -166,7 +186,7 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
   }, [open, step, path, projectId, canProceedFromStep3]);
 
   return (
-    <Modal open={open} onClose={onClose} width={560} label="GCP setup wizard">
+    <Modal open={open} onClose={onClose} width={560} label="Google Cloud setup">
       {/* Header */}
       <div
         style={{
@@ -202,6 +222,10 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
             projectId={projectId}
             onPathChange={setPath}
             onProjectIdChange={setProjectId}
+            pathMissing={keyTried && !path?.trim()}
+            projectMissing={keyTried && !projectId.trim()}
+            pathRef={pathRef}
+            projectRef={projectRef}
           />
         )}
         {step === 4 && (
@@ -240,7 +264,6 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
           <Button
             variant="primary"
             onClick={handleNext}
-            disabled={step === 3 && !canProceedFromStep3}
             iconRight={
               step === TOTAL_STEPS - 1 ? (
                 <Check size={14} weight="regular" />
@@ -289,8 +312,8 @@ function StepIndicator({ current, total }: { current: number; total: number }) {
 function IntroStep() {
   return (
     <StepBody
-      title="Why connect GCP?"
-      description="popo transcribes through Gemini 3.5 Transcribe Live on Vertex AI. You pay Google directly — popo itself is free. Takes about three minutes."
+      title="Why connect Google Cloud?"
+      description="PoPo transcribes through Gemini 3.5 Transcribe Live on Vertex AI. You pay Google directly — PoPo itself is free. Takes about three minutes."
     >
       <div
         style={{
@@ -309,7 +332,7 @@ function IntroStep() {
           value="A Google account with billing enabled and a GCP project you can manage."
         />
         <Fact
-          label="What popo stores"
+          label="What PoPo stores"
           value="Only a path to your service-account JSON on your machine. The key never leaves your device."
         />
       </div>
@@ -323,11 +346,11 @@ function ProjectStep() {
   return (
     <StepBody
       title="Create a project and enable the API"
-      description="Pick or create a project in the GCP console, then turn on the Vertex AI API."
+      description="Pick or create a project in the Google Cloud console, then turn on the Vertex AI API."
     >
       <ol style={olStyle}>
         <Instruction>
-          Open the <strong>GCP console</strong>:
+          Open the <strong>Google Cloud console</strong>:
           <OpenLink url="https://console.cloud.google.com/projectcreate">
             Create project
           </OpenLink>
@@ -353,7 +376,7 @@ function ServiceAccountStep() {
   return (
     <StepBody
       title="Create a service account"
-      description="popo uses a service-account JSON key (no browser login loop, no OAuth dance)."
+      description="PoPo signs in with a service-account key file, so you never sign in through a browser."
     >
       <ol style={olStyle}>
         <Instruction>
@@ -401,13 +424,24 @@ function KeyStep({
   projectId,
   onPathChange,
   onProjectIdChange,
+  pathMissing,
+  projectMissing,
+  pathRef,
+  projectRef,
 }: {
   path: string | null;
   projectId: string;
   onPathChange: (p: string | null) => void;
   onProjectIdChange: (p: string) => void;
+  /** Next was pressed with this field empty. */
+  pathMissing: boolean;
+  projectMissing: boolean;
+  pathRef: RefObject<HTMLInputElement>;
+  projectRef: RefObject<HTMLInputElement>;
 }) {
   const [picking, setPicking] = useState(false);
+  const pathErrorId = useId();
+  const projectErrorId = useId();
 
   const handleBrowse = async () => {
     setPicking(true);
@@ -416,7 +450,7 @@ function KeyStep({
       const selected = await open({
         multiple: false,
         filters: [{ name: "JSON key", extensions: ["json"] }],
-        title: "Select GCP service account key",
+        title: "Select your service account key",
       });
       if (typeof selected === "string") {
         onPathChange(selected);
@@ -430,7 +464,7 @@ function KeyStep({
 
   return (
     <StepBody
-      title="Point popo to your key"
+      title="Point PoPo to your key"
       description="Select the JSON file you downloaded and enter your project ID."
     >
       <div
@@ -442,13 +476,17 @@ function KeyStep({
         }}
       >
         <Field
-          label="Service account JSON"
-          description="popo stores only the file path. The key stays on your disk."
+          label="Service account key"
+          description="PoPo stores only the file path. The key stays on your disk."
         >
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <Input
+                ref={pathRef}
                 monospace
+                aria-label="Service account key"
+                aria-invalid={pathMissing || undefined}
+                aria-describedby={pathMissing ? pathErrorId : undefined}
                 value={path ?? ""}
                 onChange={(e) => onPathChange(e.target.value || null)}
                 placeholder="C:\Users\you\Downloads\key.json"
@@ -459,25 +497,37 @@ function KeyStep({
               variant="subtle"
               iconLeft={<FolderOpen size={14} weight="regular" />}
               onClick={handleBrowse}
-              disabled={picking}
+              busy={picking}
             >
               {picking ? "Picking…" : "Browse"}
             </Button>
           </div>
+          {pathMissing && (
+            <FieldError id={pathErrorId}>
+              Choose the JSON key file, or paste its path.
+            </FieldError>
+          )}
         </Field>
 
         <Field
           label="Project ID"
-          description="Lowercase letters, digits, hyphens (e.g. popo-dictation-1234)."
+          description="Lowercase letters, digits and hyphens, for example popo-dictation-1234."
         >
           <Input
+            ref={projectRef}
             monospace
+            aria-label="Project ID"
+            aria-invalid={projectMissing || undefined}
+            aria-describedby={projectMissing ? projectErrorId : undefined}
             value={projectId}
             onChange={(e) => onProjectIdChange(e.target.value)}
             placeholder="my-gcp-project"
             spellCheck={false}
             autoComplete="off"
           />
+          {projectMissing && (
+            <FieldError id={projectErrorId}>Enter your project ID.</FieldError>
+          )}
         </Field>
       </div>
     </StepBody>
@@ -500,7 +550,7 @@ function TestStep({
   return (
     <StepBody
       title="Verify your setup"
-      description="popo checks the inputs look valid. A real API ping happens once the Rust backend is wired."
+      description="PoPo signs in to Google Cloud with your key to check that it works."
     >
       <div
         style={{
@@ -606,7 +656,7 @@ function Fact({ label, value }: { label: string; value: string }) {
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "120px 1fr",
+        gridTemplateColumns: "120px minmax(0, 1fr)",
         gap: "var(--sp-3)",
         alignItems: "baseline",
       }}
@@ -706,7 +756,7 @@ function Summary({
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "120px 1fr",
+        gridTemplateColumns: "120px minmax(0, 1fr)",
         gap: "var(--sp-3)",
         alignItems: "baseline",
       }}
@@ -731,9 +781,9 @@ function Summary({
             : "var(--font-pixel-line)",
           fontSize: "var(--text-xs)",
           color: "var(--text-primary)",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
+          // A key path is checked character by character, so it wraps
+          // in full rather than being cut off.
+          overflowWrap: "anywhere",
         }}
         title={value}
       >

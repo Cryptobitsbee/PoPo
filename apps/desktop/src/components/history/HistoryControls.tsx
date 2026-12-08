@@ -55,8 +55,10 @@ export default function HistoryControls({
         gap: "var(--sp-3)",
       }}
     >
-      {/* Left: session count */}
+      {/* Left: session count. A status region, so the count after each
+          keystroke or filter change is read out politely. */}
       <span
+        role="status"
         style={{
           fontFamily: "var(--font-pixel-grid)",
           fontSize: "var(--text-xs)",
@@ -68,7 +70,7 @@ export default function HistoryControls({
         {showingFiltered
           ? `${filteredCount} of ${totalCount} sessions`
           : moreAvailable
-            ? `Latest ${totalCount} sessions`
+            ? `${totalCount} sessions loaded`
             : `${totalCount} ${totalCount === 1 ? "session" : "sessions"}`}
       </span>
 
@@ -83,6 +85,7 @@ export default function HistoryControls({
         }}
       >
         <label
+          data-popo-field
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -103,10 +106,12 @@ export default function HistoryControls({
             size={14}
             weight="regular"
             color="var(--text-ghost)"
+            aria-hidden="true"
             style={{ flexShrink: 0 }}
           />
           <input
             type="search"
+            aria-label="Search transcripts"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder="Search transcripts…"

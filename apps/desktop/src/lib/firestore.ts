@@ -142,20 +142,30 @@ export function subscribeToSessions(
 /**
  * Save an edited transcript. A merge, so fields this client does not
  * write (the audio link of an older recording, an upload finishing now)
- * stay. `_serverCreatedAt` is set because the rules require it and
- * sessions from older builds lack it.
+ * stay, and so does the session's `_serverCreatedAt`. The rules require
+ * that field, and sessions from older builds lack it: pass
+ * `addServerCreatedAt` for those (`lacksServerCreatedAt`).
  */
 export async function saveSessionEdit(
   uid: string,
   id: string,
   edit: Pick<Session, "rawTranscript" | "formattedTranscript">,
+  addServerCreatedAt: boolean,
 ): Promise<void> {
   if (!db) return;
   await setDoc(
     doc(sessionsCol(uid), id),
-    { ...edit, _serverCreatedAt: serverTimestamp() },
+    addServerCreatedAt ? { ...edit, _serverCreatedAt: serverTimestamp() } : edit,
     { merge: true },
   );
+}
+
+/**
+ * True when a session read from Firestore has no `_serverCreatedAt`
+ * (written by a build from before the field existed).
+ */
+export function lacksServerCreatedAt(session: Session): boolean {
+  return !(session as { _serverCreatedAt?: unknown })._serverCreatedAt;
 }
 
 /** Every session of the account, newest first, read in pages (lib/allSessions). */

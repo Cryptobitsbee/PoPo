@@ -8,7 +8,6 @@ import {
 import type { RecoveryItem, RecoveryReason } from "@popo/shared-types";
 import Button from "../shared/Button";
 import ConfirmDialog from "../shared/ConfirmDialog";
-import DotMatrix from "../pill/DotMatrix";
 import type { RecoveryActivity } from "../../hooks/useRecovery";
 import { formatDuration, relativeTime } from "../../lib/time-format";
 
@@ -144,7 +143,7 @@ export default function RecoveryBanner({
         onCancel={() => setConfirmId(null)}
         title="Discard recording?"
         description="The saved audio will be permanently deleted without being transcribed. This can't be undone."
-        confirmLabel="Discard"
+        confirmLabel="Discard recording"
         tone="destructive"
       />
     </section>
@@ -202,6 +201,7 @@ function Row({
               overflow: "hidden",
               textOverflow: "ellipsis",
             }}
+            title={meta.join(" · ")}
           >
             {meta.join("  ·  ")}
           </div>
@@ -210,20 +210,19 @@ function Row({
         {canTranscribe && (
           <Button
             variant="subtle"
-            disabled={busy}
+            // The one running keeps focus and says so; the rest of the
+            // row is unavailable until it settles.
+            busy={activity === "transcribing"}
+            disabled={busy && activity !== "transcribing"}
             onClick={onRecover}
-            iconLeft={
-              activity === "transcribing" ? (
-                <DotMatrix size={12} tone="secondary" />
-              ) : undefined
-            }
           >
             Transcribe
           </Button>
         )}
         <Button
           variant="ghost"
-          disabled={busy}
+          busy={activity === "discarding"}
+          disabled={busy && activity !== "discarding"}
           onClick={onDiscard}
           aria-label="Discard recording"
           iconLeft={<Trash size={14} weight="regular" />}

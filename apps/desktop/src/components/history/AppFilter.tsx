@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AppWindow, X, Check } from "@phosphor-icons/react";
+import { useDropdownKeyboard } from "../../hooks/useDropdownKeyboard";
+import { popoverMotion } from "../../lib/motion";
 
 /**
  * AppFilter — popover chip for filtering History by the target app
@@ -44,6 +46,12 @@ export default function AppFilter({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const { onPopoverKeyDown, onTriggerKeyDown } = useDropdownKeyboard({
+    open,
+    setOpen,
+    triggerRef,
+    popoverRef: popRef,
+  });
 
   const selectedOption = value
     ? (options.find((o) => o.name === value) ?? null)
@@ -89,8 +97,11 @@ export default function AppFilter({
       <button
         ref={triggerRef}
         type="button"
-        aria-label="Filter by app"
+        aria-label={value ? `Filter by app: ${value}` : "Filter by apps"}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={onTriggerKeyDown}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -140,13 +151,9 @@ export default function AppFilter({
               {selectedOption?.name ?? "App"}
             </span>
             <span
-              role="button"
-              aria-label="Clear app filter"
-              tabIndex={0}
+              aria-hidden="true"
+              title="Clear app filter"
               onClick={clear}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") clear();
-              }}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -182,13 +189,10 @@ export default function AppFilter({
         {open && (
           <motion.div
             ref={popRef}
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{
-              duration: 0.16,
-              ease: [0.22, 1, 0.36, 1] as const,
-            }}
+            role="listbox"
+            aria-label="Filter by app"
+            onKeyDown={onPopoverKeyDown}
+            {...popoverMotion}
             style={{
               position: "absolute",
               top: "calc(100% + 6px)",
@@ -197,6 +201,8 @@ export default function AppFilter({
               minWidth: 240,
               maxHeight: 360,
               overflowY: "auto",
+              overscrollBehavior: "contain",
+              transformOrigin: "top right",
               padding: 4,
               background: "var(--bg-elevated)",
               border: "1px solid var(--border-default)",
@@ -351,6 +357,8 @@ function Row({
   return (
     <button
       type="button"
+      role="option"
+      aria-selected={active}
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}

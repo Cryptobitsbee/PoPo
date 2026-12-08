@@ -13,7 +13,12 @@ import { useVocabularyCandidatesStore } from "../../store/vocabularyCandidatesSt
 import { useAppIconsStore } from "../../store/appIconsStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { deleteAllCloudUserData } from "../../lib/cloudDeletion";
-import { useSyncLogStore, trackSync } from "../../store/syncLogStore";
+import { keepHeldSessionsLocal } from "../../hooks/useSessionSave";
+import {
+  drainCloudWrites,
+  trackSync,
+  useSyncLogStore,
+} from "../../store/syncLogStore";
 import Button from "../shared/Button";
 import ConfirmDialog from "../shared/ConfirmDialog";
 
@@ -29,7 +34,8 @@ import ConfirmDialog from "../shared/ConfirmDialog";
  *   0. Ask for a fresh Google sign-in. Firebase refuses to delete an
  *      account whose sign-in is old, and before this check that refusal
  *      came after the data was already deleted.
- *   1. Pause syncing, so nothing deleted is written back.
+ *   1. Pause syncing, so nothing deleted is written back, and wait for
+ *      the cloud writes already on their way (store/syncLogStore).
  *   2. Delete every Firestore doc across all user sub-collections.
  *   3. Clear local Rust state (recordings, local sessions, runtime caches).
  *   4. Reset all Zustand stores, the pending-change record and
@@ -40,6 +46,14 @@ import ConfirmDialog from "../shared/ConfirmDialog";
  * Errors surface inline. A failure before step 3 leaves this PC's data
  * untouched so the user can retry; Firestore delete is idempotent.
  */
+const PLURAL = new Intl.PluralRules("en");
+const NUMBER = new Intl.NumberFormat();
+
+/** "1 mode", "3 modes". */
+function count(n: number, one: string, other: string): string {
+  return `${NUMBER.format(n)} ${PLURAL.select(n) === "one" ? one : other}`;
+}
+
 export default function AccountDangerZone() {
   const user = useAuthStore((s) => s.user);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -60,14 +74,31 @@ export default function AccountDangerZone() {
       // 0. Fresh sign-in (opens the browser).
       await reauthenticateWithGoogle();
       setDeleting(true);
+
+      // No new cloud write starts from here (trackSync refuses them).
+      // One already on its way could land after the deletion and bring
+      // data back, so wait for those first.
+      if (!(await drainCloudWrites(20_000))) {
+        throw new Error(
+          "Some changes are still being sent to the cloud. Check your connection and try again.",
+        );
+      }
       stage = "cloud";
 
       // 1. Delete every currently-known remote document and recursively
       //    remove audio/{uid}/**. This queries Firestore directly rather
       //    than trusting the UI's 200-session cache.
-      await trackSync("delete", `users/${uid}/**`, () =>
-        deleteAllCloudUserData(uid),
+      await trackSync(
+        "delete",
+        `users/${uid}/**`,
+        () => deleteAllCloudUserData(uid),
+        { duringDeletion: true },
       );
+      // The cloud copy is gone. A dictation from the deleted account,
+      // finished during the deletion or still recording now, stays on
+      // this PC from here on, even if a step below fails: uploading it
+      // would put data back into the account, or into the next one.
+      keepHeldSessionsLocal();
 
       // 2. Wipe local Rust-owned data while authentication still exists.
       //    This removes WAVs, gcp.json, the DPAPI-protected Gemini key,
@@ -98,10 +129,13 @@ export default function AccountDangerZone() {
       try {
         await deleteUser(user);
       } catch {
+        const message =
+          "Your data is deleted, but Google kept the sign-in. You're signed out; sign in again and choose Delete everything to remove the account itself.";
         await signOut();
-        throw new Error(
-          "Your data is deleted, but Google kept the sign-in. You're signed out; sign in again and choose Delete everything to remove the account itself.",
-        );
+        // Signed out, this panel is gone; the signed-out views show the
+        // shared auth error instead.
+        useAuthStore.getState().setError(message);
+        throw new Error(message);
       }
 
       setConfirmOpen(false);
@@ -162,13 +196,14 @@ export default function AccountDangerZone() {
             color: "var(--text-secondary)",
           }}
         >
-          Permanently delete every popo record tied to your account: all
-          session transcripts + audio, your modes, snippets, dictionary
-          entries, app icons, and your popo account itself. This cannot be
-          undone.
+          Permanently delete everything PoPo keeps for your account: every
+          transcript and recording, your modes, snippets, dictionary entries
+          and app icons, and the account itself. This can't be undone.
         </p>
+        {/* An alert, so a failed deletion is read out when it appears. */}
         {error && (
           <p
+            role="alert"
             style={{
               margin: 0,
               fontFamily: "var(--font-pixel-line)",
@@ -199,22 +234,25 @@ export default function AccountDangerZone() {
         open={confirmOpen}
         onConfirm={handleConfirm}
         onCancel={() => setConfirmOpen(false)}
-        title="Delete your popo account + all data?"
+        title="Delete your PoPo account and all data?"
         description={
           <>
             This permanently removes:
             <ul style={{ margin: "8px 0", paddingLeft: 20 }}>
               <li>Every session in your history, with its recording</li>
-              <li>{useModesStore.getState().modes.length} mode(s)</li>
+              <li>{count(useModesStore.getState().modes.length, "mode", "modes")}</li>
               <li>
-                {useSnippetsStore.getState().snippets.length} snippet(s)
+                {count(useSnippetsStore.getState().snippets.length, "snippet", "snippets")}
               </li>
               <li>
-                {useDictionaryStore.getState().entries.length} dictionary
-                entries
+                {count(
+                  useDictionaryStore.getState().entries.length,
+                  "dictionary entry",
+                  "dictionary entries",
+                )}
               </li>
               <li>All locally-stored audio files</li>
-              <li>Your popo Google account link (you'll be signed out)</li>
+              <li>Your PoPo Google account link (you'll be signed out)</li>
             </ul>
             Google asks you to sign in once more to confirm.
             <br />

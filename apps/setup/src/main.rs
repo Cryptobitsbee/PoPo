@@ -4,7 +4,8 @@
 //   PoPo-Setup.exe              the Setup window (ui.rs)
 //   PoPo-Setup.exe /S           silent install for IT tools, no window and
 //                               PoPo is not started; exits with the
-//                               installer's code (0 on success)
+//                               installer's code (0 on success), or 6
+//                               while PoPo Setup or Uninstall is running
 //   PoPo-Setup.exe --demo       the window without installing anything,
 //   PoPo-Setup.exe --demo-fail  and its failure state, for design work
 //
@@ -48,12 +49,30 @@ fn main() {
                 std::process::exit(code);
             }
             // Run from a temp copy, so the install folder can be removed.
-            if uninstall::relocate_if_installed(&args) {
-                return;
+            match uninstall::relocate_if_installed(&args) {
+                uninstall::Relocation::NotNeeded => {}
+                uninstall::Relocation::Started => return,
+                uninstall::Relocation::Failed => {
+                    ui::show_message(uninstall::RELOCATION_FAILED);
+                    std::process::exit(7);
+                }
             }
         }
+        // A temp copy that stops here still removes its folder.
         let Some(_instance) = ui::single_instance(ui::Mode::Uninstall) else {
+            uninstall::schedule_self_cleanup();
             return;
+        };
+        let _operation = if demo_uninstall.is_none() {
+            match ui::operation_lock(true) {
+                Some(guard) => Some(guard),
+                None => {
+                    uninstall::schedule_self_cleanup();
+                    return;
+                }
+            }
+        } else {
+            None
         };
         let result = ui::run(ui::Mode::Uninstall, demo_uninstall);
         uninstall::schedule_self_cleanup();
@@ -67,6 +86,9 @@ fn main() {
         .iter()
         .any(|a| a == "/S" || a.eq_ignore_ascii_case("--silent"))
     {
+        let Some(_operation) = ui::operation_lock(false) else {
+            std::process::exit(6);
+        };
         let code = match install::run_installer(false) {
             Ok(()) => 0,
             Err(install::Failure::Exit(code)) => code,
@@ -84,6 +106,14 @@ fn main() {
 
     let Some(_instance) = ui::single_instance(ui::Mode::Install) else {
         return;
+    };
+    let _operation = if demo.is_none() {
+        match ui::operation_lock(true) {
+            Some(guard) => Some(guard),
+            None => return,
+        }
+    } else {
+        None
     };
     if ui::run(ui::Mode::Install, demo).is_err() {
         std::process::exit(5);

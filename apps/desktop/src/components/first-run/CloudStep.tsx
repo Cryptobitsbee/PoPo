@@ -1,21 +1,33 @@
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FolderOpen } from "@phosphor-icons/react";
+import { CaretDown, Check, FolderOpen } from "@phosphor-icons/react";
 import Button from "../shared/Button";
 import Input from "../shared/Input";
 import { useSettingsStore } from "../../store/settingsStore";
 import type { CloudConnection } from "./useCloudConnection";
-import { ExternalLink, Field, StatusLine, StepHeader } from "./setupParts";
+import {
+  ExternalLink,
+  Field,
+  StatusLine,
+  StepHeader,
+  fieldIds,
+} from "./setupParts";
 
 /**
- * Step 2: connect the user's Google Cloud project. The same two inputs
- * and checks as Settings → GCP setup (cmd_set_gcp_config, then
- * cmd_gcp_test_connection), with the console steps for getting a key
- * listed underneath instead of in a separate wizard.
+ * Step 2: connect the user's Google Cloud project, with one action.
+ *
+ * "Choose key file…" opens the file dialog; PoPo reads the project ID
+ * from the key (cmd_gcp_key_project_id), saves both (cmd_set_gcp_config)
+ * and checks them with Google (cmd_gcp_test_connection). The Project ID
+ * field appears only when the key does not name a project. How to get a
+ * key sits behind "Don't have a key yet?", for the people who need it.
+ * Settings → Google Cloud has the full form.
  */
 
 type Attempt =
-  { kind: "idle" } | { kind: "testing" } | { kind: "failed"; message: string };
+  | { kind: "idle" }
+  | { kind: "testing" }
+  | { kind: "failed"; message: string };
 
 const GUIDE: { text: string; link: string; url: string }[] = [
   {
@@ -35,6 +47,13 @@ const GUIDE: { text: string; link: string; url: string }[] = [
   },
 ];
 
+const PROJECT_ID = "setup-project-id";
+
+/** "C:\Users\me\Downloads\key.json" → "key.json". */
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
 export default function CloudStep({
   connection,
 }: {
@@ -44,51 +63,18 @@ export default function CloudStep({
   const language = useSettingsStore((s) => s.settings.language);
 
   const [editing, setEditing] = useState(false);
-  const [keyPath, setKeyPath] = useState(gcp.serviceAccountJsonPath ?? "");
-  const [projectId, setProjectId] = useState(gcp.projectId);
-  const [projectNote, setProjectNote] = useState<string | null>(null);
+  const [keyPath, setKeyPath] = useState("");
+  const [needProject, setNeedProject] = useState(false);
+  const [projectId, setProjectId] = useState("");
+  const [projectError, setProjectError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<Attempt>({ kind: "idle" });
+  const projectRef = useRef<HTMLInputElement | null>(null);
 
   const connected = connection.state === "connected";
-  const showForm = !connected || editing;
-  const canConnect =
-    keyPath.trim().length > 0 &&
-    projectId.trim().length > 0 &&
-    attempt.kind !== "testing";
+  const checking = connection.state === "checking";
+  const testing = attempt.kind === "testing";
 
-  const fillProjectFromKey = async (path: string) => {
-    try {
-      const id = await invoke<string>("cmd_gcp_key_project_id", { path });
-      setProjectId(id);
-      setProjectNote("Filled in from the key file.");
-    } catch (error) {
-      setProjectNote(String(error));
-    }
-  };
-
-  const browse = async () => {
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({
-        multiple: false,
-        filters: [{ name: "Service-account key", extensions: ["json"] }],
-        title: "Choose your service-account key",
-      });
-      if (typeof picked === "string") {
-        setKeyPath(picked);
-        setAttempt({ kind: "idle" });
-        await fillProjectFromKey(picked);
-      }
-    } catch {
-      // Cancelled, or outside Tauri.
-    }
-  };
-
-  const connect = async (event?: FormEvent) => {
-    event?.preventDefault();
-    if (!canConnect) return;
-    const path = keyPath.trim();
-    const project = projectId.trim();
+  const connectWith = async (path: string, project: string) => {
     setAttempt({ kind: "testing" });
     try {
       await invoke("cmd_set_gcp_config", {
@@ -108,6 +94,7 @@ export default function CloudStep({
       connection.markConnected(path, project);
       setAttempt({ kind: "idle" });
       setEditing(false);
+      setNeedProject(false);
     } catch (error) {
       const message = String(error);
       setAttempt({
@@ -119,231 +106,337 @@ export default function CloudStep({
     }
   };
 
+  const chooseKey = async () => {
+    if (testing) return;
+    let picked: string | null = null;
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const result = await open({
+        multiple: false,
+        filters: [{ name: "Service-account key", extensions: ["json"] }],
+        title: "Choose your service-account key",
+      });
+      picked = typeof result === "string" ? result : null;
+    } catch {
+      setAttempt({
+        kind: "failed",
+        message: "Choosing a file works only in the PoPo app.",
+      });
+      return;
+    }
+    if (!picked) return; // Cancelled.
+
+    setKeyPath(picked);
+    setProjectError(null);
+    try {
+      const id = await invoke<string>("cmd_gcp_key_project_id", {
+        path: picked,
+      });
+      setProjectId(id);
+      setNeedProject(false);
+      await connectWith(picked, id);
+    } catch (error) {
+      const message = String(error);
+      if (message.includes("no project ID")) {
+        // A real key that names no project: ask for the ID.
+        setNeedProject(true);
+        setAttempt({ kind: "idle" });
+        window.setTimeout(() => projectRef.current?.focus(), 0);
+      } else {
+        // Not a key (wrong file, unreadable): say so, and let the user
+        // choose again.
+        setKeyPath("");
+        setNeedProject(false);
+        setAttempt({ kind: "failed", message });
+      }
+    }
+  };
+
+  const submitProject = (event: FormEvent) => {
+    event.preventDefault();
+    if (testing) return;
+    const project = projectId.trim();
+    if (!project) {
+      setProjectError("Enter the project ID, for example popo-dictation-1234.");
+      projectRef.current?.focus();
+      return;
+    }
+    void connectWith(keyPath, project);
+  };
+
+  const ids = fieldIds(PROJECT_ID);
+
   return (
     <>
       <StepHeader title="Connect Google Cloud">
-        PoPo sends your speech to Gemini on Vertex AI, in a Google Cloud project
-        you own. It needs that project's ID and a service-account key file.
+        PoPo uses Gemini in your own Google Cloud project. Google bills it
+        about $0.009 a minute.
       </StepHeader>
 
-      {connection.state === "checking" && (
-        <StatusLine tone="busy">Checking your saved connection…</StatusLine>
-      )}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          textAlign: "center",
+          gap: "var(--sp-4)",
+        }}
+      >
+        {checking && (
+          <div role="status">
+            <StatusLine tone="busy">Checking your saved connection…</StatusLine>
+          </div>
+        )}
 
-      {connected && !editing && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "var(--sp-4)",
-            padding: "var(--sp-4)",
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border-faint)",
-            borderRadius: "var(--radius-card)",
-          }}
-        >
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <StatusLine tone="ok">
-              Connected to{" "}
-              <span style={{ fontFamily: "var(--font-pixel-square)" }}>
-                {gcp.projectId}
-              </span>
-            </StatusLine>
-            {gcp.serviceAccountJsonPath && (
-              <div
-                title={gcp.serviceAccountJsonPath}
+        {connected && !editing && (
+          <>
+            <span
+              aria-hidden
+              style={{
+                width: 48,
+                height: 48,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 9999,
+                background: "var(--accent-success)",
+              }}
+            >
+              <Check size={22} weight="bold" color="var(--text-primary)" />
+            </span>
+            <div role="status">
+              <p
                 style={{
-                  marginTop: 2,
-                  paddingLeft: 24,
+                  margin: 0,
+                  fontFamily: "var(--font-pixel-square)",
+                  fontSize: "var(--text-base)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                Connected to{" "}
+                <span style={{ fontFamily: "var(--font-pixel-grid)" }}>
+                  {gcp.projectId}
+                </span>
+              </p>
+            </div>
+            <Button variant="ghost" onClick={() => setEditing(true)}>
+              Use another key
+            </Button>
+          </>
+        )}
+
+        {(!connected || editing) && !checking && (
+          <>
+            <Button
+              variant="primary"
+              busy={testing}
+              onClick={chooseKey}
+              iconLeft={<FolderOpen size={15} weight="regular" />}
+              style={{ height: 40, paddingInline: "18px 20px" }}
+            >
+              {testing ? "Connecting…" : "Choose key file…"}
+            </Button>
+
+            <p
+              style={{
+                margin: 0,
+                fontFamily: "var(--font-pixel-line)",
+                fontSize: "var(--text-xs)",
+                lineHeight: 1.5,
+                color: "var(--text-secondary)",
+              }}
+            >
+              {keyPath
+                ? fileName(keyPath)
+                : "The key file never leaves this PC."}
+            </p>
+
+            {needProject && (
+              <form
+                onSubmit={submitProject}
+                noValidate
+                style={{
+                  width: "min(360px, 100%)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "var(--sp-3)",
+                  textAlign: "start",
+                }}
+              >
+                <Field
+                  label="Project ID"
+                  htmlFor={PROJECT_ID}
+                  hint="The key file doesn't name its project. Copy the ID from the project's dashboard."
+                  error={projectError}
+                >
+                  <Input
+                    id={PROJECT_ID}
+                    ref={projectRef}
+                    monospace
+                    value={projectId}
+                    onChange={(e) => {
+                      setProjectId(e.target.value);
+                      setProjectError(null);
+                    }}
+                    aria-invalid={projectError ? true : undefined}
+                    aria-describedby={projectError ? ids.error : ids.hint}
+                    placeholder="popo-dictation-1234"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </Field>
+                <div>
+                  <Button type="submit" variant="subtle" busy={testing}>
+                    Connect
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {/* Always rendered, so each change is read out. One wrapper,
+                so the empty regions take no room in the column. */}
+            <div style={{ maxWidth: 440 }}>
+              <div role="status">
+                {testing && (
+                  <StatusLine tone="info">
+                    Checking the key with Google…
+                  </StatusLine>
+                )}
+              </div>
+              <div role="alert">
+                {attempt.kind === "failed" && (
+                  <StatusLine tone="error">{attempt.message}</StatusLine>
+                )}
+              </div>
+            </div>
+
+            {editing && !testing && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setEditing(false);
+                  setNeedProject(false);
+                  setAttempt({ kind: "idle" });
+                }}
+              >
+                Keep the current key
+              </Button>
+            )}
+
+            {!editing && <KeyGuide />}
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** How to get a key, folded away until asked for. */
+function KeyGuide() {
+  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const panelId = useId();
+
+  return (
+    <div style={{ width: "min(460px, 100%)" }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          height: 28,
+          padding: 0,
+          background: "transparent",
+          border: "none",
+          fontFamily: "var(--font-pixel-square)",
+          fontSize: "var(--text-sm)",
+          color: hovered || open ? "var(--text-primary)" : "var(--text-secondary)",
+          cursor: "pointer",
+          transition: "color 120ms ease",
+        }}
+      >
+        Don't have a key yet?
+        <CaretDown
+          size={12}
+          weight="bold"
+          aria-hidden
+          style={{
+            transform: open ? "rotate(180deg)" : "none",
+            transition: "transform 150ms ease-out",
+          }}
+        />
+      </button>
+
+      <ol
+        id={panelId}
+        hidden={!open}
+        style={{
+          margin: "var(--sp-4) 0 0",
+          padding: "var(--sp-5)",
+          listStyle: "none",
+          display: open ? "flex" : "none",
+          flexDirection: "column",
+          gap: "var(--sp-4)",
+          textAlign: "start",
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border-faint)",
+          borderRadius: "var(--radius-card)",
+        }}
+      >
+        {GUIDE.map((item, index) => (
+          <li
+            key={item.url}
+            style={{ display: "flex", alignItems: "flex-start", gap: 12 }}
+          >
+            <span
+              aria-hidden
+              style={{
+                width: 20,
+                height: 20,
+                flexShrink: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 9999,
+                border: "1px solid var(--border-strong)",
+                fontFamily: "var(--font-pixel-square)",
+                fontSize: "var(--text-xs)",
+                lineHeight: 1,
+                color: "var(--text-secondary)",
+              }}
+            >
+              {index + 1}
+            </span>
+            <span
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: 4,
+                minWidth: 0,
+              }}
+            >
+              <span
+                style={{
                   fontFamily: "var(--font-pixel-line)",
                   fontSize: "var(--text-xs)",
+                  lineHeight: 1.6,
                   color: "var(--text-secondary)",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
                 }}
               >
-                {gcp.serviceAccountJsonPath}
-              </div>
-            )}
-          </div>
-          <Button variant="subtle" onClick={() => setEditing(true)}>
-            Change
-          </Button>
-        </div>
-      )}
-
-      {showForm && connection.state !== "checking" && (
-        <form
-          onSubmit={connect}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "var(--sp-5)",
-          }}
-        >
-          <Field
-            label="Service-account key"
-            htmlFor="setup-key-path"
-            hint="PoPo keeps only the file's location. The key never leaves this PC."
-          >
-            <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Input
-                  id="setup-key-path"
-                  monospace
-                  value={keyPath}
-                  onChange={(e) => {
-                    setKeyPath(e.target.value);
-                    setAttempt({ kind: "idle" });
-                  }}
-                  onBlur={() => {
-                    if (keyPath.trim() && !projectId.trim()) {
-                      void fillProjectFromKey(keyPath.trim());
-                    }
-                  }}
-                  placeholder="C:\Users\you\Downloads\key.json"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              </div>
-              <Button
-                type="button"
-                variant="subtle"
-                iconLeft={<FolderOpen size={14} weight="regular" />}
-                onClick={browse}
-              >
-                Browse…
-              </Button>
-            </div>
-          </Field>
-
-          <Field
-            label="Project ID"
-            htmlFor="setup-project-id"
-            hint={
-              projectNote ??
-              "Found on the project's dashboard, for example popo-dictation-1234."
-            }
-          >
-            <Input
-              id="setup-project-id"
-              monospace
-              value={projectId}
-              onChange={(e) => {
-                setProjectId(e.target.value);
-                setProjectNote(null);
-                setAttempt({ kind: "idle" });
-              }}
-              placeholder="my-project-id"
-              spellCheck={false}
-              autoComplete="off"
-            />
-          </Field>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "var(--sp-4)",
-              minHeight: 32,
-            }}
-          >
-            <Button type="submit" variant="primary" disabled={!canConnect}>
-              {attempt.kind === "testing" ? "Connecting…" : "Connect"}
-            </Button>
-            {editing && attempt.kind !== "testing" && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </Button>
-            )}
-            <div style={{ flex: 1, minWidth: 0, paddingTop: 6 }}>
-              {attempt.kind === "testing" && (
-                <StatusLine tone="busy">
-                  Checking the key with Google…
-                </StatusLine>
-              )}
-              {attempt.kind === "failed" && (
-                <StatusLine tone="error">{attempt.message}</StatusLine>
-              )}
-            </div>
-          </div>
-        </form>
-      )}
-
-      {showForm && connection.state !== "checking" && (
-        <section
-          aria-labelledby="setup-guide-title"
-          style={{
-            marginTop: "var(--sp-8)",
-            paddingTop: "var(--sp-5)",
-            borderTop: "1px solid var(--border-faint)",
-          }}
-        >
-          <h2
-            id="setup-guide-title"
-            style={{
-              margin: "0 0 var(--sp-3)",
-              fontFamily: "var(--font-pixel-square)",
-              fontSize: "var(--text-sm)",
-              fontWeight: 500,
-              color: "var(--text-primary)",
-            }}
-          >
-            No key yet? Get one in the Google Cloud console
-          </h2>
-          <ol
-            style={{
-              margin: 0,
-              padding: 0,
-              listStyle: "none",
-              display: "flex",
-              flexDirection: "column",
-              gap: "var(--sp-3)",
-            }}
-          >
-            {GUIDE.map((item, index) => (
-              <li
-                key={item.url}
-                style={{
-                  display: "flex",
-                  alignItems: "baseline",
-                  gap: "var(--sp-3)",
-                }}
-              >
-                <span
-                  aria-hidden
-                  style={{
-                    width: 14,
-                    flexShrink: 0,
-                    fontFamily: "var(--font-pixel-square)",
-                    fontSize: "var(--text-xs)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {index + 1}
-                </span>
-                <span
-                  style={{
-                    flex: 1,
-                    fontFamily: "var(--font-pixel-line)",
-                    fontSize: "var(--text-xs)",
-                    lineHeight: 1.6,
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {item.text}
-                </span>
-                <ExternalLink url={item.url}>{item.link}</ExternalLink>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-    </>
+                {item.text}
+              </span>
+              <ExternalLink url={item.url}>{item.link}</ExternalLink>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

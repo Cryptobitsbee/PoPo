@@ -30,18 +30,41 @@ import { useEffect, useRef, useState } from "react";
  *     dedicated keys).
  *
  * `value` is the canonical hotkey string (e.g. "Ctrl+Shift+Space").
+ *
+ * An optional shortcut (a mode's) passes `allowClear`: Backspace or
+ * Delete during capture clears it, and the empty state reads "None"
+ * instead of a lone dash.
  */
 
 export interface HotkeyInputProps {
   value: string;
   onChange?: (value: string) => void;
   disabled?: boolean;
+  /** The shortcut is optional: Backspace or Delete clears it. */
+  allowClear?: boolean;
+  /**
+   * Drawn as a full-width form field, like Select and Input, for forms
+   * with labels above their controls (the mode editor). Default: bare
+   * key caps, right-aligned in a Settings row.
+   */
+  field?: boolean;
+  /** The label shown beside or above the control. Default "Shortcut". */
+  label?: string;
+  /** Points the button at a message about it, such as a form error. */
+  "aria-describedby"?: string;
+  /** Marks the control as failing validation, with the message above. */
+  "aria-invalid"?: boolean;
 }
 
 export default function HotkeyInput({
   value,
   onChange,
   disabled,
+  allowClear,
+  field,
+  label = "Shortcut",
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
 }: HotkeyInputProps) {
   const [capturing, setCapturing] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -70,6 +93,20 @@ export default function HotkeyInput({
         return;
       }
 
+      // Backspace or Delete alone clears an optional shortcut.
+      if (
+        allowClear &&
+        (e.key === "Backspace" || e.key === "Delete") &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey
+      ) {
+        onChange?.("");
+        setCapturing(false);
+        return;
+      }
+
       const keyToken = normaliseKey(e);
       if (keyToken === null) {
         // A modifier-only press (Shift, Ctrl, Alt, Meta). Not done yet;
@@ -95,23 +132,29 @@ export default function HotkeyInput({
     window.addEventListener("keydown", handler, { capture: true });
     return () =>
       window.removeEventListener("keydown", handler, { capture: true });
-  }, [capturing, onChange]);
+  }, [capturing, onChange, allowClear]);
 
   const parts = parseHotkey(value);
 
   return (
     <div
       style={{
-        display: "inline-flex",
+        display: field ? "flex" : "inline-flex",
         flexDirection: "column",
-        alignItems: "flex-end",
+        alignItems: field ? "stretch" : "flex-end",
         gap: 4,
       }}
     >
       <button
         ref={rootRef}
         type="button"
-        aria-label="Keyboard shortcut"
+        aria-label={
+          // Each name starts with the field's label and contains what the
+          // button shows, so a voice user can say either (WCAG 2.5.3).
+          value ? `${label} ${value}. Press to change.` : `${label}: None. Click to set`
+        }
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid || undefined}
         disabled={disabled}
         onClick={() => !disabled && setCapturing((v) => !v)}
         onBlur={() => setCapturing(false)}
@@ -120,10 +163,14 @@ export default function HotkeyInput({
           alignItems: "center",
           gap: 6,
           height: 32,
-          padding: "0 10px",
-          background: "transparent",
+          padding: field ? "0 12px" : "0 10px",
+          background: field ? "var(--bg-elevated)" : "transparent",
           border: `1px solid ${
-            capturing ? "var(--border-strong)" : "transparent"
+            capturing
+              ? "var(--border-strong)"
+              : field
+                ? "var(--border-subtle)"
+                : "transparent"
           }`,
           borderRadius: "var(--radius-button)",
           cursor: disabled ? "not-allowed" : "pointer",
@@ -140,7 +187,19 @@ export default function HotkeyInput({
               fontStyle: "italic",
             }}
           >
-            Press new shortcut…
+            {allowClear && value
+              ? "Press a shortcut, or Backspace to clear…"
+              : "Press new shortcut…"}
+          </span>
+        ) : !value ? (
+          <span
+            style={{
+              fontFamily: "var(--font-pixel-square)",
+              fontSize: "var(--text-xs)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            None. Click to set
           </span>
         ) : (
           parts.map((part, i) => (

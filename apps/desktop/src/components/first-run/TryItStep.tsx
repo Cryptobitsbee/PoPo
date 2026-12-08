@@ -7,22 +7,41 @@ import Select from "../shared/Select";
 import Textarea from "../shared/Textarea";
 import { useSettingsStore } from "../../store/settingsStore";
 import type { CloudState } from "./useCloudConnection";
-import { Field, KeyCombo, StatusLine, StepHeader } from "./setupParts";
+import {
+  KeyCombo,
+  StatusLine,
+  StepHeader,
+  visuallyHidden,
+} from "./setupParts";
 
 /**
  * Step 3: one real dictation. The user focuses the box and uses the
  * global shortcut exactly as in any other app: Rust records, transcribes
  * and pastes into the focused window, which here is this box. The
- * `session:created` event confirms it worked, and fills the box if the
- * paste itself did not land.
+ * `session:created` event confirms it worked, fills the box if the paste
+ * itself did not land, and gives the numbers for the result line.
  */
 
 const MIC_FALLBACK: MicDevice[] = [
   { id: "", name: "System default microphone", isDefault: true },
 ];
 
-/** The placeholder transcript Rust returns when GCP is not configured. */
+/** The placeholder transcript Rust returns when Google Cloud is not set up. */
 const SETUP_PLACEHOLDER_PREFIX = "[popo]";
+
+const BOX_ID = "setup-try-box";
+
+const PLURAL = new Intl.PluralRules("en");
+const NUMBER = new Intl.NumberFormat();
+
+/** "1 word", "12 words". */
+function count(n: number, one: string, other: string): string {
+  return `${NUMBER.format(n)} ${PLURAL.select(n) === "one" ? one : other}`;
+}
+
+type Result =
+  | { kind: "waiting" }
+  | { kind: "done"; words: number; seconds: number };
 
 export default function TryItStep({
   cloudState,
@@ -41,7 +60,7 @@ export default function TryItStep({
 
   const [mics, setMics] = useState<MicDevice[]>(MIC_FALLBACK);
   const [text, setText] = useState("");
-  const [result, setResult] = useState<"waiting" | "done">("waiting");
+  const [result, setResult] = useState<Result>({ kind: "waiting" });
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
   const textRef = useRef(text);
   textRef.current = text;
@@ -80,7 +99,10 @@ export default function TryItStep({
           current ? `${current} ${transcript}` : transcript,
         );
       }
-      setResult("done");
+      const words =
+        event.payload.wordCount || transcript.split(/\s+/).filter(Boolean).length;
+      const seconds = Math.max(1, Math.round((event.payload.durationMs ?? 0) / 1000));
+      setResult({ kind: "done", words, seconds });
       onSuccess();
     })
       .then((fn) => {
@@ -111,52 +133,107 @@ export default function TryItStep({
   }));
 
   const combo = <KeyCombo keys={keys} />;
+  const toggle = recordingMode === "toggle";
 
   return (
     <>
       <StepHeader title="Try your first dictation" focusOnMount={!ready}>
-        {recordingMode === "toggle" ? (
+        {toggle ? (
           <>
             Click in the box, press {combo} and say a sentence, then press it
-            again. PoPo types what you said where the cursor is.
+            again.
           </>
         ) : (
           <>
-            Click in the box, hold {combo} and say a sentence, then let go. PoPo
-            types what you said where the cursor is.
+            Click in the box, hold {combo} and say a sentence, then let go.
           </>
         )}
       </StepHeader>
 
-      {!ready && cloudState !== "checking" && (
+      <div style={{ maxWidth: 560, margin: "0 auto" }}>
+        <label htmlFor={BOX_ID} style={visuallyHidden}>
+          Try it here
+        </label>
+        <Textarea
+          id={BOX_ID}
+          ref={boxRef}
+          rows={4}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          disabled={!ready}
+          placeholder={
+            ready
+              ? "Try saying “Remind me to send the invoice on Friday.”"
+              : "Connect Google Cloud first"
+          }
+          style={{
+            resize: "none",
+            minHeight: 128,
+            padding: "var(--sp-4)",
+            fontSize: "var(--text-base)",
+            lineHeight: 1.5,
+            opacity: ready ? 1 : 0.6,
+          }}
+        />
+
+        {/* Always rendered, so the result is read out when it arrives. */}
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            minHeight: ready ? 24 : 0,
+            marginTop: "var(--sp-4)",
+            textAlign: "center",
+          }}
+        >
+          {ready && result.kind === "waiting" && (
+            <StatusLine tone="info">
+              Watch the pill at the bottom of your screen while you speak.
+            </StatusLine>
+          )}
+          {ready && result.kind === "done" && (
+            <StatusLine tone="ok">
+              {count(result.words, "word", "words")} in{" "}
+              {count(result.seconds, "second", "seconds")}. It works the same
+              way in every app.
+            </StatusLine>
+          )}
+        </div>
+
+        {!ready && cloudState !== "checking" && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              marginTop: "var(--sp-2)",
+            }}
+          >
+            <Button variant="subtle" onClick={onConnectCloud}>
+              Connect Google Cloud
+            </Button>
+          </div>
+        )}
+
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "var(--sp-4)",
-            padding: "var(--sp-4)",
-            marginBottom: "var(--sp-6)",
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border-faint)",
-            borderRadius: "var(--radius-card)",
+            justifyContent: "center",
+            gap: "var(--sp-3)",
+            marginTop: "var(--sp-6)",
           }}
         >
-          <div style={{ flex: 1 }}>
-            <StatusLine tone="info">
-              Dictation needs Google Cloud. Connect it first, or skip this and
-              try it later from the Test page.
-            </StatusLine>
-          </div>
-          <Button variant="subtle" onClick={onConnectCloud}>
-            Connect Google Cloud
-          </Button>
-        </div>
-      )}
-
-      <div
-        style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}
-      >
-        <Field label="Microphone">
+          <span
+            aria-hidden
+            style={{
+              fontFamily: "var(--font-pixel-line)",
+              fontSize: "var(--text-xs)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            Microphone
+          </span>
           <Select
             value={micDeviceId ?? ""}
             options={micOptions}
@@ -164,40 +241,8 @@ export default function TryItStep({
               update({ micDeviceId: value === "" ? null : value })
             }
             aria-label="Microphone"
-            minWidth={280}
-            disabled={!ready}
+            minWidth={240}
           />
-        </Field>
-
-        <Field label="Try it here" htmlFor="setup-try-box">
-          <Textarea
-            id="setup-try-box"
-            ref={boxRef}
-            rows={4}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            disabled={!ready}
-            placeholder={
-              ready
-                ? "Your words appear here"
-                : "Connect Google Cloud to try dictation"
-            }
-            style={{ resize: "none", opacity: ready ? 1 : 0.6 }}
-          />
-        </Field>
-
-        <div style={{ minHeight: 24 }}>
-          {ready && result === "waiting" && (
-            <StatusLine tone="info">
-              While you speak, the pill at the bottom of your screen shows that
-              PoPo is listening.
-            </StatusLine>
-          )}
-          {ready && result === "done" && (
-            <StatusLine tone="ok">
-              That is all there is to it. PoPo works the same way in every app.
-            </StatusLine>
-          )}
         </div>
       </div>
     </>

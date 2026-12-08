@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useAuthStore } from "./authStore";
 
 /**
  * syncLogStore — a ring buffer of recent Firestore operations.
@@ -103,9 +104,47 @@ export const useSyncLogStore = create<SyncLogStore>((set) => ({
 
 // ─── Convenience wrapper: tracks a Promise automatically ───────────
 
+/** Cloud writes and deletes still running, for `drainCloudWrites`. */
+const runningWrites = new Set<Promise<unknown>>();
+
+/** A cloud write refused because "Delete all my data" is running. */
+export class CloudWritesPausedError extends Error {
+  constructor() {
+    super("Paused while your data is being deleted.");
+    this.name = "CloudWritesPausedError";
+  }
+}
+
+/**
+ * Wait until the cloud writes already started have settled. Returns
+ * false if some are still running after `timeoutMs` (offline, say).
+ *
+ * Account deletion calls this after setting `authStore.deleting`, which
+ * stops new writes (`trackSync`), so no write can land after the
+ * deletion and bring data back.
+ */
+export async function drainCloudWrites(timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (runningWrites.size > 0) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return false;
+    await Promise.race([
+      Promise.allSettled([...runningWrites]),
+      new Promise((resolve) => setTimeout(resolve, remaining)),
+    ]);
+  }
+  return true;
+}
+
 /**
  * Wrap any Firestore Promise so it gets logged automatically. Returns
  * the same promise (rejections still propagate).
+ *
+ * Every cloud write and delete goes through here. While "Delete all my
+ * data" runs (`authStore.deleting`) they are refused with
+ * `CloudWritesPausedError`, except the deletion's own
+ * (`duringDeletion`). Callers already keep a refused change for later
+ * (lib/pendingSync, lib/sessionUpload), and the deletion then clears it.
  *
  * @example
  *   await trackSync("write", `users/${uid}/modes/${mode.id}`,
@@ -115,11 +154,22 @@ export async function trackSync<T>(
   kind: SyncKind,
   path: string,
   fn: () => Promise<T>,
+  options: { duringDeletion?: boolean } = {},
 ): Promise<T> {
+  const writes = kind === "write" || kind === "delete";
+  if (writes && !options.duringDeletion && useAuthStore.getState().deleting) {
+    throw new CloudWritesPausedError();
+  }
   const { start, finishOk, finishError } = useSyncLogStore.getState();
   const id = start(kind, path);
   try {
-    const result = await fn();
+    const running = fn();
+    if (writes) {
+      runningWrites.add(running);
+      const done = () => runningWrites.delete(running);
+      running.then(done, done);
+    }
+    const result = await running;
     finishOk(id);
     return result;
   } catch (e) {

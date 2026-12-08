@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 /**
  * SegmentedControl — iOS-style 2-or-3 option selector.
@@ -31,10 +31,31 @@ export default function SegmentedControl<V extends string = string>({
   onChange,
   "aria-label": ariaLabel,
 }: SegmentedControlProps<V>) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Radio group keyboard model (APG): one Tab stop, on the checked
+  // segment; arrow keys move to the next or previous one and select it,
+  // wrapping at the ends.
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    const at = options.findIndex((o) => o.value === value);
+    const last = options.length - 1;
+    const next =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? (at + 1) % options.length
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? (at + last) % options.length
+          : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    onChange(options[next].value);
+    refs.current[options[next].value]?.focus();
+  };
+
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
+      onKeyDown={move}
       style={{
         display: "inline-flex",
         padding: 2,
@@ -43,12 +64,20 @@ export default function SegmentedControl<V extends string = string>({
         borderRadius: "var(--radius-button)",
       }}
     >
-      {options.map((opt) => (
+      {options.map((opt, i) => (
         <Segment
           key={opt.value}
           option={opt}
           active={opt.value === value}
+          // The checked segment is the Tab stop; the first when none is.
+          tabbable={
+            opt.value === value ||
+            (i === 0 && !options.some((o) => o.value === value))
+          }
           onPick={() => onChange(opt.value)}
+          buttonRef={(el) => {
+            refs.current[opt.value] = el;
+          }}
         />
       ))}
     </div>
@@ -58,18 +87,24 @@ export default function SegmentedControl<V extends string = string>({
 function Segment<V extends string>({
   option,
   active,
+  tabbable,
   onPick,
+  buttonRef,
 }: {
   option: SegmentedControlOption<V>;
   active: boolean;
+  tabbable: boolean;
   onPick: () => void;
+  buttonRef: (el: HTMLButtonElement | null) => void;
 }) {
   const [hovered, setHovered] = useState(false);
   return (
     <button
+      ref={buttonRef}
       type="button"
       role="radio"
       aria-checked={active}
+      tabIndex={tabbable ? 0 : -1}
       onClick={onPick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}

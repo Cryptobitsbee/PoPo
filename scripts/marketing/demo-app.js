@@ -16,7 +16,7 @@
   const raw = [
     [8 * min, "Slack", "mode-casual", 14, "Pushed the fix for the login timeout. Can someone from QA give it a quick look before the 4 pm release?"],
     [26 * min, "Outlook", "mode-email", 41, "Hi Priya, thanks for sending the Q3 numbers. The renewal rate looks strong, but I'd like to understand the dip in September before Thursday's review. Could you pull the cohort breakdown by region? Best regards, Aarav"],
-    [52 * min, "Visual Studio Code", "mode-code", 9, "// Retry the upload with exponential backoff, capped at five attempts."],
+    [52 * min, "VS Code", "mode-code", 9, "// Retry the upload with exponential backoff, capped at five attempts."],
     [1.3 * hour, "Notion", "mode-auto", 63, "Design review notes: 1. Ship the new onboarding behind a flag on Monday. 2. Keep the old settings page until usage drops below 5%. 3. Revisit the pricing copy with marketing next sprint."],
     [2.1 * hour, "Chrome", "mode-auto", 7, "best ramen near Indiranagar open late"],
     [3.4 * hour, "Microsoft Word", "mode-professional", 118, "The pilot met all three success criteria. Average handling time fell by 18 percent, customer satisfaction rose to 4.6 out of 5, and no critical incidents were reported during the four-week trial. We recommend extending it to the Pune and Hyderabad teams in January."],
@@ -55,7 +55,7 @@
     storeAudio: true,
     defaultModeId: "mode-auto",
     pasteOverrides: [
-      { appName: "Visual Studio Code", keystroke: "Ctrl+Shift+V" },
+      { appName: "VS Code", keystroke: "Ctrl+Shift+V" },
       { appName: "Windows Terminal", keystroke: "Ctrl+Shift+V" },
     ],
   });

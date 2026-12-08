@@ -116,6 +116,7 @@ export default function GeminiSetup() {
         >
           <Input
             type="password"
+            aria-label="Gemini API key"
             value={gcp.geminiApiKey ?? ""}
             onChange={(e) => updateGcp({ geminiApiKey: e.target.value })}
             placeholder="AIza…"
@@ -132,7 +133,7 @@ export default function GeminiSetup() {
         <>
           <SettingRow
             label="Vertex AI"
-            description="Reuses your GCP service account."
+            description="Uses your Google Cloud service account."
             hint="Vertex needs the Vertex AI API enabled and the Vertex AI User role (roles/aiplatform.user) on the same service account you set up in the Google Cloud tab. The setup guide walks you through both, step by step."
           >
             <Button
@@ -169,7 +170,7 @@ export default function GeminiSetup() {
           variant="subtle"
           iconLeft={<Lightning size={14} weight="regular" />}
           onClick={handleTest}
-          disabled={testing}
+          busy={testing}
         >
           {testing ? "Testing\u2026" : "Test connection"}
         </Button>

@@ -263,6 +263,10 @@ pub struct PopoState {
     /// and picking a different mode overwrites it. ESC in the switcher
     /// clears it via `cmd_clear_pending_forced_mode`.
     pub pending_forced_mode_id: Mutex<Option<String>>,
+    /// When the pending pick was made (Unix ms), so an Auto-format change
+    /// the frontend sends later, but made earlier, does not clear it
+    /// (`cmd_set_auto_format`).
+    pub pending_forced_mode_at_ms: Mutex<u64>,
     /// The HWND that was foreground at the moment the Quick Switcher
     /// opened. Restored when the switcher closes so focus returns to
     /// wherever the user was typing before. Mirrors the
@@ -311,7 +315,7 @@ pub struct SnippetEntry {
 /// Rust-side representation of a Mode + its app binding list. Pushed
 /// as a whole-list replace via `cmd_set_mode_bindings`. Only the
 /// fields Rust needs at press time are included — `usageCount`,
-/// `createdAt`, `language`, `outputFormat`, etc. are frontend-only.
+/// `createdAt`, `outputFormat`, etc. are frontend-only.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModeBinding {
@@ -344,6 +348,11 @@ pub struct ModeBinding {
     /// picks the matching glide.
     #[serde(default)]
     pub sound_preset: String,
+    /// Spoken-language hint while this mode applies. Empty uses the
+    /// Settings language, "auto" forces auto-detect, anything else is
+    /// the BCP-47 code sent as `languageCodes`. See `resolve_language`.
+    #[serde(default)]
+    pub language: String,
 }
 
 /// Rust-side representation of a per-app paste override. Pushed via
@@ -403,6 +412,7 @@ impl Default for PopoState {
             paste_overrides: Mutex::new(Vec::new()),
             mode_hotkeys: Mutex::new(Vec::new()),
             pending_forced_mode_id: Mutex::new(None),
+            pending_forced_mode_at_ms: Mutex::new(0),
             switcher_caller_hwnd: Mutex::new(None),
             gemini_api_key: Mutex::new(None),
             gemini_provider: Mutex::new("vertex".to_string()),
@@ -465,6 +475,9 @@ pub struct RecordingSession {
     /// so the paste-success chime on release can look up the matched
     /// mode's `sound_preset` without re-running the resolver.
     matched_mode_id: Option<String>,
+    /// The language hinted at press time ("" = auto-detect), saved on the
+    /// session as what this dictation was transcribed with.
+    language: String,
     /// Crash-safe on-disk copy of this recording (ROADMAP #5). `None`
     /// when GCP is not configured (there is nothing to retry against)
     /// or the journal could not start. Every exit path of `on_release`
@@ -801,32 +814,22 @@ fn polish_failure_reason(error: &anyhow::Error, vertex: bool) -> &'static str {
 /// Tier-3 formatting: run the transcript through Gemini 3.5 Flash-Lite
 /// with the resolved mode prompt. Returns the text and what happened.
 ///
-/// No-op `(transcript, false)` when Auto-format is off, the prompt or
-/// transcript is empty (tiers 1 and 2), or the selected provider has no
-/// usable credentials. Fail-open: any Gemini error returns the raw
-/// transcript so the user still gets their words. Shared by live
-/// dictation and recovery so both format identically.
+/// `sys_prompt` and `provider` come from the press-time `FormatPlan`; the
+/// prompt is empty when Auto-format was off then, so turning it off (or
+/// switching provider) mid-recording cannot drop the Gemini pass that
+/// the VERBATIM transcription was planned around.
+///
+/// No-op when the prompt or transcript is empty (tiers 1 and 2), or the
+/// provider has no usable credentials. Fail-open: any Gemini error
+/// returns the raw transcript so the user still gets their words. Shared
+/// by live dictation and recovery so both format identically.
 async fn apply_mode_polish(
     app: &AppHandle,
     sys_prompt: &str,
+    provider: &str,
     transcript: String,
 ) -> (String, Polish) {
     let st = app.state::<PopoState>();
-    let auto_on = st
-        .inner()
-        .auto_format_enabled
-        .lock()
-        .map(|g| *g)
-        .unwrap_or(false);
-
-    // Which provider? "vertex" (default) or "aistudio". Resolved here
-    // once, never auto-detected mid-paste.
-    let provider = st
-        .inner()
-        .gemini_provider
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_else(|_| "vertex".to_string());
     let vertex = provider != "aistudio";
     // Set when credentials exist but could not be used.
     let mut unusable: Option<&'static str> = None;
@@ -844,9 +847,7 @@ async fn apply_mode_polish(
         },
     }
 
-    let creds: Option<OwnedCreds> = if !auto_on
-        || transcript.trim().is_empty()
-        || sys_prompt.trim().is_empty()
+    let creds: Option<OwnedCreds> = if transcript.trim().is_empty() || sys_prompt.trim().is_empty()
     {
         None
     } else if vertex {
@@ -950,7 +951,7 @@ fn transcription_failure_message(detail: &str, saved: bool) -> String {
 
 /// Current wall-clock time as Unix milliseconds. Used to timestamp
 /// recording start + end for the session:created event.
-fn unix_now_ms() -> u64 {
+pub(crate) fn unix_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -1164,6 +1165,24 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         forced_mode_id.as_deref(),
     );
     let press_mode_for_ping: Option<String> = format_plan.mode.as_ref().map(|(id, _)| id.clone());
+    // The language hint for this dictation, decided now like the format:
+    // the mode's own language, else the Settings one ("" = auto-detect).
+    // The live socket, the recovery journal and the saved session all
+    // use this one value.
+    let press_language = {
+        let settings_language = state
+            .inner()
+            .gcp
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|(c, _)| c.language_code.clone()))
+            .unwrap_or_default();
+        resolve_language(
+            &settings_language,
+            state.inner(),
+            press_mode_for_ping.as_deref(),
+        )
+    };
     let _ = app.emit_to(
         "pill",
         "pill:mode",
@@ -1196,6 +1215,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
         started_at_ms,
         app_name.clone(),
         press_mode_for_ping.clone(),
+        &press_language,
         &samples,
         &capture_diag,
         sample_rate,
@@ -1235,6 +1255,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             sent_count: sent_count.clone(),
             format_plan: format_plan.clone(),
             matched_mode_id: press_mode_for_ping.clone(),
+            language: press_language.clone(),
             journal,
         });
     }
@@ -1262,11 +1283,10 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
     };
 
     if let Some((config, auth)) = gcp_snapshot {
-        // Resolve the language list from PopoState. Empty = automatic
-        // language identification with native mid-utterance
-        // code-switching, which is why `multiLanguageCodes` no longer
-        // exists as a setting.
-        let language_codes = resolve_language_codes(&config, state.inner());
+        // Empty = automatic language identification with native
+        // mid-utterance code-switching, which is why `multiLanguageCodes`
+        // no longer exists as a setting.
+        let language_codes = language_codes_for(&press_language);
 
         // The prompt and mode from the press-time plan (`plan_format`):
         // forced mode → app binding → default mode → legacy prompt, or
@@ -1526,6 +1546,9 @@ pub(crate) struct FormatPlan {
     /// journal. `None` when Auto-format is off.
     pub(crate) mode: Option<(String, String)>,
     pub(crate) transcribe_mode: gcp::transcribe_live::TranscribeMode,
+    /// The Gemini provider ("vertex" or "aistudio") at press time. Release
+    /// uses it rather than re-reading the setting, as with the prompt.
+    pub(crate) provider: String,
     /// Set when the plan differs from what the user configured.
     pub(crate) notice: Option<FormatNotice>,
 }
@@ -1552,6 +1575,7 @@ pub(crate) fn plan_format(
         .lock()
         .map(|g| *g)
         .unwrap_or(false);
+    let provider = polish_provider(state);
 
     if !auto_on {
         let notice = match_mode(state, app_name, forced_mode_id)
@@ -1568,18 +1592,19 @@ pub(crate) fn plan_format(
             prompt: String::new(),
             mode: None,
             transcribe_mode: TranscribeMode::Verbatim,
+            provider,
             notice,
         };
     }
 
     let (prompt, mode) = resolve_effective_prompt(state, app_name, forced_mode_id);
     if !prompt.trim().is_empty() {
-        if let Some(provider) = missing_polish_credentials(state) {
+        if let Some(missing) = missing_polish_credentials(state, &provider) {
             let (mode_id, mode_name) = mode.clone().unwrap_or_default();
             tracing::info!(
-                "format plan: {provider} has no credentials, so Auto replaces mode {mode_name:?}"
+                "format plan: {missing} has no credentials, so Auto replaces mode {mode_name:?}"
             );
-            let notice = if provider == "aistudio" {
+            let notice = if missing == "aistudio" {
                 FormatNotice::NoAiStudioKey { mode_id, mode_name }
             } else {
                 FormatNotice::NoVertexAccount { mode_id, mode_name }
@@ -1588,6 +1613,7 @@ pub(crate) fn plan_format(
                 prompt: String::new(),
                 mode,
                 transcribe_mode: TranscribeMode::Smart,
+                provider,
                 notice: Some(notice),
             };
         }
@@ -1597,8 +1623,18 @@ pub(crate) fn plan_format(
         prompt,
         mode,
         transcribe_mode,
+        provider,
         notice: None,
     }
+}
+
+/// The selected Gemini provider: "aistudio", or "vertex" (the default).
+fn polish_provider(state: &PopoState) -> String {
+    state
+        .gemini_provider
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "vertex".to_string())
 }
 
 /// The mode name shown above the pill while recording: what will
@@ -1625,12 +1661,7 @@ fn pill_mode_label(state: &PopoState, plan: &FormatPlan) -> String {
 /// The provider ("aistudio" or "vertex") when it has no credentials
 /// loaded. A cheap local check; a key Google rejects is only found by the
 /// call itself (`Polish::Failed`).
-fn missing_polish_credentials(state: &PopoState) -> Option<&'static str> {
-    let provider = state
-        .gemini_provider
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default();
+fn missing_polish_credentials(state: &PopoState, provider: &str) -> Option<&'static str> {
     if provider == "aistudio" {
         let has_key = state
             .gemini_api_key
@@ -1799,22 +1830,21 @@ fn start_journal(
     started_at_ms: u64,
     app_name: Option<String>,
     mode_id: Option<String>,
+    language: &str,
     samples: &Arc<Mutex<VecDeque<f32>>>,
     diag: &Arc<crate::audio::capture::CaptureDiagnostics>,
     sample_rate: u32,
     running: &Arc<AtomicBool>,
 ) -> Option<audio::recovery::JournalHandle> {
-    let (language, language_codes) = {
+    {
         let guard = state.gcp.lock().ok()?;
         let (config, _) = guard.as_ref()?;
         if !config.is_configured() {
             return None;
         }
-        (
-            config.language_code.clone(),
-            resolve_language_codes(config, state),
-        )
-    };
+    }
+    let language_codes = language_codes_for(language);
+    let language = language.to_string();
     let dir = audio::recovery::recovery_dir(&app.path().app_data_dir().ok()?);
     let meta = audio::recovery::JournalMeta::new(
         uuid::Uuid::new_v4().to_string(),
@@ -1854,19 +1884,117 @@ fn finish_journal(
     });
 }
 
-/// Build the `languageCodes` array for the Live API setup message.
+/// The language this dictation hints, "" for auto-detect: the applying
+/// mode's own language when it sets one, else the Settings language.
+///
+/// `mode_id` is the mode from the press-time `FormatPlan`, so a mode's
+/// language applies exactly when its prompt and sound do (not when
+/// Auto-format is off).
+fn resolve_language(settings_language: &str, state: &PopoState, mode_id: Option<&str>) -> String {
+    let mode_language = mode_id.and_then(|id| {
+        let bindings = state.mode_bindings.lock().ok()?;
+        bindings
+            .iter()
+            .find(|b| b.id == id)
+            .map(|b| b.language.clone())
+    });
+    effective_language(settings_language, mode_language.as_deref())
+}
+
+/// `resolve_language` without the locks. A mode language of "" defers to
+/// Settings; "auto" (from either) means auto-detect, returned as "".
+fn effective_language(settings_language: &str, mode_language: Option<&str>) -> String {
+    let chosen = mode_language
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| settings_language.trim());
+    if chosen.eq_ignore_ascii_case("auto") {
+        String::new()
+    } else {
+        chosen.to_string()
+    }
+}
+
+/// The `languageCodes` array for the Live API setup message.
 ///
 /// Empty means automatic language identification, which Gemini 3.5
 /// Transcribe Live handles across 85+ languages including
-/// mid-utterance code-switching. That native behaviour is why
-/// `Settings.multiLanguageCodes` no longer exists: the old engine needed an
-/// explicit array to switch languages, this model does not.
-fn resolve_language_codes(config: &GcpConfig, _state: &PopoState) -> Vec<String> {
-    let single = config.language_code.trim();
-    if single.is_empty() || single.eq_ignore_ascii_case("auto") {
-        return Vec::new();
+/// mid-utterance code-switching. A code is only a hint: Google's model
+/// still transcribes other languages it hears, so picking Telugu makes
+/// Telugu more accurate without blocking Hindi or English.
+fn language_codes_for(language: &str) -> Vec<String> {
+    if language.is_empty() {
+        Vec::new()
+    } else {
+        vec![language.to_string()]
     }
-    vec![single.to_string()]
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    fn binding(id: &str, language: &str) -> ModeBinding {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "systemPrompt": "",
+            "language": language,
+        }))
+        .expect("valid binding")
+    }
+
+    #[test]
+    fn mode_without_language_uses_settings() {
+        assert_eq!(effective_language("te-IN", None), "te-IN");
+        assert_eq!(effective_language("te-IN", Some("")), "te-IN");
+        assert_eq!(effective_language("te-IN", Some("  ")), "te-IN");
+    }
+
+    #[test]
+    fn mode_language_overrides_settings() {
+        assert_eq!(effective_language("", Some("hi-IN")), "hi-IN");
+        assert_eq!(effective_language("te-IN", Some("hi-IN")), "hi-IN");
+    }
+
+    #[test]
+    fn auto_means_auto_detect_from_either_side() {
+        assert_eq!(effective_language("te-IN", Some("auto")), "");
+        assert_eq!(effective_language("auto", None), "");
+        assert_eq!(effective_language("", None), "");
+    }
+
+    #[test]
+    fn language_codes_are_empty_for_auto_detect() {
+        assert!(language_codes_for("").is_empty());
+        assert_eq!(language_codes_for("te-IN"), vec!["te-IN".to_string()]);
+    }
+
+    #[test]
+    fn resolve_language_reads_the_applying_mode() {
+        let state = PopoState::default();
+        state
+            .mode_bindings
+            .lock()
+            .unwrap()
+            .extend([binding("mode-hi", "hi-IN"), binding("mode-plain", "")]);
+
+        assert_eq!(resolve_language("te-IN", &state, Some("mode-hi")), "hi-IN");
+        assert_eq!(
+            resolve_language("te-IN", &state, Some("mode-plain")),
+            "te-IN"
+        );
+        // No applying mode (Auto-format off) or a stale id: Settings.
+        assert_eq!(resolve_language("te-IN", &state, None), "te-IN");
+        assert_eq!(resolve_language("te-IN", &state, Some("gone")), "te-IN");
+    }
+
+    #[test]
+    fn bindings_from_an_older_frontend_have_no_language() {
+        let b: ModeBinding =
+            serde_json::from_value(serde_json::json!({ "id": "m", "systemPrompt": "" }))
+                .expect("valid binding");
+        assert!(b.language.is_empty());
+    }
 }
 
 /// Resolve the effective mode prompt for the upcoming
@@ -1915,6 +2043,7 @@ mod prompt_resolution_tests {
             is_default: false,
             hotkey: "Ctrl+Shift+T".into(),
             sound_preset: "default".into(),
+            language: String::new(),
         }
     }
 
@@ -2909,6 +3038,7 @@ async fn release_session(
         app_icon_b64,
         format_plan,
         matched_mode_id,
+        press_language,
         capture_diag,
         journal,
     ) = {
@@ -2968,6 +3098,7 @@ async fn release_session(
             session.app_icon_b64,
             session.format_plan,
             session.matched_mode_id,
+            session.language,
             session.capture_diag,
             session.journal,
         )
@@ -3086,6 +3217,7 @@ async fn release_session(
     // The press-time plan, not a fresh resolution: the transcription
     // mode was chosen from it, and the two must agree.
     let effective_prompt_for_guard: String = format_plan.prompt.clone();
+    let format_plan_provider: String = format_plan.provider.clone();
 
     // Pill: processing
     let _ = app.emit_to("pill", "pill:state:processing", ());
@@ -3301,7 +3433,13 @@ async fn release_session(
     let (transcript, polish) = if used_fake {
         (transcript, Polish::Skipped)
     } else {
-        apply_mode_polish(app, &effective_prompt_for_guard, transcript).await
+        apply_mode_polish(
+            app,
+            &effective_prompt_for_guard,
+            &format_plan_provider,
+            transcript,
+        )
+        .await
     };
     let polish_applied = polish == Polish::Applied;
 
@@ -3426,15 +3564,8 @@ async fn release_session(
             None
         },
     );
-    let lang = {
-        let state = app.state::<PopoState>();
-        let guard = state.inner().gcp.lock().ok();
-        guard
-            .as_ref()
-            .and_then(|g| g.as_ref())
-            .map(|(c, _)| c.language_code.clone())
-            .unwrap_or_else(|| "en-US".into())
-    };
+    // What this dictation was transcribed with, decided at press.
+    let lang = press_language;
     let session_id = uuid::Uuid::new_v4().to_string();
 
     // Emitted now, without audio, so the transcript is in History at

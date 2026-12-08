@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { loadSettings, replaceSettings, saveSettings } from "../lib/firestore";
 import {
-  clearUnsyncedSettings,
   cloudSettings,
   confirmSettings,
   hasStaleSettingsFields,
@@ -26,9 +25,11 @@ import { trackSync } from "../store/syncLogStore";
  *      in the rest). This protects against schema additions where the
  *      remote doc predates a new field.
  *   2a. Exception: fields changed on this PC that never reached
- *      Firestore (store/settingsStore.ts records them) keep this PC's
- *      value and are written. Only those fields: the rest may have been
- *      changed on another PC since.
+ *      Firestore (store/settingsStore.ts records them, with their
+ *      values, per account) keep the recorded value and are written.
+ *      Only those fields: the rest may have been changed on another PC
+ *      since. Only the changes this sync read are confirmed afterwards;
+ *      one made while its write ran stays recorded.
  *   2b. A remote doc holding fields from older builds is rewritten
  *      with only the current fields. Firestore's rules reject every
  *      later change to such a doc.
@@ -67,17 +68,17 @@ export function useSettingsSync() {
         if (!remote) {
           // First sign-in for this account: this PC's settings start it.
           await trackSync("write", `users/${uid}/settings/doc`, () =>
-            replaceSettings(uid, cloudSettings(local())),
+            replaceSettings(uid, cloudSettings({ ...local(), ...pending.values })),
           );
-          clearUnsyncedSettings();
+          confirmSettings(uid, pending.keys, pending.seq);
           return;
         }
 
         // The cloud wins, except for fields changed here and not yet
-        // confirmed, which keep this PC's value.
+        // confirmed, which keep the recorded value.
         const fromCloud: Record<string, unknown> = { ...remote };
         for (const key of pending.keys) delete fromCloud[key];
-        hydrateFromRemote(fromCloud as Partial<Settings>);
+        hydrateFromRemote({ ...fromCloud, ...pending.values } as Partial<Settings>);
 
         const stale =
           hasStaleSettingsFields(remote) ||
@@ -88,17 +89,15 @@ export function useSettingsSync() {
           await trackSync("write", `users/${uid}/settings/doc`, () =>
             replaceSettings(uid, cloudSettings(local())),
           );
-          clearUnsyncedSettings();
+          confirmSettings(uid, pending.keys, pending.seq);
         } else if (pending.keys.length > 0) {
-          const fields = cloudSettings(local()) as Record<string, unknown>;
-          const patch: Record<string, unknown> = {};
-          for (const key of pending.keys) {
-            if (key in fields) patch[key] = fields[key];
-          }
+          // Current fields only: a recorded field a later build removed
+          // would make the rules reject the write.
+          const patch = cloudSettings(pending.values);
           await trackSync("write", `users/${uid}/settings/doc`, () =>
-            saveSettings(uid, patch as Partial<Settings>),
+            saveSettings(uid, patch),
           );
-          confirmSettings(pending.keys, pending.seq);
+          confirmSettings(uid, pending.keys, pending.seq);
         }
       } catch (e) {
         // trackSync already logged to console.error + syncLogStore.

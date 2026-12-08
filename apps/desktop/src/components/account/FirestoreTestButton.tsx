@@ -58,7 +58,8 @@ export default function FirestoreTestButton() {
     <Button
       variant="subtle"
       iconLeft={<Lightning size={14} weight="regular" />}
-      disabled={!canRun || busy}
+      disabled={!canRun}
+      busy={busy}
       onClick={handleClick}
     >
       {busy ? "Testing…" : "Test Firestore"}

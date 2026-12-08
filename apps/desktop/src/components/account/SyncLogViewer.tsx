@@ -152,9 +152,8 @@ function SyncLogRow({
             fontFamily: "var(--font-pixel-mono, monospace)",
             fontSize: "var(--text-xs)",
             color: "var(--text-primary)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
+            // Wraps in full: the path is what tells two entries apart.
+            overflowWrap: "anywhere",
           }}
         >
           {entry.path}
