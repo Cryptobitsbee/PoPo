@@ -84,27 +84,39 @@ pub fn installed_version() -> Option<String> {
     read_string(UNINSTALL_KEY, w!("DisplayVersion"))
 }
 
+/// What `relocate_if_installed` did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Relocation {
+    /// Not running from the install folder: carry on here.
+    NotNeeded,
+    /// The temp copy is running; this process should exit.
+    Started,
+    /// Running from the install folder, and no temp copy could start.
+    /// Uninstalling from here would leave this file and the folder
+    /// behind while reporting success, so stop instead.
+    Failed,
+}
+
 /// When this program runs from the install folder, copy it to a new temp
-/// folder and start the copy with the same arguments. Returns true when
-/// the copy was started and this process should exit.
-pub fn relocate_if_installed(args: &[String]) -> bool {
+/// folder and start the copy with the same arguments.
+pub fn relocate_if_installed(args: &[String]) -> Relocation {
     if args.iter().any(|a| a == RELOCATED_FLAG) {
-        return false;
+        return Relocation::NotNeeded;
     }
     let (Ok(exe), Some(dir)) = (std::env::current_exe(), install_dir()) else {
-        return false;
+        return Relocation::NotNeeded;
     };
     let inside = exe.parent().map(|p| same_path(p, &dir)).unwrap_or(false);
     if !inside {
-        return false;
+        return Relocation::NotNeeded;
     }
     let Ok(folder) = new_temp_folder("PoPo-Uninstall") else {
-        return false;
+        return Relocation::Failed;
     };
     let copy = folder.join(INSTALLED_NAME);
     if fs::copy(&exe, &copy).is_err() {
         remove_folder(&folder);
-        return false;
+        return Relocation::Failed;
     }
     let spawned = Command::new(&copy)
         .args(args)
@@ -116,9 +128,13 @@ pub fn relocate_if_installed(args: &[String]) -> bool {
         .is_ok();
     if !spawned {
         remove_folder(&folder);
+        return Relocation::Failed;
     }
-    spawned
+    Relocation::Started
 }
+
+/// Shown when `relocate_if_installed` fails.
+pub const RELOCATION_FAILED: &str = "PoPo Uninstall couldn't start from a temporary copy, so it can't remove PoPo's folder. Check that your Temp folder has free space and isn't blocked, then try again.";
 
 /// Run the NSIS uninstaller silently and wait for it.
 pub fn run_uninstaller(delete_data: bool) -> Result<(), Failure> {

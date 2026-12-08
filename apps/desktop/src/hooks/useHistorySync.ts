@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { subscribeToSessions } from "../lib/firestore";
-import { loadLocalSessions, retryUploads } from "../lib/sessionUpload";
+import { loadLocalAudioPaths, loadLocalSessions, retryUploads } from "../lib/sessionUpload";
 import { dataOwner } from "../lib/pendingSync";
 import { useHistoryStore } from "../store/historyStore";
 import { useAuthStore } from "../store/authStore";
@@ -9,7 +9,8 @@ import { isFirebaseConfigured } from "../lib/firebase";
 /**
  * useHistorySync — fill History.
  *
- *   - At startup, the sessions kept on this PC (commands/sessions.rs).
+ *   - At startup, the sessions kept on this PC (commands/sessions.rs)
+ *     and where their recordings are.
  *   - While signed in, the account's sessions from Firestore, live. Each
  *     snapshot also retries sessions still waiting for their upload.
  *   - On sign-out, lib/accountData removes the cloud sessions from the
@@ -22,6 +23,9 @@ export function useHistorySync() {
 
   useEffect(() => {
     let cancelled = false;
+    void loadLocalAudioPaths().then((paths) => {
+      if (!cancelled) useHistoryStore.getState().setAudioPaths(paths);
+    });
     void loadLocalSessions().then((entries) => {
       if (cancelled) return;
       useHistoryStore.getState().setLocal(entries);

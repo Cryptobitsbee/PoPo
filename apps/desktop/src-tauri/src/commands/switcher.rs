@@ -175,6 +175,12 @@ pub fn cmd_set_pending_forced_mode(
     if trimmed.is_empty() {
         return Err("empty mode id".to_string());
     }
+    // The time first: an Auto-format change arriving between the two
+    // writes then sees a pick newer than itself and leaves it alone
+    // (commands/settings.rs).
+    if let Ok(mut at) = state.inner().pending_forced_mode_at_ms.lock() {
+        *at = crate::hotkey::unix_now_ms();
+    }
     let mut slot = state
         .inner()
         .pending_forced_mode_id

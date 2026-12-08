@@ -17,6 +17,11 @@
  * another account stay here until that account signs in again, so one
  * account's data is never written into another's.
  *
+ * Changes are keyed by account and item (`<owner>/<id>`), so two
+ * accounts' changes to the same id (the factory `mode-auto`, say) are
+ * both kept. Records from before that were keyed by id alone and are
+ * re-keyed when read.
+ *
  * Stored in localStorage as `popo:pending:<collection>`.
  */
 
@@ -24,6 +29,8 @@ export type SyncCollection = "modes" | "snippets" | "dictionary";
 
 export interface PendingChange<T> {
   kind: "upsert" | "delete";
+  /** The item's id. Missing in records from older builds (see `readPending`). */
+  id?: string;
   /** The item, for upserts. */
   item?: T;
   /** The account the change belongs to; null before any sign-in. */
@@ -37,7 +44,18 @@ export interface PendingChange<T> {
   addOnly?: boolean;
 }
 
+/** Changes by `entryKey(owner, id)`. */
 type Journal<T> = Record<string, PendingChange<T>>;
+
+/** Firestore ids and Firebase uids never contain "/". */
+function entryKey(owner: string | null, id: string): string {
+  return `${owner ?? ""}/${id}`;
+}
+
+/** The item id of journal entry `k`. */
+function itemId<T>(k: string, change: PendingChange<T>): string {
+  return change.id ?? k.slice(k.indexOf("/") + 1);
+}
 
 const OWNER_KEY = "popo:data-owner";
 const MIGRATED_KEY = "popo:pending-migrated";
@@ -55,20 +73,32 @@ function readJson<T>(name: string, fallback: T): T {
   }
 }
 
-function writeJson(name: string, value: unknown): void {
+/** False when the value could not be stored. */
+function writeJson(name: string, value: unknown): boolean {
   try {
     localStorage.setItem(name, JSON.stringify(value));
+    return true;
   } catch {
     // Quota / private mode: the change still applies locally.
+    return false;
   }
 }
 
 export function readPending<T>(collection: SyncCollection): Journal<T> {
-  return readJson<Journal<T>>(key(collection), {});
+  const stored = readJson<Journal<T>>(key(collection), {});
+  // Older builds keyed changes by item id alone.
+  const journal: Journal<T> = {};
+  for (const [k, change] of Object.entries(stored)) {
+    const id = k.includes("/") ? itemId(k, change) : k;
+    const next = entryKey(change.owner, id);
+    const existing = journal[next];
+    if (!existing || existing.seq < change.seq) journal[next] = { ...change, id };
+  }
+  return journal;
 }
 
-function writePending<T>(collection: SyncCollection, journal: Journal<T>): void {
-  writeJson(key(collection), journal);
+function writePending<T>(collection: SyncCollection, journal: Journal<T>): boolean {
+  return writeJson(key(collection), journal);
 }
 
 let lastSeq = Date.now();
@@ -106,17 +136,25 @@ export function recordChange<T>(
 ): number {
   const journal = readPending<T>(collection);
   const seq = nextSeq();
-  journal[id] = { ...change, owner: dataOwner(), seq };
+  const owner = dataOwner();
+  journal[entryKey(owner, id)] = { ...change, id, owner, seq };
   writePending(collection, journal);
   return seq;
 }
 
-/** Firestore confirmed change `seq` for `id`: forget it, unless a newer change replaced it. */
+/**
+ * Firestore confirmed change `seq` for `id`: forget it, unless a newer
+ * change replaced it. Sequence numbers are unique, so this finds the
+ * change whichever account it belongs to.
+ */
 export function confirmChange(collection: SyncCollection, id: string, seq: number): void {
   const journal = readPending(collection);
-  if (journal[id]?.seq === seq) {
-    delete journal[id];
-    writePending(collection, journal);
+  for (const [k, change] of Object.entries(journal)) {
+    if (change.seq === seq && itemId(k, change) === id) {
+      delete journal[k];
+      writePending(collection, journal);
+      return;
+    }
   }
 }
 
@@ -125,11 +163,16 @@ export function adoptUnowned(uid: string): void {
   for (const collection of ["modes", "snippets", "dictionary"] as const) {
     const journal = readPending(collection);
     let changed = false;
-    for (const change of Object.values(journal)) {
-      if (change.owner === null) {
-        change.owner = uid;
-        changed = true;
+    for (const [k, change] of Object.entries(journal)) {
+      if (change.owner !== null) continue;
+      const id = itemId(k, change);
+      delete journal[k];
+      const target = entryKey(uid, id);
+      // The account's own change wins when it is newer.
+      if (!journal[target] || journal[target].seq < change.seq) {
+        journal[target] = { ...change, id, owner: uid };
       }
+      changed = true;
     }
     if (changed) writePending(collection, journal);
   }
@@ -148,12 +191,16 @@ export function migrateSignedOutItems<T extends { id: string }>(
   const done = readJson<Record<string, boolean>>(MIGRATED_KEY, {});
   if (done[collection]) return;
   const journal = readPending<T>(collection);
+  const owner = dataOwner();
   for (const item of items) {
-    if (!journal[item.id]) {
-      journal[item.id] = { kind: "upsert", item, owner: dataOwner(), seq: nextSeq(), addOnly: true };
+    const k = entryKey(owner, item.id);
+    if (!journal[k]) {
+      journal[k] = { kind: "upsert", id: item.id, item, owner, seq: nextSeq(), addOnly: true };
     }
   }
-  writePending(collection, journal);
+  // Marked done only once the record is stored; otherwise the next
+  // sign-in could replace items that never reached the cloud.
+  if (!writePending(collection, journal)) return;
   done[collection] = true;
   writeJson(MIGRATED_KEY, done);
 }
@@ -177,8 +224,9 @@ export function mergeWithPending<T extends { id: string }>(
 ): T[] {
   const journal = readPending<T>(collection);
   const byId = new Map(remote.map((item) => [item.id, item]));
-  for (const [id, change] of Object.entries(journal)) {
+  for (const [k, change] of Object.entries(journal)) {
     if (change.owner !== uid) continue;
+    const id = itemId(k, change);
     if (change.kind === "delete") {
       byId.delete(id);
     } else if (change.item && !(change.addOnly && byId.has(id))) {
@@ -199,8 +247,19 @@ export function mergeWithPending<T extends { id: string }>(
 
 // ─── Sending changes ───────────────────────────────────────────────
 
-/** Changes being written right now, so a snapshot cannot send one twice. */
-const inFlight = new Set<string>();
+/**
+ * Changes being written right now, with when each write started, so a
+ * snapshot cannot send one twice.
+ */
+const inFlight = new Map<string, number>();
+
+/**
+ * A write still unanswered after this long is treated as lost (offline,
+ * or a request that never settles), so the next snapshot or sign-in can
+ * send the change again. Writes are idempotent, so a late answer to the
+ * first one does no harm.
+ */
+const STALLED_WRITE_MS = 60_000;
 
 /**
  * Write one recorded change with `send`, then forget it once Firestore
@@ -213,14 +272,19 @@ export function sendChange(
   send: () => Promise<void>,
 ): Promise<void> {
   const flightKey = `${collection}:${id}:${seq}`;
-  if (inFlight.has(flightKey)) return Promise.resolve();
-  inFlight.add(flightKey);
+  const started = inFlight.get(flightKey);
+  if (started !== undefined && Date.now() - started < STALLED_WRITE_MS) return Promise.resolve();
+  const startedAt = Date.now();
+  inFlight.set(flightKey, startedAt);
   return send()
     .then(() => confirmChange(collection, id, seq))
     .catch(() => {
       // Stays recorded; sent again on the next snapshot or sign-in.
     })
-    .finally(() => inFlight.delete(flightKey));
+    .finally(() => {
+      // A resend after a stall owns the entry now.
+      if (inFlight.get(flightKey) === startedAt) inFlight.delete(flightKey);
+    });
 }
 
 /**
@@ -236,8 +300,9 @@ export async function replayPending<T extends { id: string }>(
 ): Promise<void> {
   const journal = readPending<T>(collection);
   await Promise.all(
-    Object.entries(journal).map(([id, change]) => {
+    Object.entries(journal).map(([k, change]) => {
       if (change.owner !== uid) return Promise.resolve();
+      const id = itemId(k, change);
       if (change.kind === "delete") {
         return sendChange(collection, id, change.seq, () => remove(id));
       }

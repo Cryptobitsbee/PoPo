@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{
-    GetLastError, BOOL, COLORREF, ERROR_ALREADY_EXISTS, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
-    POINT, RECT, WPARAM,
+    CloseHandle, GetLastError, BOOL, COLORREF, ERROR_ALREADY_EXISTS, HANDLE, HINSTANCE, HWND,
+    LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
@@ -74,15 +74,15 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
-    GetCursorPos, GetMessageW, KillTimer, LoadCursorW, LoadIconW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos,
-    SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage, CS_HREDRAW, CS_VREDRAW,
-    HTCAPTION, HTCLIENT, IDC_ARROW, MSG, SPI_GETCLIENTAREAANIMATION, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, SW_SHOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP,
-    WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSEXW,
-    WS_CAPTION, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    GetCursorPos, GetMessageW, KillTimer, LoadCursorW, LoadIconW, MessageBoxW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer,
+    SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage, CS_HREDRAW,
+    CS_VREDRAW, HTCAPTION, HTCLIENT, IDC_ARROW, MB_ICONINFORMATION, MB_OK, MSG,
+    SPI_GETCLIENTAREAANIMATION, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_RESTORE, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WA_INACTIVE,
+    WINDOW_EX_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT,
+    WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
 };
 
 use crate::install::{self, Failure};
@@ -249,6 +249,50 @@ thread_local! {
 
 /// Holds the single-instance mutex for the life of the process.
 pub struct InstanceGuard(#[allow(dead_code)] HANDLE);
+
+/// Held by the one Setup or Uninstall allowed to change the installation,
+/// for the life of the process.
+pub struct OperationGuard(#[allow(dead_code)] HANDLE);
+
+/// One lock for Setup and Uninstall together (`single_instance` only
+/// stops a second copy of the same one), so an update cannot write files
+/// while an uninstall deletes them. NSIS's own uninstall run during an
+/// update (uninstall::pass_through) is part of that update and does not
+/// take it. None when another one holds it: its window, if it has one, is
+/// brought forward, and `interactive` also says why nothing else happens.
+pub fn operation_lock(interactive: bool) -> Option<OperationGuard> {
+    unsafe {
+        let handle = CreateMutexW(None, true, w!("Local\\PoPoSetupOperation")).ok()?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Closed before the message box, so this process does not keep
+            // the lock alive after its real holder exits.
+            let _ = CloseHandle(handle);
+            if let Ok(existing) = FindWindowW(CLASS_NAME, None) {
+                let _ = ShowWindow(existing, SW_RESTORE);
+                let _ = SetForegroundWindow(existing);
+            }
+            if interactive {
+                show_message(
+                    "Another PoPo Setup or Uninstall is running. Let it finish or close it, then try again.",
+                );
+            }
+            return None;
+        }
+        Some(OperationGuard(handle))
+    }
+}
+
+/// A plain message box, for the few cases where no window opens.
+pub fn show_message(text: &str) {
+    unsafe {
+        let _ = MessageBoxW(
+            HWND::default(),
+            &HSTRING::from(text),
+            w!("PoPo"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
 
 /// Returns None, after bringing the existing window forward, when Setup
 /// is already running.

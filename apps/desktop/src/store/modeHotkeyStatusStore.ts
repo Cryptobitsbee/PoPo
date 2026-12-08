@@ -16,8 +16,14 @@ interface ModeHotkeyStatusStore {
   setSkipped: (skipped: SkippedModeHotkey[]) => void;
 }
 
+/** A map with no inherited keys, so an id like "toString" finds nothing. */
+function problemsOf(skipped: SkippedModeHotkey[]): Record<string, string> {
+  const problems: Record<string, string> = Object.create(null);
+  for (const s of skipped) problems[s.modeId] = s.reason;
+  return problems;
+}
+
 export const useModeHotkeyStatusStore = create<ModeHotkeyStatusStore>((set) => ({
-  problems: {},
-  setSkipped: (skipped) =>
-    set({ problems: Object.fromEntries(skipped.map((s) => [s.modeId, s.reason])) }),
+  problems: problemsOf([]),
+  setSkipped: (skipped) => set({ problems: problemsOf(skipped) }),
 }));

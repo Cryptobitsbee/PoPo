@@ -108,7 +108,8 @@ pub struct JournalMeta {
     /// and falls back to normal resolution if it no longer exists.
     #[serde(default)]
     pub mode_id: Option<String>,
-    /// `GcpConfig::language_code` at press time, recorded on the session.
+    /// The language hinted at press time (the mode's own, else the
+    /// Settings one; "" for auto-detect), recorded on the session.
     #[serde(default)]
     pub language: String,
     /// Exact `languageCodes` sent to the engine. Empty means auto-detect.

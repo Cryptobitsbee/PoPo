@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore, rustLanguageCode } from "../store/settingsStore";
 import { useHotkeyStatusStore } from "../store/hotkeyStatusStore";
@@ -7,6 +7,7 @@ import {
   type SkippedModeHotkey,
 } from "../store/modeHotkeyStatusStore";
 import { useModesStore } from "../store/modesStore";
+import { isTranscribeLanguage } from "../lib/languages";
 import { useSnippetsStore } from "../store/snippetsStore";
 import { useDictionaryStore } from "../store/dictionaryStore";
 
@@ -63,6 +64,9 @@ export function useApplySettingsToRust() {
 
   // Phase D
   const autoFormat = useSettingsStore((s) => s.settings.autoFormat);
+  // When Auto-format last changed. Rust clears a Quick Switcher pick made
+  // before it, but not one made during the push's debounce.
+  const autoFormatChangedAt = useMemo(() => Date.now(), [autoFormat]);
   const defaultModeId = useSettingsStore((s) => s.settings.defaultModeId);
   const modes = useModesStore((s) => s.modes);
   // Resolve the default mode's systemPrompt. When no match (modes
@@ -118,6 +122,10 @@ export function useApplySettingsToRust() {
     // Per-mode sound preset (Session 33). Empty/undefined defaults
     // to "default" on the Rust side via `resolve_sound_preset`.
     soundPreset: m.soundPreset ?? "default",
+    // Spoken-language hint: "" uses the Settings language, "auto" forces
+    // auto-detect. A code the speech model does not know (Tamil, saved
+    // by older versions) is sent as "" so the dictation still opens.
+    language: isTranscribeLanguage(m.language) ? m.language! : "",
   }));
   // The main shortcut is part of the key: a mode shortcut skipped for
   // clashing with the old one is registered once the main one changes.
@@ -127,7 +135,7 @@ export function useApplySettingsToRust() {
     modeBindingsPayload
       .map(
         (m) =>
-          `${m.id}␟${m.name}␟${m.systemPrompt}␟${m.apps.join("|")}␟${m.isDefault}␟${m.hotkey}␟${m.soundPreset}`,
+          `${m.id}␟${m.name}␟${m.systemPrompt}␟${m.apps.join("|")}␟${m.isDefault}␟${m.hotkey}␟${m.soundPreset}␟${m.language}`,
       )
       .join("\n");
 
@@ -225,9 +233,11 @@ export function useApplySettingsToRust() {
   // apps. It changes only when the user flips it (lib/startAtLogin.ts).
 
   // Phase D
-  useDebouncedInvoke("cmd_set_auto_format", { enabled: autoFormat }, [
-    autoFormat,
-  ]);
+  useDebouncedInvoke(
+    "cmd_set_auto_format",
+    { enabled: autoFormat, changedAtMs: autoFormatChangedAt },
+    [autoFormat],
+  );
   useDebouncedInvoke(
     "cmd_set_auto_format_prompt",
     { prompt: autoFormatPrompt },

@@ -31,7 +31,10 @@ async function cloudSessions(uid: string, fresh: boolean): Promise<Session[]> {
   }
   const sessions = await trackSync("load", `users/${uid}/sessions/*`, () => loadAllSessions(uid));
   cache = { uid, sessions, loadedAt: Date.now() };
-  deletedIds.clear();
+  // A read can still return a session deleted a moment ago. Keep leaving
+  // those out; forget only the ids the read confirms are gone.
+  const fetched = new Set(sessions.map((s) => s.id));
+  for (const id of [...deletedIds]) if (!fetched.has(id)) deletedIds.delete(id);
   return sessions;
 }
 
@@ -54,19 +57,21 @@ export async function allSessionsNow(): Promise<Session[]> {
 export function useAllSessions(): Session[] {
   const live = useHistoryStore((s) => s.sessions);
   const uid = useAuthStore((s) => (s.status === "signed-in" ? (s.user?.uid ?? null) : null));
-  const [full, setFull] = useState<Session[]>(() =>
-    uid && cache?.uid === uid ? cache.sessions : [],
+  // Kept with its account, so another account's totals never show while
+  // the new account's list loads (or if it fails to).
+  const [full, setFull] = useState<{ uid: string; sessions: Session[] } | null>(() =>
+    uid && cache?.uid === uid ? { uid, sessions: cache.sessions } : null,
   );
 
   useEffect(() => {
     if (!uid) {
-      setFull([]);
+      setFull(null);
       return;
     }
     let cancelled = false;
     cloudSessions(uid, false)
       .then((sessions) => {
-        if (!cancelled) setFull(sessions);
+        if (!cancelled) setFull({ uid, sessions });
       })
       .catch(() => {
         // trackSync logged it; the live list is shown on its own.
@@ -76,5 +81,8 @@ export function useAllSessions(): Session[] {
     };
   }, [uid]);
 
-  return useMemo(() => mergeLists(uid ? full : [], live), [full, live, uid]);
+  return useMemo(
+    () => mergeLists(uid && full?.uid === uid ? full.sessions : [], live),
+    [full, live, uid],
+  );
 }

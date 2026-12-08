@@ -243,6 +243,7 @@ pub fn run() {
                 audio_cmds::cmd_read_audio_bytes,
                 audio_cmds::cmd_delete_audio_file,
                 audio_cmds::cmd_delete_session_audio,
+                audio_cmds::cmd_local_audio_paths,
                 crate::commands::sessions::cmd_local_sessions_save,
                 crate::commands::sessions::cmd_local_sessions_list,
                 crate::commands::sessions::cmd_local_sessions_delete,
@@ -716,8 +717,18 @@ pub fn run() {
 
             Ok(())
         })
-        .run(context)
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Quit from the tray, or Windows ending the session: keep the
+            // settings the window pushed in its last second.
+            if let tauri::RunEvent::Exit = event {
+                crate::commands::engine_snapshot::save_on_exit(
+                    app,
+                    app.state::<PopoState>().inner(),
+                );
+            }
+        });
 }
 
 /// Show + focus the main window. Used by both tray-click and the Open menu.

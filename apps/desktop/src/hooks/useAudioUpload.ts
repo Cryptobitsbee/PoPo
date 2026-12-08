@@ -1,17 +1,9 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ref, uploadBytes } from "firebase/storage";
-import { doc, updateDoc } from "firebase/firestore";
-import { storage, db, isFirebaseConfigured } from "../lib/firebase";
 import { useAuthStore } from "../store/authStore";
 import { useSettingsStore } from "../store/settingsStore";
-import { useHistoryStore } from "../store/historyStore";
-import {
-  audioFormatOfPath,
-  audioMimeType,
-  cloudAudioPath,
-  readLocalAudio,
-} from "../lib/audio-format";
+import { dataOwner } from "../lib/pendingSync";
+import { uploadSessionAudio } from "../lib/cloudAudio";
 
 /** Payload of Rust's `session:audio`: a session's recording was saved. */
 export interface SessionAudio {
@@ -44,8 +36,6 @@ export interface SessionAudio {
  *      recording device. Used when cloud URL is not yet available.
  */
 export function useAudioUpload() {
-  const user = useAuthStore((s) => s.user);
-
   useEffect(() => {
     // Same race guard as useSessionSave: if the effect re-runs
     // before `listen()` resolves, the pending listener would be
@@ -64,61 +54,15 @@ export function useAudioUpload() {
       const { storeAudio, privacyMode } = useSettingsStore.getState().settings;
       if (!storeAudio || privacyMode) return;
 
-      const uid = user?.uid;
-      if (!uid || !isFirebaseConfigured || !storage || !db) return;
-      if (!audioStoragePath) return;
-      // `session:created` arrives first, so the session is normally in
-      // the store; the metadata below is only descriptive if it is not.
-      const session = useHistoryStore
-        .getState()
-        .sessions.find((s) => s.id === id);
-
-      try {
-        // Read the recording via Rust command (no fs-plugin scope needed).
-        const uint8 = await readLocalAudio(audioStoragePath);
-        if (uint8.length === 0) {
-          // eslint-disable-next-line no-console
-          console.warn(
-            "[popo] useAudioUpload: empty bytes from cmd_read_audio_bytes",
-          );
-          return;
-        }
-
-        // Opus since Session 66, WAV for older local files. Object name
-        // and content type must agree with the format: Storage Rules
-        // pair `.opus` with `audio/ogg` and `.wav` with `audio/wav`.
-        const format = audioFormatOfPath(audioStoragePath);
-        const contentType = audioMimeType(format);
-        const blob = new Blob([uint8], { type: contentType });
-
-        // Persist only the object path. Playback resolves an authenticated
-        // download URL on demand through the Firebase SDK instead of storing
-        // a long-lived bearer URL in Firestore.
-        const cloudPath = cloudAudioPath(uid, id, format);
-        const audioRef = ref(storage, cloudPath);
-        await uploadBytes(audioRef, blob, {
-          contentType,
-          customMetadata: {
-            sessionId: id,
-            durationMs: String(session?.durationMs ?? 0),
-            language: session?.language ?? "",
-          },
-        });
-
-        const sessionRef = doc(db, "users", uid, "sessions", id);
-        await updateDoc(sessionRef, { audioCloudPath: cloudPath });
-
-        useHistoryStore.getState().updateSession(id, { audioCloudPath: cloudPath });
-
-        // eslint-disable-next-line no-console
-        console.info(
-          `[popo] audio uploaded (${(uint8.length / 1024).toFixed(0)} KB) → ${cloudPath}`,
-        );
-      } catch (e) {
-        // eslint-disable-next-line no-console
-        console.warn("[popo] useAudioUpload failed:", e);
-        // Non-blocking — local audioStoragePath still works for same-device playback.
-      }
+      // The account signed in now, if this PC shows its data. Read when
+      // the event arrives: `user` from the render can be stale.
+      const { status, user: current } = useAuthStore.getState();
+      const uid =
+        status === "signed-in" && current?.uid && dataOwner() === current.uid
+          ? current.uid
+          : null;
+      if (!uid || !audioStoragePath) return;
+      await uploadSessionAudio(uid, id, audioStoragePath);
     })
       .then((fn) => {
         if (cancelled) {
@@ -135,5 +79,5 @@ export function useAudioUpload() {
       cancelled = true;
       unlisten?.();
     };
-  }, [user]);
+  }, []);
 }

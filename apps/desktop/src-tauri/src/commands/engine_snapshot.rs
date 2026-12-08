@@ -12,8 +12,16 @@
 //
 // `engine-settings.json` in the app data folder. It holds snippets and
 // mode prompts, so "Delete everything" removes it (commands/account.rs).
+//
+// Every save numbers its capture, and a capture older than the newest one
+// written is dropped, so two saves finishing out of order cannot leave
+// the older settings on disk. "Delete everything" (`erase`) counts as the
+// newest, so a save captured before it cannot write the deleted settings
+// back. The last settings are also saved when PoPo quits (`save_on_exit`),
+// because the window asks for a save only a second after its last push.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -23,8 +31,15 @@ use crate::hotkey::{ModeBinding, PasteOverride, PopoState, RecordingMode, Snippe
 
 const FILE_NAME: &str = "engine-settings.json";
 
-/// One save at a time, so two cannot interleave on disk.
-static WRITE_LOCK: Mutex<()> = Mutex::new(());
+/// The number of the newest capture. Taken and captured under this lock,
+/// so a higher number always holds newer settings.
+static CAPTURES: Mutex<u64> = Mutex::new(0);
+/// One write at a time, holding the number of the newest capture written
+/// (or of the last `erase`).
+static WRITE_LOCK: Mutex<u64> = Mutex::new(0);
+/// The main window asked for a save since startup or the last `erase`, so
+/// the settings Rust has are the user's and worth saving at exit.
+static SAVE_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -99,23 +114,76 @@ pub async fn cmd_save_engine_snapshot(
     if window.label() != "main" {
         return Err("only the main window saves settings".into());
     }
-    let bytes = serde_json::to_vec(&capture(state.inner()))
-        .map_err(|e| format!("could not encode settings: {e}"))?;
+    SAVE_REQUESTED.store(true, Ordering::SeqCst);
+    let (number, bytes) = capture_next(state.inner())?;
     let path = snapshot_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = WRITE_LOCK
-            .lock()
-            .map_err(|_| "settings save lock poisoned".to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("could not save settings: {e}"))?;
-        }
-        // Temp file, then rename, so a crash cannot leave half a file.
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("could not save settings: {e}"))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("could not save settings: {e}"))
-    })
-    .await
-    .map_err(|e| format!("could not save settings: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || write_if_newest(&path, number, &bytes))
+        .await
+        .map_err(|e| format!("could not save settings: {e}"))?
+}
+
+/// Save the settings Rust has, as PoPo exits: a save the window scheduled
+/// would otherwise be lost. Skipped when the window never asked for one,
+/// so the defaults of a window that never loaded are not written.
+pub fn save_on_exit(app: &AppHandle, state: &PopoState) {
+    if !SAVE_REQUESTED.load(Ordering::SeqCst) {
+        return;
+    }
+    let result = capture_next(state)
+        .and_then(|(number, bytes)| write_if_newest(&snapshot_path(app)?, number, &bytes));
+    if let Err(e) = result {
+        tracing::warn!("could not save the dictation settings at exit: {e}");
+    }
+}
+
+/// Delete the saved settings ("Delete everything"). Call after clearing
+/// the settings Rust holds: a save captured before this is dropped, and
+/// one captured after holds only what is left. A missing file is fine.
+pub(crate) fn erase(app: &AppHandle) -> std::io::Result<()> {
+    let path = snapshot_path(app).map_err(std::io::Error::other)?;
+    let number = {
+        let mut captures = CAPTURES.lock().unwrap_or_else(|p| p.into_inner());
+        *captures += 1;
+        *captures
+    };
+    let mut written = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    *written = number;
+    SAVE_REQUESTED.store(false, Ordering::SeqCst);
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+/// Number and capture the current settings, encoded.
+fn capture_next(state: &PopoState) -> Result<(u64, Vec<u8>), String> {
+    let mut captures = CAPTURES
+        .lock()
+        .map_err(|_| "settings capture lock poisoned".to_string())?;
+    *captures += 1;
+    let bytes = serde_json::to_vec(&capture(state))
+        .map_err(|e| format!("could not encode settings: {e}"))?;
+    Ok((*captures, bytes))
+}
+
+/// Write capture `number`, unless a newer one was written (or an erase
+/// came) since it was taken.
+fn write_if_newest(path: &Path, number: u64, bytes: &[u8]) -> Result<(), String> {
+    let mut written = WRITE_LOCK
+        .lock()
+        .map_err(|_| "settings save lock poisoned".to_string())?;
+    if number <= *written {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("could not save settings: {e}"))?;
+    }
+    // Temp file, then rename, so a crash cannot leave half a file.
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("could not save settings: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("could not save settings: {e}"))?;
+    *written = number;
+    Ok(())
 }
 
 fn set<T>(slot: &Mutex<T>, value: Option<T>) {
@@ -173,4 +241,25 @@ pub fn restore(identifier: &str, state: &PopoState) -> bool {
     set(&state.vertex_location, snapshot.vertex_location);
     tracing::info!("restored saved dictation settings");
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_file() -> PathBuf {
+        std::env::temp_dir()
+            .join(format!("popo-snapshot-test-{}", uuid::Uuid::new_v4()))
+            .join(FILE_NAME)
+    }
+
+    #[test]
+    fn an_older_capture_never_overwrites_a_newer_one() {
+        let path = temp_file();
+        let base = *WRITE_LOCK.lock().unwrap();
+        write_if_newest(&path, base + 2, b"new").unwrap();
+        write_if_newest(&path, base + 1, b"old").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 }

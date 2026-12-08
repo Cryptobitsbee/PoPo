@@ -36,8 +36,16 @@ export function useAuth() {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       // Before setUser: the sync hooks start on the new user and must
-      // find this PC's data already sorted to the right account.
-      prepareAccountData(user?.uid ?? null);
+      // find this PC's data already sorted to the right account. A
+      // failure there (storage full, say) must not keep the previous
+      // account signed in on screen: the data owner changes last, so the
+      // sync hooks still refuse to write the old data into the new one.
+      try {
+        prepareAccountData(user?.uid ?? null);
+      } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error("[popo] could not prepare this PC's data for the account:", error);
+      }
       setUser(user);
 
       if (user?.uid) {

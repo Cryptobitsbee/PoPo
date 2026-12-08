@@ -308,23 +308,47 @@ pub async fn cmd_set_start_at_login(app: AppHandle, enabled: bool) -> Result<(),
 /// Toggle Gemini Flash post-processing (Settings → Auto-format with AI).
 /// When enabled, every successful transcript is passed through
 /// `gcp::gemini::polish` with the current `auto_format_prompt`.
+///
+/// `changed_at_ms` is when the user flipped the switch (Unix ms). The
+/// frontend sends it after a 300 ms debounce, so a Quick Switcher pick
+/// can arrive in between; only a pick made before the change is cleared.
 #[tauri::command]
-pub fn cmd_set_auto_format(state: State<'_, PopoState>, enabled: bool) -> Result<(), String> {
+pub fn cmd_set_auto_format(
+    state: State<'_, PopoState>,
+    enabled: bool,
+    changed_at_ms: Option<u64>,
+) -> Result<(), String> {
     let mut slot = state
         .inner()
         .auto_format_enabled
         .lock()
         .map_err(|_| "PopoState auto_format_enabled mutex poisoned".to_string())?;
+    let changed = *slot != enabled;
     *slot = enabled;
     drop(slot);
     crate::hotkey::forget_shown_notices(state.inner());
     // A Quick Switcher pick made before the switch changed would apply
     // to a later dictation the user no longer expects it on.
-    if let Ok(mut pending) = state.inner().pending_forced_mode_id.lock() {
-        *pending = None;
+    if changed {
+        clear_pick_made_before(state.inner(), changed_at_ms.unwrap_or(u64::MAX));
     }
     tracing::info!("cmd_set_auto_format: {enabled}");
     Ok(())
+}
+
+/// Drop the pending Quick Switcher pick if it was made before `cutoff_ms`.
+fn clear_pick_made_before(state: &PopoState, cutoff_ms: u64) {
+    let picked_at = state
+        .pending_forced_mode_at_ms
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(0);
+    if picked_at >= cutoff_ms {
+        return;
+    }
+    if let Ok(mut pending) = state.pending_forced_mode_id.lock() {
+        *pending = None;
+    }
 }
 
 /// Set the Gemini system prompt. The frontend resolves
@@ -855,5 +879,34 @@ fn digit_to_code(c: char) -> Code {
         '8' => Code::Digit8,
         '9' => Code::Digit9,
         _ => Code::Space, // unreachable
+    }
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    fn with_pick(at_ms: u64) -> PopoState {
+        let state = PopoState::default();
+        *state.pending_forced_mode_id.lock().unwrap() = Some("mode-email".into());
+        *state.pending_forced_mode_at_ms.lock().unwrap() = at_ms;
+        state
+    }
+
+    #[test]
+    fn a_pick_made_before_the_change_is_cleared() {
+        let state = with_pick(1_000);
+        clear_pick_made_before(&state, 2_000);
+        assert!(state.pending_forced_mode_id.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_pick_made_after_the_change_stays() {
+        let state = with_pick(2_500);
+        clear_pick_made_before(&state, 2_000);
+        assert_eq!(
+            state.pending_forced_mode_id.lock().unwrap().as_deref(),
+            Some("mode-email")
+        );
     }
 }
