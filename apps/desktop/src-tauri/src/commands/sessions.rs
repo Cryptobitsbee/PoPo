@@ -18,6 +18,7 @@
 // could be followed by a save it had already overtaken.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde_json::Value;
@@ -29,6 +30,14 @@ const MAX_ENTRY_BYTES: usize = 2 * 1024 * 1024;
 
 /// One local-sessions file operation at a time (see the top of the file).
 static LOCK: Mutex<()> = Mutex::new(());
+
+/// How many times the folder was erased ("Delete all my data"). The lock
+/// keeps saves and the erase from overlapping, but not in the order they
+/// were asked for: a save still queued on the blocking pool can take the
+/// lock after the erase. Each save notes this count when it is requested
+/// and is dropped if an erase came since, so deleted data is not
+/// written back.
+static ERASES: AtomicU64 = AtomicU64::new(0);
 
 fn locked<T>(f: impl FnOnce() -> T) -> T {
     // A poisoned lock only means an earlier operation panicked; the files
@@ -81,9 +90,23 @@ pub async fn cmd_local_sessions_save(
         return Err("session is too large to keep locally".into());
     }
     let dir = local_sessions_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || locked(|| save_entry(&dir, &id, &bytes)))
-        .await
-        .map_err(|e| format!("could not save the session: {e}"))?
+    let requested_in = ERASES.load(Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        save_unless_erased(&dir, &id, &bytes, requested_in)
+    })
+    .await
+    .map_err(|e| format!("could not save the session: {e}"))?
+}
+
+/// Save, unless the folder was erased after the save was requested.
+fn save_unless_erased(dir: &Path, id: &str, bytes: &[u8], requested_in: u64) -> Result<(), String> {
+    locked(|| {
+        if ERASES.load(Ordering::SeqCst) != requested_in {
+            tracing::info!("local sessions: dropped a save requested before the erase");
+            return Ok(());
+        }
+        save_entry(dir, id, bytes)
+    })
 }
 
 fn save_entry(dir: &Path, id: &str, bytes: &[u8]) -> Result<(), String> {
@@ -158,7 +181,14 @@ pub(crate) fn remove_all(app: &AppHandle) -> std::io::Result<()> {
     let Ok(dir) = local_sessions_dir(app) else {
         return Ok(());
     };
-    locked(|| match std::fs::remove_dir_all(&dir) {
+    erase_dir(&dir)
+}
+
+fn erase_dir(dir: &Path) -> std::io::Result<()> {
+    // Counted before waiting for the lock, so a save requested while the
+    // erase waits is dropped too.
+    ERASES.fetch_add(1, Ordering::SeqCst);
+    locked(|| match std::fs::remove_dir_all(dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
     })
@@ -167,6 +197,22 @@ pub(crate) fn remove_all(app: &AppHandle) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_requested_before_an_erase_is_dropped() {
+        let dir =
+            std::env::temp_dir().join(format!("popo-sessions-erase-{}", uuid::Uuid::new_v4()));
+        let requested_in = ERASES.load(Ordering::SeqCst);
+        save_entry(&dir, "kept", b"{}").unwrap();
+        erase_dir(&dir).unwrap();
+        // The queued save runs only now, after the erase.
+        save_unless_erased(&dir, "late", b"{}", requested_in).unwrap();
+        assert!(!dir.exists());
+        // A save requested after the erase is written.
+        save_unless_erased(&dir, "new", b"{}", ERASES.load(Ordering::SeqCst)).unwrap();
+        assert!(dir.join("new.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn saves_replace_and_leave_no_temp_file() {

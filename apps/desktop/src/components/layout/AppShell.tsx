@@ -185,9 +185,9 @@ export default function AppShell() {
         </main>
       </div>
 
-      {/* Outside the inert wrappers: minimise, maximise and close keep
-          working while the setup assistant is open (z-index 200). */}
-      <WindowControls />
+      {/* Window controls (z-index 200). While the setup assistant is open
+          it draws them itself, inside its dialog and focus trap. */}
+      {!showFirstRun && <WindowControls />}
 
       {/* First-run setup assistant — covers the entire main window on
           fresh installs. Dismissed by Skip setup or Finish. */}

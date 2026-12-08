@@ -97,14 +97,44 @@ function merge(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-function saveToDisk(entry: LocalSessionEntry): void {
+/** Resolves false when the entry could not be written. */
+function saveToDisk(entry: LocalSessionEntry): Promise<boolean> {
   // "Delete all my data" removes the folder; a write landing after that
   // (a recording's path arriving late, say) would bring the session back.
-  if (useAuthStore.getState().deleting) return;
-  invoke("cmd_local_sessions_save", { entry }).catch((error) => {
-    // eslint-disable-next-line no-console
-    console.warn("[popo] could not keep the session on this PC:", error);
-  });
+  if (useAuthStore.getState().deleting) return Promise.resolve(true);
+  return invoke("cmd_local_sessions_save", { entry }).then(
+    () => true,
+    (error) => {
+      // eslint-disable-next-line no-console
+      console.warn("[popo] could not keep the session on this PC:", error);
+      return false;
+    },
+  );
+}
+
+/**
+ * The account still adopting this PC's unowned sessions. Set when the
+ * first account signs in and cleared once every adopted entry is on
+ * disk, so an entry whose save failed is adopted again at the next
+ * start instead of staying unowned (and never uploaded) for good.
+ */
+const ADOPT_KEY = "popo:history-adopting";
+
+function readAdopting(): string | null {
+  try {
+    return localStorage.getItem(ADOPT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeAdopting(uid: string | null): void {
+  try {
+    if (uid) localStorage.setItem(ADOPT_KEY, uid);
+    else localStorage.removeItem(ADOPT_KEY);
+  } catch {
+    /* private mode: adoption is retried only while this window lives */
+  }
 }
 
 function deleteFromDisk(id: string): void {
@@ -125,10 +155,17 @@ export const useHistoryStore = create<HistoryStore>((set, get) => {
   /** `local` with every unowned entry given to `uid`, saved to disk. */
   const adopted = (local: Record<string, LocalSessionEntry>, uid: string) => {
     const next = { ...local };
+    const saves: Promise<boolean>[] = [];
     for (const [id, entry] of Object.entries(next)) {
       if (entry.owner !== null) continue;
       next[id] = { ...entry, owner: uid };
-      saveToDisk(next[id]);
+      saves.push(saveToDisk(next[id]));
+    }
+    // Done only once the disk list was read and every save landed.
+    if (localLoaded) {
+      void Promise.all(saves).then((results) => {
+        if (results.every(Boolean) && readAdopting() === uid) writeAdopting(null);
+      });
     }
     return next;
   };
@@ -160,8 +197,9 @@ export const useHistoryStore = create<HistoryStore>((set, get) => {
       // A dictation saved while the list loaded is not in `entries`.
       local = { ...local, ...get().local };
       localLoaded = true;
-      if (adoptWhenLoaded) {
-        local = adopted(local, adoptWhenLoaded);
+      const adopting = adoptWhenLoaded ?? readAdopting();
+      if (adopting) {
+        local = adopted(local, adopting);
         adoptWhenLoaded = null;
       }
       commit({ local });
@@ -170,6 +208,7 @@ export const useHistoryStore = create<HistoryStore>((set, get) => {
     setAudioPaths: (paths) => commit({ audioPaths: { ...paths, ...get().audioPaths } }),
 
     adoptUnowned: (uid) => {
+      writeAdopting(uid);
       if (!localLoaded) adoptWhenLoaded = uid;
       // Entries already in memory now; the rest when the list loads.
       commit({ local: adopted(get().local, uid) });

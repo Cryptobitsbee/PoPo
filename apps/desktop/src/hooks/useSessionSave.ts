@@ -27,9 +27,10 @@ import type { SessionAudio } from "./useAudioUpload";
  *
  * A session dictated while "Delete all my data" runs is held in memory
  * and kept once the deletion ends. Saved during it, its file could land
- * after the deletion removed the folder. When the deletion succeeded it
- * stays on this PC only: it belonged to the deleted account, and would
- * otherwise go to whichever account signs in next.
+ * after the deletion removed the folder. When the cloud data was deleted
+ * it stays on this PC only: it belonged to the deleted account, and would
+ * otherwise go to whichever account signs in next. The same goes for a
+ * recording that started before the deletion ended and finishes after.
  *
  * The Rust side emits the payload with camelCase keys (serde
  * rename_all = "camelCase"), matching the shared-types Session shape.
@@ -46,6 +47,9 @@ export function useSessionSave() {
         if (previous.deleting && !state.deleting) {
           const localOnly = deletionSucceeded;
           deletionSucceeded = false;
+          // A recording that started before this moment belongs to the
+          // deleted account, also when it ends after the deletion.
+          if (localOnly) deletedAccountUntil = Date.now();
           for (const session of heldDuringDeletion.splice(0)) keepSession(session, localOnly);
         }
       }),
@@ -122,10 +126,14 @@ export function useSessionSave() {
 /** Sessions dictated while "Delete all my data" runs. */
 const heldDuringDeletion: Session[] = [];
 let deletionSucceeded = false;
+/** When a successful "Delete all my data" ended; null if none did. */
+let deletedAccountUntil: number | null = null;
 
 /**
- * "Delete all my data" finished: the sessions held during it stay on
- * this PC only. Call before `setDeleting(false)`.
+ * "Delete all my data" removed the cloud data: the sessions held during
+ * it, and any recording that started before it ended, stay on this PC
+ * only. Call once the cloud deletion succeeded, before
+ * `setDeleting(false)`.
  */
 export function keepHeldSessionsLocal(): void {
   deletionSucceeded = true;
@@ -137,6 +145,10 @@ function keepSession(session: Session, localOnly = false): void {
   if (deleting) {
     heldDuringDeletion.push(session);
     return;
+  }
+  // `createdAt` is when the recording started.
+  if (deletedAccountUntil !== null && session.createdAt <= deletedAccountUntil) {
+    localOnly = true;
   }
 
   const signedIn = status === "signed-in" && Boolean(current?.uid);

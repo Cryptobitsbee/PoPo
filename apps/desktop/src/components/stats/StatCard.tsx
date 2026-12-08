@@ -47,13 +47,16 @@ export default function StatCard({
   // The count-up has run (or was skipped): later values show directly.
   const settled = useRef(!countUp);
 
+  // The loop below reads the latest value from targetRef, so a value
+  // that changes mid-count-up retargets it on the same timeline instead
+  // of restarting it from zero.
   useEffect(() => {
     targetRef.current = value;
-    if (settled.current) {
-      setDisplayed(value);
-      return;
-    }
-    startRef.current = null;
+    if (settled.current) setDisplayed(value);
+  }, [value]);
+
+  useEffect(() => {
+    if (settled.current) return;
     let rafId: number;
     const step = (now: number) => {
       if (startRef.current == null) startRef.current = now;
@@ -70,7 +73,7 @@ export default function StatCard({
     };
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [value, duration]);
+  }, [duration]);
 
   return (
     <div

@@ -94,6 +94,11 @@ export default function AccountDangerZone() {
         () => deleteAllCloudUserData(uid),
         { duringDeletion: true },
       );
+      // The cloud copy is gone. A dictation from the deleted account,
+      // finished during the deletion or still recording now, stays on
+      // this PC from here on, even if a step below fails: uploading it
+      // would put data back into the account, or into the next one.
+      keepHeldSessionsLocal();
 
       // 2. Wipe local Rust-owned data while authentication still exists.
       //    This removes WAVs, gcp.json, the DPAPI-protected Gemini key,
@@ -102,9 +107,6 @@ export default function AccountDangerZone() {
       stage = "local";
       await invoke("cmd_clear_local_user_data");
       stage = "done";
-      // A dictation finished during the deletion belonged to the deleted
-      // account: it stays on this PC, not uploaded to the next one.
-      keepHeldSessionsLocal();
 
       // 3. Clear browser-owned state with reset methods that NEVER write to
       //    Firestore, before the account goes, so nothing can be re-uploaded.

@@ -147,7 +147,9 @@ pub(crate) fn erase(app: &AppHandle) -> std::io::Result<()> {
         *captures
     };
     let mut written = WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    *written = number;
+    // Never backwards: a capture taken after this erase may have been
+    // written first, and an older queued save must not land after it.
+    *written = (*written).max(number);
     SAVE_REQUESTED.store(false, Ordering::SeqCst);
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

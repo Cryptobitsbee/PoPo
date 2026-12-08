@@ -256,6 +256,7 @@ export default function PasteOverridesEditor() {
             <AppPicker
               single
               aria-describedby={appMissing ? appErrorId : undefined}
+              aria-invalid={appMissing}
               values={appNameDraft ? [appNameDraft] : []}
               onChange={(v) => {
                 const nextName = v[0] ?? "";
@@ -295,6 +296,7 @@ export default function PasteOverridesEditor() {
                 value={keystrokeDraft}
                 onChange={setKeystrokeDraft}
                 aria-describedby={keyMissing ? keyErrorId : undefined}
+                aria-invalid={keyMissing}
               />
             </div>
             {keyMissing && (

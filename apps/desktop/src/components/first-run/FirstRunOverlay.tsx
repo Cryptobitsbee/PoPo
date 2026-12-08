@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Check } from "@phosphor-icons/react";
 import Button from "../shared/Button";
 import PopoMark from "../layout/PopoMark";
+import WindowControls from "../layout/WindowControls";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useModesStore } from "../../store/modesStore";
 import { hotkeyKeys } from "./setupParts";
@@ -181,6 +182,11 @@ export default function FirstRunOverlay({
         background: "var(--bg-void)",
       }}
     >
+      {/* Minimise, maximise and close, in the window's top-right corner
+          as in the app (this overlay covers the window). Inside the
+          dialog, so Tab and the trap below reach them. */}
+      <WindowControls />
+
       {/* ── Rail: the sidebar's place, with only the mark ───────────── */}
       <div
         data-tauri-drag-region

@@ -25,7 +25,8 @@ import { usePillStore } from "../../store/pillStore";
  *     notices and actionable microphone-permission failures.
  *   - A reviewed `action` turns the compact tooltip into a keyboard-operable
  *     control. Rust sends a closed action kind, never a URL/command string.
- *   - Clicking a tooltip without an action dismisses it early.
+ *   - Clicking a tooltip without an action dismisses it early, as do
+ *     Enter, Space and Escape while it has focus.
  *   - Subsequent errors swap the content and reset any timer/action state.
  */
 
@@ -116,10 +117,15 @@ export default function ErrorTooltip() {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               void activate();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              dismiss();
             }
           }}
           role={frozen.action ? "button" : isInfo ? "status" : "alert"}
-          tabIndex={frozen.action ? 0 : undefined}
+          // Focusable while it can time out too, so Tab onto it holds the
+          // 10 s timer (onFocus above) for as long as it takes to read.
+          tabIndex={frozen.action || !frozen.persistent ? 0 : undefined}
           aria-live={isInfo ? "polite" : "assertive"}
           aria-label={
             frozen.action

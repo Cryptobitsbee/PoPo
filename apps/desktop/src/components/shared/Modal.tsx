@@ -58,6 +58,16 @@ export default function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
 
+  // The element focused before opening, read while rendering the open:
+  // a child's autoFocus moves focus during the commit, before any effect
+  // here could read it.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const renderedOpen = useRef(false);
+  if (open && !renderedOpen.current && typeof document !== "undefined") {
+    openerRef.current = document.activeElement as HTMLElement | null;
+  }
+  renderedOpen.current = open;
+
   // Escape closes (always, regardless of closeOnBackdrop); Tab stays in
   // the panel.
   useEffect(() => {
@@ -95,7 +105,7 @@ export default function Modal({
   // and, on close, back to where it was.
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = openerRef.current;
     const app = document.getElementById("root");
     openModals += 1;
     app?.setAttribute("inert", "");

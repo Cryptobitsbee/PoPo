@@ -95,7 +95,8 @@ export function StartHintSubline() {
           <Kbd>{key}</Kbd>
         </span>
       ))}{" "}
-      in any app to start dictating
+      {/* Toggle mode records until the second press. */}
+      {toggle ? "in any app to start dictating, and again to paste" : "in any app to start dictating"}
     </span>
   );
 }

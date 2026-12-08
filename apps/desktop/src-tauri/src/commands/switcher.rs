@@ -175,17 +175,17 @@ pub fn cmd_set_pending_forced_mode(
     if trimmed.is_empty() {
         return Err("empty mode id".to_string());
     }
-    // The time first: an Auto-format change arriving between the two
-    // writes then sees a pick newer than itself and leaves it alone
-    // (commands/settings.rs).
-    if let Ok(mut at) = state.inner().pending_forced_mode_at_ms.lock() {
-        *at = crate::hotkey::unix_now_ms();
-    }
+    // The pick and its time change together under the pick's lock, which
+    // an Auto-format change also holds while it decides whether the pick
+    // is stale (commands/settings.rs). Lock order: id, then time.
     let mut slot = state
         .inner()
         .pending_forced_mode_id
         .lock()
         .map_err(|_| "pending_forced_mode_id mutex poisoned".to_string())?;
+    if let Ok(mut at) = state.inner().pending_forced_mode_at_ms.lock() {
+        *at = crate::hotkey::unix_now_ms();
+    }
     tracing::info!("cmd_set_pending_forced_mode: {trimmed}");
     *slot = Some(trimmed);
     Ok(())

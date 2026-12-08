@@ -18,11 +18,15 @@ import { trackSync } from "../store/syncLogStore";
 
 const REFRESH_MS = 10 * 60 * 1000;
 let cache: { uid: string; sessions: Session[]; loadedAt: number } | null = null;
-const deletedIds = new Set<string>();
+/** Deleted session id → the account it was deleted from (null: none). */
+const deletedIds = new Map<string, string | null>();
 
 /** Leave a deleted session out of the cached list (HistoryPage). */
-export function forgetCachedSession(id: string): void {
-  deletedIds.add(id);
+export function forgetCachedSession(
+  id: string,
+  uid: string | null = useAuthStore.getState().user?.uid ?? null,
+): void {
+  deletedIds.set(id, uid);
 }
 
 async function cloudSessions(uid: string, fresh: boolean): Promise<Session[]> {
@@ -32,9 +36,12 @@ async function cloudSessions(uid: string, fresh: boolean): Promise<Session[]> {
   const sessions = await trackSync("load", `users/${uid}/sessions/*`, () => loadAllSessions(uid));
   cache = { uid, sessions, loadedAt: Date.now() };
   // A read can still return a session deleted a moment ago. Keep leaving
-  // those out; forget only the ids the read confirms are gone.
+  // those out; forget only the ids this account's read confirms are gone
+  // (another account's read says nothing about them).
   const fetched = new Set(sessions.map((s) => s.id));
-  for (const id of [...deletedIds]) if (!fetched.has(id)) deletedIds.delete(id);
+  for (const [id, owner] of [...deletedIds]) {
+    if (owner === uid && !fetched.has(id)) deletedIds.delete(id);
+  }
   return sessions;
 }
 

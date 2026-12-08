@@ -96,10 +96,11 @@ export function useDropdownKeyboard({
   return { onPopoverKeyDown, onTriggerKeyDown };
 }
 
-/** The focusable items of a popover, in order. */
+/** The options of a popover, in order. Only options: the search field,
+ *  Refresh and Add around a list are reached with Tab, not the arrows. */
 function items(popover: HTMLElement): HTMLElement[] {
   return Array.from(
-    popover.querySelectorAll<HTMLElement>('[role="option"], button:not([disabled])'),
+    popover.querySelectorAll<HTMLElement>('[role="option"]'),
   ).filter(
     (el, i, all) =>
       all.indexOf(el) === i &&

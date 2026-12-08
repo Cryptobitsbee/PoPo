@@ -83,6 +83,8 @@ export default function Button({
       {...rest}
       disabled={isDisabled}
       aria-disabled={busy || undefined}
+      // The loader is hidden, so this says an operation is in progress.
+      aria-busy={busy || undefined}
       data-popo-press={isStatic ? undefined : ""}
       onClick={handleClick}
       onMouseEnter={() => setHovered(true)}

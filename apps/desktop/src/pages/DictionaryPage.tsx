@@ -59,7 +59,9 @@ export default function DictionaryPage() {
 
   // Validated on Add, not by disabling the button. A duplicate is named
   // while typing; an empty Add says what is missing. Either way the field
-  // carries the message (aria-describedby) and takes focus.
+  // carries the message (aria-describedby) and takes focus, after the
+  // message renders so it is read with the field. Enter in the field
+  // moves no focus, so the message is also in a polite status region.
   const inputRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [emptyTried, setEmptyTried] = useState(false);
@@ -74,7 +76,7 @@ export default function DictionaryPage() {
     if (atCap) return;
     if (!input.trim() || duplicate) {
       setEmptyTried(!input.trim());
-      inputRef.current?.focus();
+      requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
     const now = Date.now();
@@ -201,7 +203,9 @@ export default function DictionaryPage() {
             placeholder="e.g. Bengaluru"
             disabled={atCap}
           />
-          {fieldError && <FieldError id={errorId}>{fieldError}</FieldError>}
+          <div role="status">
+            {fieldError && <FieldError id={errorId}>{fieldError}</FieldError>}
+          </div>
         </div>
         {/* Disabled only at the cap, which the text below explains. */}
         <Button
@@ -233,7 +237,9 @@ export default function DictionaryPage() {
 
       {/* Undo for the last removal. The status region itself is always
           rendered (never display:none, which would take it out of the
-          accessibility tree), so the message is announced each time. */}
+          accessibility tree), so the message is announced each time.
+          Once another add fills the freed slot, restoring would pass the
+          limit, so Undo gives way to why it is gone. */}
       <div ref={undoRef} role="status">
         {removed && (
           <div
@@ -247,18 +253,23 @@ export default function DictionaryPage() {
               color: "var(--text-secondary)",
             }}
           >
-            <span>Removed "{removed.phrase}".</span>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                upsert(removed);
-                focusAfter.current = removed.id;
-                setRemoved(null);
-              }}
-              style={{ height: 24, padding: "0 8px" }}
-            >
-              Undo
-            </Button>
+            <span>
+              Removed "{removed.phrase}".
+              {atCap && " It can't be restored while the dictionary is full."}
+            </span>
+            {!atCap && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  upsert(removed);
+                  focusAfter.current = removed.id;
+                  setRemoved(null);
+                }}
+                style={{ height: 24, padding: "0 8px" }}
+              >
+                Undo
+              </Button>
+            )}
           </div>
         )}
       </div>

@@ -284,7 +284,7 @@ function SignedOutPanel() {
       <SettingsGroup label="What syncs" first>
         <SyncInfoRow
           label="History"
-          detail="Every dictation, unless Keep sessions local is on. Recordings too, while Store audio is on."
+          detail="Every dictation, unless Keep sessions local is on. Recordings too, while Store audio is on. Dictations made signed out with version 0.2.0 or earlier stay on this PC."
         />
         <SyncInfoRow
           label="Modes, snippets and dictionary"

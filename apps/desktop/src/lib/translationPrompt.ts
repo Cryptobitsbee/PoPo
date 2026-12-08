@@ -55,6 +55,16 @@ Output only the translated transcript. No preamble, no quotes, no commentary.`;
 }
 
 /**
+ * The target written in a translation prompt, whatever the language:
+ * the opening sentence and a "Translate the dictation into" line make
+ * one, even when the target is not in TRANSLATE_OPTIONS.
+ */
+function writtenTarget(prompt: string): string | null {
+  if (!prompt.trimStart().startsWith(PROMPT_OPENING)) return null;
+  return TARGET_LINE.exec(prompt)?.[1] ?? null;
+}
+
+/**
  * The language a prompt translates into, or `null` when it is not a
  * translation prompt. Survives edits elsewhere in the prompt: only the
  * opening sentence and the "Translate the dictation into" line count.
@@ -62,20 +72,19 @@ Output only the translated transcript. No preamble, no quotes, no commentary.`;
 export function translationTarget(
   prompt: string,
 ): { value: string; label: string } | null {
-  if (!prompt.trimStart().startsWith(PROMPT_OPENING)) return null;
-  const label = TARGET_LINE.exec(prompt)?.[1];
+  const label = writtenTarget(prompt);
   return TRANSLATE_OPTIONS.find((o) => o.value && o.label === label) ?? null;
 }
 
 /**
  * `prompt` retargeted to `targetLanguageLabel`, keeping the user's other
- * edits when it is already a translation prompt.
+ * edits when it is already a translation prompt, to any language.
  */
 export function retargetTranslationPrompt(
   prompt: string,
   targetLanguageLabel: string,
 ): string {
-  if (translationTarget(prompt)) {
+  if (writtenTarget(prompt) !== null) {
     return prompt.replace(
       TARGET_LINE,
       `• Translate the dictation into ${targetLanguageLabel}.`,

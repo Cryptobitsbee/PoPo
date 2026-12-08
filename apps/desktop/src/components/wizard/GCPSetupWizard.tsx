@@ -88,7 +88,8 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
   const handleNext = async () => {
     if (step === 3 && !canProceedFromStep3) {
       setKeyTried(true);
-      (path?.trim() ? projectRef : pathRef).current?.focus();
+      // After the errors render, so the field is read with its message.
+      requestAnimationFrame(() => (path?.trim() ? projectRef : pathRef).current?.focus());
       return;
     }
     if (step === TOTAL_STEPS - 1) {

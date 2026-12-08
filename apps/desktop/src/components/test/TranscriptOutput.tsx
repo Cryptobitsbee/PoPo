@@ -185,6 +185,8 @@ function ProcessingBody() {
         justifyContent: "center",
       }}
     >
+      {/* No label: HoldToDictateButton's loader is the "Transcribing"
+          status, and this region is aria-busy meanwhile. */}
       <DotMatrix size={22} tone="primary" />
     </div>
   );

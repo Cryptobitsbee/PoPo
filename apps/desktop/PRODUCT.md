@@ -43,7 +43,7 @@ From the repo.
 - Dictations up to two hours; a crash-safe copy can be recovered from History.
 - Snippets (spoken triggers that expand to saved text) and a Dictionary of up to 1,000 terms.
 - Optional Google sign-in syncs history, modes, snippets, the dictionary and settings through Firebase. "Keep sessions local" keeps dictations on the PC; offline changes sync later.
-- Constraints: no analytics; the Google Cloud key and the Gemini API key never leave the PC (the API key is DPAPI-encrypted); rewritten text comes from generative AI, so users are told to check it before sending.
+- Constraints: no analytics; the Google Cloud key file never leaves the PC; the Gemini API key is stored DPAPI-encrypted on the PC and sent only to Google's API with each request; rewritten text comes from generative AI, so users are told to check it before sending.
 
 ## Brand Personality
 

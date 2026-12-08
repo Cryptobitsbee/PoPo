@@ -52,6 +52,8 @@ export interface HotkeyInputProps {
   label?: string;
   /** Points the button at a message about it, such as a form error. */
   "aria-describedby"?: string;
+  /** Marks the control as failing validation, with the message above. */
+  "aria-invalid"?: boolean;
 }
 
 export default function HotkeyInput({
@@ -62,6 +64,7 @@ export default function HotkeyInput({
   field,
   label = "Shortcut",
   "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
 }: HotkeyInputProps) {
   const [capturing, setCapturing] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -151,6 +154,7 @@ export default function HotkeyInput({
           value ? `${label} ${value}. Press to change.` : `${label}: None. Click to set`
         }
         aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid || undefined}
         disabled={disabled}
         onClick={() => !disabled && setCapturing((v) => !v)}
         onBlur={() => setCapturing(false)}

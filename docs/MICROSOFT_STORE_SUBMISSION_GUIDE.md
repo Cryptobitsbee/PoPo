@@ -197,7 +197,7 @@ Skip Short title, Sort title, Voice title, trailers, 2:3 poster art and 1:1 box 
 ```
 - A new setup assistant, one step at a time. Connecting Google Cloud is now one "Choose key file" button.
 - Each mode can have its own spoken language, and mode options are simpler.
-- Dictations made while signed out are uploaded when you sign in. "Keep sessions local" still keeps them on this PC.
+- New dictations made while signed out are uploaded the next time you sign in to the same account. "Keep sessions local" keeps them on this PC, as do ones made signed out with earlier versions.
 - Better keyboard and screen reader support across the app.
 - Forms show what is missing next to the field.
 - Deleting a dictation from an open History entry now asks first.

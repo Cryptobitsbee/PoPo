@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { Microphone } from "@phosphor-icons/react";
 import WaveformCanvas from "../pill/WaveformCanvas";
 import DotMatrix from "../pill/DotMatrix";
@@ -46,6 +47,16 @@ export default function HoldToDictateButton({
   // The keyboard way to hold: Space or Enter down starts, up stops
   // (WCAG 2.1.1). Key repeat is ignored, and losing focus stops too.
   const isHoldKey = (key: string) => key === " " || key === "Enter";
+  // A click with no press before it (detail 0): a screen reader or voice
+  // control activating the button. Holding is not possible there, so it
+  // toggles: one activation starts, the next stops. A pointer press
+  // clicks with detail 1 and has started and stopped already; the hold
+  // keys cancel their own click.
+  const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
+    if (e.detail !== 0) return;
+    if (state === "recording") onStop();
+    else handlePointerDown();
+  };
 
   return (
     <button
@@ -65,11 +76,13 @@ export default function HoldToDictateButton({
         handlePointerUpOrLeave();
       }}
       onBlur={handlePointerUpOrLeave}
+      onClick={handleClick}
       // Not `disabled`: that would drop keyboard focus to the page while
       // the transcript is on its way. The handlers already ignore input
       // outside idle / done.
       aria-disabled={isProcessing || undefined}
-      aria-label="Hold to dictate"
+      // Names the second activation of the toggle above.
+      aria-label={isRecording ? "Stop dictating" : "Hold to dictate"}
       style={{
         width: "100%",
         height: 80,
@@ -90,7 +103,9 @@ export default function HoldToDictateButton({
       {isRecording ? (
         <WaveformCanvas bars={bars} tone="active" />
       ) : isProcessing ? (
-        <DotMatrix size={18} tone="primary" />
+        // The page's one "Transcribing" status; the output box beside
+        // it stays aria-busy until the transcript arrives.
+        <DotMatrix size={18} tone="primary" label="Transcribing" />
       ) : (
         <span
           style={{

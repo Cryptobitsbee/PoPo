@@ -337,7 +337,14 @@ pub fn cmd_set_auto_format(
 }
 
 /// Drop the pending Quick Switcher pick if it was made before `cutoff_ms`.
+///
+/// Holds the pick's lock while it reads the pick's time, and the switcher
+/// writes both under that lock (commands/switcher.rs), so a pick made
+/// between the read and the clear is never dropped as stale.
 fn clear_pick_made_before(state: &PopoState, cutoff_ms: u64) {
+    let Ok(mut pending) = state.pending_forced_mode_id.lock() else {
+        return;
+    };
     let picked_at = state
         .pending_forced_mode_at_ms
         .lock()
@@ -346,9 +353,7 @@ fn clear_pick_made_before(state: &PopoState, cutoff_ms: u64) {
     if picked_at >= cutoff_ms {
         return;
     }
-    if let Ok(mut pending) = state.pending_forced_mode_id.lock() {
-        *pending = None;
-    }
+    *pending = None;
 }
 
 /// Set the Gemini system prompt. The frontend resolves

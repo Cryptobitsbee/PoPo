@@ -162,7 +162,7 @@ export default function ModeCard({
             border: "none",
             font: "inherit",
             color: "inherit",
-            textAlign: "left",
+            textAlign: "start",
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
