@@ -105,7 +105,7 @@ if (!skipCapture) {
   const appLogos = {
     Slack: "slack",
     Outlook: "outlook",
-    "Visual Studio Code": "vscode",
+    "VS Code": "vscode",
     Notion: "notion",
     Chrome: "chrome",
     "Microsoft Word": "word",
@@ -160,9 +160,18 @@ if (!skipCapture) {
   writeFileSync(captureSteps, JSON.stringify(steps, null, 2));
   // 3x so crops stay sharp when zoomed in the 2x Store renders.
   run([captureSteps, "--out", join(site, "ui"), "--scale", "3"]);
-} else if (!existsSync(join(site, "ui", "history.png"))) {
-  console.error("No captures yet; run without --skip-capture first.");
-  process.exit(2);
+} else {
+  // Every capture, not just the first: an interrupted run leaves the
+  // later ones missing, and rendering from them gives broken images.
+  const capture = JSON.parse(readFileSync(join(here, "capture.json"), "utf8"));
+  const missing = capture
+    .filter((s) => s.shot)
+    .map((s) => s.shot)
+    .filter((shot) => !existsSync(join(site, "ui", `${shot}.png`)));
+  if (missing.length > 0) {
+    console.error(`Captures missing (${missing.join(", ")}); run without --skip-capture first.`);
+    process.exit(2);
+  }
 }
 
 // ── Render ──────────────────────────────────────────────────────────

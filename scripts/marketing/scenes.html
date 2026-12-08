@@ -79,30 +79,35 @@
   }
   .win img { position: absolute; display: block; max-width: none; }
 
-  /* ── PoPo pill (same spec as the app: 176x40, 16 bars 3px/2px) ── */
+  /* ── PoPo pill (same spec as the app: 132x40, 16 bars 3px/3px) ── */
   .pill {
     position: absolute;
-    width: 176px;
+    width: 132px;
     height: 40px;
     border-radius: 9999px;
-    background: #0a0a0a; /* the real pill is 93% + blur; opaque reads the same here */
+    background: rgba(8, 8, 8, 0.93);
     border: 1px solid rgba(237, 235, 230, 0.07);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
     display: flex;
     align-items: center;
     justify-content: center;
     transform-origin: 50% 50%;
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   }
+  /* Bars grow up and down from the centre line, fully rounded, both ends
+     faded (WaveformCanvas). */
   .bars {
     display: flex;
-    align-items: flex-end;
-    gap: 2px;
-    height: 24px;
-    width: 78px;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 26px;
+    width: 93px;
     -webkit-mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
     mask-image: linear-gradient(to right, transparent 0%, black 15%, black 85%, transparent 100%);
   }
-  .bars span { width: 3px; background: #edebe6; border-radius: 2px 2px 0 0; display: block; flex-shrink: 0; }
+  .bars span { width: 3px; background: #edebe6; border-radius: 1.5px; display: block; flex-shrink: 0; }
 
   /* ── Generic light app window (the app you dictate into) ── */
   .paper {
@@ -206,8 +211,8 @@
     box-shadow: 0 34px 90px rgba(0, 0, 0, 0.45);
     font: 500 38px/1.45 var(--sans);
   }
-  .card .label-bars { margin-bottom: 30px; height: 36px; }
-  .card .label-bars .bars { transform: scale(1.5); transform-origin: 0 100%; }
+  .card .label-bars { margin-bottom: 27px; height: 39px; }
+  .card .label-bars .bars { transform: scale(1.5); transform-origin: 0 0; }
   .card .label-bars .bars span { background: #8d8a80; }
   .card.said .label-bars .bars span { background: var(--ink); }
   .chips { position: absolute; display: flex; gap: 14px; left: 0; right: 0; justify-content: center; }
@@ -271,11 +276,18 @@
     </div>`;
   }
 
-  const VOICE = [3, 5, 9, 15, 21, 24, 17, 22, 14, 24, 19, 11, 16, 8, 5, 3];
+  // Bar heights in px (3 = a dot, 26 = peak) while someone talks. Each bar
+  // is its own frequency band in the app (audio/processor.rs): highest in
+  // the middle, uneven between neighbours, fixed in place.
+  const BANDS = [0.34, 0.7, 0.46, 0.9, 0.62, 0.82, 0.4, 1, 0.86, 0.52, 0.96, 0.58, 0.76, 0.36, 0.66, 0.3];
+  const VOICE = BANDS.map((v, i) => {
+    const d = (i - 7.5) / 7.5;
+    return +(3 + (1 - 0.35 * d * d) * v * 23).toFixed(2);
+  });
   const bars = (heights = VOICE) =>
     `<div class="bars">${heights.map((h) => `<span style="height:${h}px"></span>`).join("")}</div>`;
   function pill(cx, cy, scale) {
-    return `<div class="pill" style="left:${cx - 88}px;top:${cy - 20}px;transform:scale(${scale})">${bars()}</div>`;
+    return `<div class="pill" style="left:${cx - 66}px;top:${cy - 20}px;transform:scale(${scale})">${bars()}</div>`;
   }
 
   /** Round dots on a grid, like the PoPo mark. */
@@ -376,7 +388,7 @@
 
     history: {
       h1: "Find anything you said",
-      sub: "Every dictation is saved with the app it went to. Search it, copy it, or play it back.",
+      sub: "Every dictation is saved with the app it went to. Search it, copy it, or play back its recording if you keep audio.",
       // Base: title, search and the two matches. Callout: the search field
       // magnified over its own position.
       html: () =>
