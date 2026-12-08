@@ -179,10 +179,13 @@ export default function SessionRow({
       firstRender.current = false;
       return;
     }
-    const active = document.activeElement;
-    const focusWasHere = active === document.body || (rowRef.current?.contains(active) ?? false);
-    if (!focusWasHere) return;
+    // `focusWithin` is the value from the render that toggled, when focus
+    // was still on the control that did it. Reading document.activeElement
+    // here instead found <body> once the summary unmounted, so an earlier
+    // row could claim focus that belonged to the row being opened.
+    if (!focusWithin) return;
     (selected ? collapseButtonRef.current : openButtonRef.current)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
   const [detailMounted, setDetailMounted] = useState(selected);
