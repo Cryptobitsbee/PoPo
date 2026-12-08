@@ -1,8 +1,17 @@
 # Product
 
-## Register
+<!-- impeccable:product-schema 1 -->
 
-product
+<!--
+  Sections marked "From the repo" were filled in from README.md, PRIVACY.md,
+  docs/USER_GUIDE.md and the Microsoft Store listing
+  (docs/MICROSOFT_STORE_SUBMISSION_GUIDE.md), with the owner's go-ahead,
+  not from an interview. Correct anything that is wrong.
+-->
+
+## Platform
+
+web
 
 ## Users
 
@@ -10,19 +19,52 @@ Windows-based engineers, writers, and knowledge workers who dictate while stayin
 
 ## Product Purpose
 
-popo is a system-level voice keyboard daemon. A global hotkey captures speech, transcribes it, optionally applies a reusable writing mode, and pastes the result at the existing cursor. Success means the interaction feels like quiet operating-system infrastructure: immediate, reliable, private, and nearly invisible.
+PoPo is a system-level voice keyboard daemon. A global hotkey captures speech, transcribes it, optionally applies a reusable writing mode, and pastes the result at the existing cursor. Success means the interaction feels like quiet operating-system infrastructure: immediate, reliable, private, and nearly invisible.
+
+## Positioning
+
+From the repo. Free and open source (Apache-2.0), with no subscription and no PoPo servers: audio goes from the user's PC to the user's own Google Cloud project, which Google bills directly (about $0.009 per minute of speech). It works in every Windows app by pasting at the cursor, and a mode can switch on by itself for the app in focus.
+
+## Operating Context
+
+From the repo.
+
+- A Windows 10 or 11 desktop app (Tauri: Rust engine, React UI in WebView2), installed from the Microsoft Store (ID 9MVFK1RFMD2X) or the GitHub installer. It runs from the system tray and starts with Windows if the user allows it.
+- Four surfaces: the floating pill (recording, processing, success and error states, with a mode label above it), the Quick Switcher (Ctrl+Shift+M), the first-run setup assistant, and the main window (History, Modes, Snippets, Dictionary, Test, Stats, Settings, Account).
+- Default hotkey Ctrl+Shift+Space, push-to-talk or toggle. Escape cancels.
+- Requires the user's own Google Cloud project with billing and an internet connection. Transcription: Gemini 3.5 Transcribe Live (a Preview model). Mode rewriting: Gemini 3.5 Flash-Lite on Vertex AI or Google AI Studio.
+
+## Capabilities and Constraints
+
+From the repo.
+
+- Modes: Auto (cleanup during transcription, no extra AI step), Casual, Professional, Email, Code, and the user's own prompts, with optional app bindings, a per-mode hotkey, sound and spoken-language hint. Modes only apply while Auto-format is on.
+- 86 languages with automatic detection and mid-sentence switching. A chosen language is a hint, not a filter.
+- Dictations up to two hours; a crash-safe copy can be recovered from History.
+- Snippets (spoken triggers that expand to saved text) and a Dictionary of up to 1,000 terms.
+- Optional Google sign-in syncs history, modes, snippets, the dictionary and settings through Firebase. "Keep sessions local" keeps dictations on the PC; offline changes sync later.
+- Constraints: no analytics; the Google Cloud key and the Gemini API key never leave the PC (the API key is DPAPI-encrypted); rewritten text comes from generative AI, so users are told to check it before sending.
 
 ## Brand Personality
 
-Quiet, precise, considered. popo should feel like an obsidian instrument for serious work: calm enough to disappear into the task, but refined enough to earn trust whenever it surfaces.
+Quiet, precise, considered. PoPo should feel like an obsidian instrument for serious work: calm enough to disappear into the task, but refined enough to earn trust whenever it surfaces.
 
 ## Anti-references
 
 Do not resemble a marketing surface, generic enterprise SaaS, a decorative AI assistant, or a transcription notepad. Reject neon or purple AI gradients, gratuitous glassmorphism, card-heavy dashboards, microphone decoration, invented affordances, ornamental motion, and unfamiliar controls without a task-driven reason.
 
-## Design Principles
+## Evidence on Hand
 
-1. Preserve the user’s flow: interaction should happen at the cursor with minimal attention shift.
+From the repo.
+
+- Store and GitHub screenshots with headlines: `docs/assets/marketing/v2/store/` and `docs/assets/marketing/v2/github/` (cover, apps, cleanup, modes, languages, snippets, history, privacy, cost), plus `v2/social-preview.png`.
+- Logos: `docs/assets/logo-dark.png`, `docs/assets/logo-light.png`, the app icons in `apps/desktop/src-tauri/icons/` and the in-app mark `apps/desktop/public/popo-mark.svg`.
+- The cost figure (about $0.009 per minute) and the 86-language list come from Google's pricing and model pages.
+- None yet: user testimonials, usage numbers, reviews or press. Do not invent them.
+
+## Product Principles
+
+1. Preserve the user's flow: interaction should happen at the cursor with minimal attention shift.
 2. Earn familiarity: standard product affordances and consistent behavior matter more than novelty.
 3. Practice quiet authority: every visible element must carry information or enable an action.
 4. Make state unmistakable: active, selected, disabled, processing, success, and error states must remain clear without decorative color.

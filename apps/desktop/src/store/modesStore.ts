@@ -246,14 +246,27 @@ function cyrb53(text: string): string {
  */
 const POPO_KNOWN_SEEDS_KEY = "popo:modes-known-seeds";
 
+/**
+ * The factory modes when the list above was introduced (0.2.0). An
+ * install from before it knew exactly these. Fixed, not `SEED_MODES`:
+ * a factory mode added later must count as new on such an install, not
+ * as one the user deleted.
+ */
+const SEEDS_BEFORE_KNOWN_LIST = [
+  "mode-auto",
+  "mode-casual",
+  "mode-professional",
+  "mode-email",
+  "mode-code",
+];
+
 function knownSeeds(): Set<string> {
   try {
     const raw = localStorage.getItem(POPO_KNOWN_SEEDS_KEY);
-    // Installs from before this list existed knew every current seed.
-    if (!raw) return new Set(SEED_MODES.map((m) => m.id));
+    if (!raw) return new Set(SEEDS_BEFORE_KNOWN_LIST);
     return new Set(JSON.parse(raw) as string[]);
   } catch {
-    return new Set(SEED_MODES.map((m) => m.id));
+    return new Set(SEEDS_BEFORE_KNOWN_LIST);
   }
 }
 
@@ -375,7 +388,11 @@ export const useModesStore = create<ModesStore>((set) => ({
   resetLocal: () =>
     set(() => {
       persist(SEED_MODES);
-      localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
+      try {
+        localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
+      } catch {
+        /* quota / private mode: the factory modes still apply in memory */
+      }
       void emitCrossWebview(MODES_CHANGED_EVENT);
       return { modes: SEED_MODES };
     }),

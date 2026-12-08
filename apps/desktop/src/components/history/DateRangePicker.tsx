@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CalendarBlank, CaretLeft, CaretRight, X } from "@phosphor-icons/react";
+import { useDropdownKeyboard } from "../../hooks/useDropdownKeyboard";
+import { popoverMotion } from "../../lib/motion";
 
 /**
  * DateRangePicker — popover calendar for selecting a [start, end] date range.
@@ -104,6 +106,13 @@ export default function DateRangePicker({
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const { onTriggerKeyDown } = useDropdownKeyboard({
+    open,
+    setOpen,
+    triggerRef,
+    popoverRef,
+    arrows: false,
+  });
 
   // Close on outside click or Escape.
   useEffect(() => {
@@ -178,8 +187,17 @@ export default function DateRangePicker({
       <button
         ref={triggerRef}
         type="button"
-        aria-label="Filter by date"
+        aria-label={
+          value
+            ? `Filter by date: ${triggerLabel}`
+            : // Starts with the visible text (the section in view), so a
+              // voice user can say what they see (WCAG 2.5.3).
+              `${triggerLabel}, filter by date`
+        }
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={onTriggerKeyDown}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -200,13 +218,9 @@ export default function DateRangePicker({
         <span>{triggerLabel}</span>
         {value && (
           <span
-            role="button"
-            aria-label="Clear date filter"
-            tabIndex={0}
+            aria-hidden="true"
+            title="Clear date filter"
             onClick={clear}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") clear();
-            }}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -228,19 +242,16 @@ export default function DateRangePicker({
         {open && (
           <motion.div
             ref={popoverRef}
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{
-              duration: 0.16,
-              ease: [0.22, 1, 0.36, 1] as const,
-            }}
+            role="dialog"
+            aria-label="Filter by date"
+            {...popoverMotion}
             style={{
               position: "absolute",
               top: "calc(100% + 6px)",
               right: 0,
               zIndex: 40,
               minWidth: 280,
+              transformOrigin: "top right",
               padding: "var(--sp-4)",
               background: "var(--bg-elevated)",
               border: "1px solid var(--border-default)",
@@ -567,6 +578,11 @@ function DayCell({
     <button
       type="button"
       disabled={disabled}
+      // The number alone ("7") does not say which month or whether the
+      // day is in the chosen range.
+      aria-label={new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(ts)}
+      aria-pressed={isEndpoint || inRange}
+      aria-current={isToday ? "date" : undefined}
       onClick={onClick}
       onMouseEnter={() => {
         setHovered(true);

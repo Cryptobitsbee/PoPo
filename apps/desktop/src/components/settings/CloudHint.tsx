@@ -74,7 +74,7 @@ export default function CloudHint({
         fontFamily: "var(--font-pixel-line)",
         fontSize: 10,
         lineHeight: 1.45,
-        letterSpacing: 0.2,
+        letterSpacing: "0.02em",
         // New line so the hint sits under the main description rather
         // than running on.
         width: "100%",

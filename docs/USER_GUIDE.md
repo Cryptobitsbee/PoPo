@@ -32,7 +32,7 @@ in **Settings → Google Cloud**, which has a step-by-step wizard.
 
 PoPo stores only the key file's **path**, in
 `%APPDATA%\ai.popo.desktop\gcp.json`. It never copies the key, so keep the
-file where it is. Until setup is done, the hotkey pastes a short reminder
+file where it is. Until setup is done, the shortcut pastes a short reminder
 instead of failing silently.
 
 ## Dictating
@@ -41,10 +41,11 @@ instead of failing silently.
 2. Hold **Ctrl + Shift + Space** and speak.
 3. Release. The text is pasted at the cursor.
 
-**Push to talk** (default) records while you hold the hotkey. **Toggle**
+**Push to talk** (default) records while you hold the shortcut. **Toggle**
 starts on one press and stops on the next, or after a stretch of silence
 you set in **Settings → Dictation**. Press **Esc** to cancel a dictation.
-You can change the hotkey in **Settings → Dictation → Hotkey**.
+You can change the shortcut in **Settings → Dictation → Shortcut**, and
+choose Push to talk or Toggle under **Recording style**.
 
 **The pill** at the bottom of the screen shows what PoPo is doing:
 
@@ -63,10 +64,12 @@ splits it into segments of about three minutes behind the scenes, cutting
 in natural pauses, so nothing is lost and the text is ready about a second
 after you release. You'll see a warning one minute before the limit.
 
-**Languages.** Leave **Settings → Dictation → Language** on
-*Auto-detect*, or pick a language for better accuracy. Auto-detect follows
-you if you switch languages mid-sentence. 29 languages are rated Supported
-by Google and 57 Experimental.
+**Languages.** Leave **Settings → Dictation → Main language** on
+*Auto-detect*, or pick the language you speak most for better accuracy.
+Auto-detect follows you if you switch languages mid-sentence. A picked
+language is a hint, not a filter: Google's model still transcribes other
+languages it hears. 29 languages are rated Supported by Google and 57
+Experimental.
 
 ## Modes
 
@@ -82,7 +85,14 @@ Quick Switcher and pick one for the next dictation.
 
 Formatting only runs when **Auto-format** is on in Settings; with it off,
 you get an exact transcript. A mode can be **bound to apps** (for example,
-Code mode whenever VS Code is focused) or given **its own hotkey**.
+Code mode whenever VS Code is focused) or given **its own shortcut**. A
+mode's shortcut can be cleared with Backspace while you set it.
+
+A mode can also set its own **spoken language**, which replaces the main
+language while that mode is in use. To translate, pick a language under
+**Translate** in the mode editor. That writes a translation prompt, and
+Gemini 3.5 Flash-Lite translates while it formats. Pick **None** to get
+your earlier prompt back.
 
 Prompted modes need an AI provider in **Settings → AI formatting**: Vertex
 AI (uses your service account) or Google AI Studio (uses an API key, stored
@@ -120,7 +130,9 @@ Signing in with Google is optional. When signed in, PoPo syncs your
 history, modes, snippets, dictionary and settings to Firebase, and your
 recordings if Store audio is on. **Keep sessions local** keeps new
 dictations and their recordings on this machine while settings still sync.
-Changes made offline are saved and sync when you're back online.
+Changes made offline are saved and sync when you're back online. Dictations
+made while signed out are uploaded the next time you sign in; their
+recordings stay on this machine.
 
 **Settings → Privacy & account → Delete all my data** removes everything from Firebase
 and from this machine, then deletes the account.

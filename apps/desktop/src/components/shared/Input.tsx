@@ -53,9 +53,6 @@ const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         [data-popo-input]::placeholder {
           color: var(--text-ghost);
         }
-        [data-popo-input]:focus {
-          border-color: var(--border-default);
-        }
       `}</style>
     </>
   );

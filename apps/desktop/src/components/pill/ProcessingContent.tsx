@@ -18,7 +18,7 @@ export default function ProcessingContent() {
         height: "100%",
       }}
     >
-      <DotMatrix size={14} tone="primary" />
+      <DotMatrix size={14} tone="primary" label="Transcribing" />
     </div>
   );
 }

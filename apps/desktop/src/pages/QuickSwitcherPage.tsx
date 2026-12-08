@@ -30,6 +30,23 @@ function rehydrateFromLocalStorage(): void {
   rehydrateModes();
 }
 
+/** The list the search field controls, and the id of each option in it. */
+const listId = "quick-switcher-modes";
+const optionId = (modeId: string) => `quick-switcher-mode-${modeId}`;
+
+/** Read by screen readers, not drawn. */
+const visuallyHidden: React.CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  margin: -1,
+  padding: 0,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+};
+
 /**
  * Compact Ctrl+Shift+M mode selector. Rust owns the transparent,
  * always-on-top window lifecycle and restores the caller's foreground
@@ -253,8 +270,8 @@ export default function QuickSwitcherPage() {
     <div
       tabIndex={-1}
       style={{
-        width: "100vw",
-        height: "100vh",
+        width: "100%",
+        height: "100%",
         display: "flex",
         flexDirection: "column",
         boxSizing: "border-box",
@@ -279,6 +296,7 @@ export default function QuickSwitcherPage() {
         }}
       >
         <div
+          data-popo-field
           style={{
             display: "flex",
             alignItems: "center",
@@ -300,6 +318,18 @@ export default function QuickSwitcherPage() {
           <input
             ref={searchRef}
             type="text"
+            // Combobox pattern (APG): focus stays in the field while the
+            // arrow keys move the highlight, and aria-activedescendant
+            // tells a screen reader which mode is highlighted.
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              autoFormat && filtered[selectedIdx]
+                ? optionId(filtered[selectedIdx].id)
+                : undefined
+            }
             aria-label="Search modes"
             placeholder="Search modes"
             value={search}
@@ -321,23 +351,33 @@ export default function QuickSwitcherPage() {
               color: "var(--text-primary)",
             }}
           />
-          {search.trim() && (
-            <span
-              aria-label={`${filtered.length} matching modes`}
-              style={{
-                flexShrink: 0,
-                fontFamily: "var(--font-pixel-grid)",
-                fontSize: "var(--text-xs)",
-                color: "var(--text-ghost)",
-              }}
-            >
-              {filtered.length}
-            </span>
-          )}
+          {/* Always rendered, so each new count is announced. A bare
+              number on screen, the full phrase for a screen reader. */}
+          <span
+            role="status"
+            style={{
+              flexShrink: 0,
+              fontFamily: "var(--font-pixel-grid)",
+              fontSize: "var(--text-xs)",
+              color: "var(--text-ghost)",
+            }}
+          >
+            {search.trim() && (
+              <>
+                <span aria-hidden="true">{filtered.length}</span>
+                <span style={visuallyHidden}>
+                  {filtered.length === 1
+                    ? "1 matching mode"
+                    : `${filtered.length} matching modes`}
+                </span>
+              </>
+            )}
+          </span>
         </div>
 
         <div
           ref={listRef}
+          id={listId}
           role="listbox"
           aria-label="Modes"
           aria-disabled={!autoFormat}
@@ -348,6 +388,7 @@ export default function QuickSwitcherPage() {
             flexDirection: "column",
             gap: 2,
             overflowY: "auto",
+            overscrollBehavior: "contain",
             paddingRight: 2,
           }}
         >
@@ -451,6 +492,7 @@ function ModeRow({
 
   return (
     <div
+      id={optionId(mode.id)}
       role="option"
       aria-label={`${mode.name}${isDefault ? ", active mode" : ""}`}
       aria-selected={disabled ? false : selected}

@@ -10,6 +10,8 @@ import {
   Square,
   X,
 } from "@phosphor-icons/react";
+import { useDropdownKeyboard } from "../../hooks/useDropdownKeyboard";
+import { popoverMotion } from "../../lib/motion";
 import type { RunningApp } from "@popo/shared-types";
 import Input from "./Input";
 
@@ -62,6 +64,8 @@ export interface AppPickerProps {
   single?: boolean;
   /** aria label on the trigger. */
   "aria-label"?: string;
+  /** Points the trigger at a message about it, such as a form error. */
+  "aria-describedby"?: string;
   /** Disable the whole control. */
   disabled?: boolean;
   /**
@@ -83,6 +87,7 @@ export default function AppPicker({
   minWidth = 260,
   single = false,
   "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
   disabled,
   iconHints,
 }: AppPickerProps) {
@@ -92,8 +97,15 @@ export default function AppPicker({
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [manualValue, setManualValue] = useState("");
+  const manualRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const { onPopoverKeyDown, onTriggerKeyDown } = useDropdownKeyboard({
+    open,
+    setOpen,
+    triggerRef,
+    popoverRef,
+  });
 
   // Fetch once on first open (or on explicit refresh click).
   useEffect(() => {
@@ -196,7 +208,11 @@ export default function AppPicker({
 
   const addManual = () => {
     const v = manualValue.trim();
-    if (!v) return;
+    if (!v) {
+      // Add stays enabled; an empty Add sends the user to the field.
+      manualRef.current?.focus();
+      return;
+    }
     if (isSelected(v)) {
       setManualValue("");
       return;
@@ -236,9 +252,23 @@ export default function AppPicker({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={ariaLabel}
+        // The chosen apps are part of the name: the chips are drawn
+        // inside the button, and an aria-label replaces its content.
+        aria-label={
+          ariaLabel && values.length > 0 ? `${ariaLabel}: ${values.join(", ")}` : ariaLabel
+        }
+        aria-describedby={ariaDescribedBy}
         disabled={disabled}
         onClick={() => !disabled && setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          onTriggerKeyDown(e);
+          // Backspace removes the last app, the keyboard path to the
+          // chips' pointer-only remove targets.
+          if ((e.key === "Backspace" || e.key === "Delete") && values.length > 0 && !open) {
+            e.preventDefault();
+            onChange(values.slice(0, -1));
+          }
+        }}
         style={{
           display: "flex",
           alignItems: "center",
@@ -311,11 +341,8 @@ export default function AppPicker({
         {open && (
           <motion.div
             ref={popoverRef}
-            role="listbox"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.12, ease: [0.25, 1, 0.5, 1] }}
+            onKeyDown={onPopoverKeyDown}
+            {...popoverMotion}
             style={{
               position: "absolute",
               top: "calc(100% + 4px)",
@@ -325,6 +352,7 @@ export default function AppPicker({
               maxHeight: 360,
               display: "flex",
               flexDirection: "column",
+              transformOrigin: "top",
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-button)",
@@ -343,6 +371,7 @@ export default function AppPicker({
                 borderBottom: "1px solid var(--border-subtle)",
                 flexShrink: 0,
               }}
+              data-popo-field
             >
               <MagnifyingGlass
                 size={12}
@@ -353,6 +382,7 @@ export default function AppPicker({
               <input
                 type="text"
                 placeholder="Search running apps…"
+                aria-label="Search running apps"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 autoFocus
@@ -405,6 +435,7 @@ export default function AppPicker({
               style={{
                 flex: 1,
                 overflowY: "auto",
+                overscrollBehavior: "contain",
                 minHeight: 60,
               }}
             >
@@ -429,14 +460,22 @@ export default function AppPicker({
                     : "No running apps detected. Try refreshing or add one by name below."}
                 </EmptyLine>
               )}
-              {visibleRows.map((app) => (
-                <AppRow
-                  key={app.name}
-                  app={app}
-                  active={isSelected(app.name)}
-                  onPick={() => toggle(app.name)}
-                />
-              ))}
+              {/* The listbox holds the options only: the search field,
+                  refresh and manual entry around it are not options. */}
+              <div
+                role="listbox"
+                aria-label={ariaLabel}
+                aria-multiselectable={single ? undefined : "true"}
+              >
+                {visibleRows.map((app) => (
+                  <AppRow
+                    key={app.name}
+                    app={app}
+                    active={isSelected(app.name)}
+                    onPick={() => toggle(app.name)}
+                  />
+                ))}
+              </div>
             </div>
 
             {/* Manual entry row */}
@@ -451,6 +490,7 @@ export default function AppPicker({
               }}
             >
               <Input
+                ref={manualRef}
                 value={manualValue}
                 onChange={(e) => setManualValue(e.target.value)}
                 onKeyDown={(e) => {
@@ -459,13 +499,13 @@ export default function AppPicker({
                     addManual();
                   }
                 }}
+                aria-label="App name"
                 placeholder="Or type an app name…"
                 style={{ flex: 1 }}
               />
               <button
                 type="button"
                 onClick={addManual}
-                disabled={!manualValue.trim()}
                 aria-label="Add app"
                 style={{
                   display: "inline-flex",
@@ -483,7 +523,7 @@ export default function AppPicker({
                   color: manualValue.trim()
                     ? "var(--text-primary)"
                     : "var(--text-ghost)",
-                  cursor: manualValue.trim() ? "pointer" : "not-allowed",
+                  cursor: "pointer",
                   flexShrink: 0,
                 }}
               >
@@ -556,8 +596,8 @@ function SelectedChip({
         {name}
       </span>
       <span
-        role="button"
-        aria-label={`Remove ${name}`}
+        aria-hidden="true"
+        title={`Remove ${name}`}
         onClick={onRemove}
         style={{
           display: "inline-flex",

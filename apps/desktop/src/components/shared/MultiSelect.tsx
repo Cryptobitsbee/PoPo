@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CaretDown, Check, X } from "@phosphor-icons/react";
+import { useDropdownKeyboard } from "../../hooks/useDropdownKeyboard";
+import { popoverMotion } from "../../lib/motion";
 
 /**
  * MultiSelect — chip-style multi-value picker.
@@ -45,6 +47,12 @@ export default function MultiSelect<V extends string = string>({
   const [search, setSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const { onPopoverKeyDown, onTriggerKeyDown } = useDropdownKeyboard({
+    open,
+    setOpen,
+    triggerRef,
+    popoverRef,
+  });
 
   const selected = options.filter((o) => values.includes(o.value));
   const atCap = maxSelections != null && values.length >= maxSelections;
@@ -104,6 +112,7 @@ export default function MultiSelect<V extends string = string>({
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => !disabled && setOpen((v) => !v)}
+        onKeyDown={onTriggerKeyDown}
         style={{
           display: "flex",
           alignItems: "center",
@@ -158,8 +167,8 @@ export default function MultiSelect<V extends string = string>({
               >
                 {opt.label}
                 <span
-                  role="button"
-                  aria-label={`Remove ${opt.label}`}
+                  aria-hidden="true"
+                  title={`Remove ${opt.label}`}
                   onClick={(e) => removeChip(opt.value, e)}
                   style={{
                     display: "inline-flex",
@@ -195,11 +204,8 @@ export default function MultiSelect<V extends string = string>({
         {open && (
           <motion.div
             ref={popoverRef}
-            role="listbox"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.12, ease: [0.25, 1, 0.5, 1] }}
+            onKeyDown={onPopoverKeyDown}
+            {...popoverMotion}
             style={{
               position: "absolute",
               top: "calc(100% + 4px)",
@@ -208,6 +214,8 @@ export default function MultiSelect<V extends string = string>({
               minWidth,
               maxHeight: 280,
               overflowY: "auto",
+              overscrollBehavior: "contain",
+              transformOrigin: "top",
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-button)",
@@ -218,10 +226,12 @@ export default function MultiSelect<V extends string = string>({
             {showSearch && (
               <input
                 type="text"
-                placeholder="Search..."
+                placeholder="Search…"
+                aria-label="Search options"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 autoFocus
+                data-popo-input
                 style={{
                   width: "100%",
                   padding: "8px 10px",
@@ -235,19 +245,23 @@ export default function MultiSelect<V extends string = string>({
                 }}
               />
             )}
-            {filtered.map((opt) => {
-              const active = values.includes(opt.value);
-              const disable = !active && atCap;
-              return (
-                <Row
-                  key={opt.value}
-                  option={opt}
-                  active={active}
-                  disabled={disable}
-                  onPick={() => toggle(opt.value)}
-                />
-              );
-            })}
+            {/* The listbox holds the options only; the search field
+                and the count are not options. */}
+            <div role="listbox" aria-label={ariaLabel} aria-multiselectable="true">
+              {filtered.map((opt) => {
+                const active = values.includes(opt.value);
+                const disable = !active && atCap;
+                return (
+                  <Row
+                    key={opt.value}
+                    option={opt}
+                    active={active}
+                    disabled={disable}
+                    onPick={() => toggle(opt.value)}
+                  />
+                );
+              })}
+            </div>
             {maxSelections != null && (
               <div
                 style={{

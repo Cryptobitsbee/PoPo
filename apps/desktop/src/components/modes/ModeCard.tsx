@@ -1,9 +1,17 @@
-import { useState, type ComponentType, type MouseEvent } from "react";
-import { AppWindow, Copy, Trash, type IconProps } from "@phosphor-icons/react";
+import {
+  useState,
+  type ComponentType,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { AppWindow, Copy, Diamond, Trash, type IconProps } from "@phosphor-icons/react";
 import type { Mode } from "@popo/shared-types";
 import Chip from "../shared/Chip";
 import { useAppIconsStore } from "../../store/appIconsStore";
 import { useSettingsStore } from "../../store/settingsStore";
+import { useFocusWithin } from "../../hooks/useFocusWithin";
+import { isTranscribeLanguage, languageLabel } from "../../lib/languages";
+import { translationTarget } from "../../lib/translationPrompt";
 
 /**
  * ModeCard — a single card in the 2-column Modes grid.
@@ -15,10 +23,14 @@ import { useSettingsStore } from "../../store/settingsStore";
  *
  *   Name:   GeistPixelSquare --text-base --text-primary
  *   Prompt: GeistPixelLine   --text-sm   --text-secondary · 3-line clamp
- *   Footer: [language chip] · "N uses"  GeistPixelGrid --text-xs
+ *   Footer: [spoken language] · [→ translation] · "N uses" · apps
+ *           GeistPixelGrid --text-xs; chips only when they apply
  *   Default marker: ◆ GeistPixelTriangle 8px --text-ghost (top-right)
  *   Hover actions: Copy (duplicate) + Delete (top-right)
  */
+
+/** "123,456 uses", in the user's number format. */
+const USES = new Intl.NumberFormat();
 
 export interface ModeCardProps {
   mode: Mode;
@@ -34,6 +46,10 @@ export default function ModeCard({
   onDelete,
 }: ModeCardProps) {
   const [hovered, setHovered] = useState(false);
+  const [focusWithin, focusHandlers] = useFocusWithin();
+  // The actions show on hover, and while focus is in the card, so a
+  // keyboard user never tabs onto a button they cannot see.
+  const showActions = hovered || focusWithin;
   const iconsByName = useAppIconsStore((s) => s.iconsByName);
   // Session 37 fix: the default-mode ◆ marker reads from
   // settingsStore.defaultModeId, NOT mode.isDefault. SEED_MODES bakes
@@ -50,14 +66,37 @@ export default function ModeCard({
   // Transcribe Live's SMART mode does the cleanup inline, so no
   // Flash-Lite round trip happens. See docs/GEMINI_TRANSCRIBE_LIVE.md §3.
   const isSmartMode = !mode.systemPrompt.trim();
+  const translation = translationTarget(mode.systemPrompt);
+
+  // Only what the mode actually does, separated by dots. No chip for a
+  // mode that uses the Settings language.
+  const footerItems: ReactNode[] = [];
+  if (isTranscribeLanguage(mode.language)) {
+    footerItems.push(<Chip key="language">{languageLabel(mode.language!)}</Chip>);
+  }
+  if (isSmartMode) {
+    footerItems.push(<Chip key="smart">smart transcription</Chip>);
+  }
+  if (translation) {
+    footerItems.push(
+      <Chip key="translate">→ {translateLabel(translation.value)}</Chip>,
+    );
+  }
+  footerItems.push(
+    <span key="uses">
+      {USES.format(mode.usageCount)} {mode.usageCount === 1 ? "use" : "uses"}
+    </span>,
+  );
 
   return (
     <article
       onClick={onEdit}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      {...focusHandlers}
       style={{
         position: "relative",
+        minWidth: 0,
         minHeight: 120,
         padding: "var(--sp-6)",
         background: hovered ? "var(--bg-elevated)" : "var(--bg-surface)",
@@ -72,49 +111,26 @@ export default function ModeCard({
       }}
     >
       {/* Default indicator (shows when NOT hovered so it doesn't fight with action icons) */}
-      {isCurrentDefault && !hovered && (
+      {isCurrentDefault && !showActions && (
         <span
+          role="img"
           aria-label="Default mode"
           title="Default mode"
           style={{
             position: "absolute",
-            top: 14,
-            right: 14,
-            fontFamily: "var(--font-pixel-triangle)",
-            fontSize: 8,
+            top: 12,
+            right: 12,
+            display: "inline-flex",
             color: "var(--text-ghost)",
             pointerEvents: "none",
-            lineHeight: 1,
           }}
         >
-          ◆
+          <Diamond size={10} weight="fill" aria-hidden="true" />
         </span>
       )}
 
-      {/* Hover-revealed actions (top-right) */}
-      <div
-        style={{
-          position: "absolute",
-          top: 10,
-          right: 10,
-          display: "flex",
-          gap: 2,
-          opacity: hovered ? 1 : 0,
-          transition: "opacity 120ms ease",
-          pointerEvents: hovered ? "auto" : "none",
-        }}
-      >
-        <CardAction icon={Copy} label="Duplicate mode" onClick={onDuplicate} />
-        <CardAction
-          icon={Trash}
-          label="Delete mode"
-          onClick={onDelete}
-          destructive
-        />
-      </div>
-
-      {/* Name */}
-      <h3
+      {/* Name. An h2: the cards sit directly under the page's h1. */}
+      <h2
         style={{
           margin: 0,
           fontFamily: "var(--font-pixel-square)",
@@ -129,8 +145,60 @@ export default function ModeCard({
           whiteSpace: "nowrap",
         }}
       >
-        {mode.name}
-      </h3>
+        {/* The keyboard way to open the editor: Enter clicks this
+            button, and the click reaches the card's own handler. The
+            full name is in the editor, and in the tooltip. */}
+        <button
+          type="button"
+          title={mode.name}
+          aria-label={`Edit ${mode.name}`}
+          dir="auto"
+          style={{
+            display: "block",
+            width: "100%",
+            margin: 0,
+            padding: 0,
+            background: "transparent",
+            border: "none",
+            font: "inherit",
+            color: "inherit",
+            textAlign: "left",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            cursor: "pointer",
+          }}
+        >
+          {mode.name}
+        </button>
+      </h2>
+
+      {/* Hover-revealed actions (top-right). After the name in the DOM,
+          so Tab reaches the card's name before its actions. */}
+      <div
+        style={{
+          position: "absolute",
+          top: 10,
+          right: 10,
+          display: "flex",
+          gap: "var(--sp-1)",
+          opacity: showActions ? 1 : 0,
+          transition: "opacity 120ms ease",
+          pointerEvents: showActions ? "auto" : "none",
+        }}
+      >
+        <CardAction
+          icon={Copy}
+          label={`Duplicate ${mode.name}`}
+          onClick={onDuplicate}
+        />
+        <CardAction
+          icon={Trash}
+          label={`Delete ${mode.name}`}
+          onClick={onDelete}
+          destructive
+        />
+      </div>
 
       {/*
         Prompt preview — 3-line clamp per brief.
@@ -142,6 +210,7 @@ export default function ModeCard({
         and explains the behaviour rather than rendering blank space.
       */}
       <p
+        dir="auto"
         style={{
           marginTop: "var(--sp-2)",
           marginBottom: 0,
@@ -155,6 +224,9 @@ export default function ModeCard({
           WebkitBoxOrient: "vertical",
           WebkitLineClamp: 3,
           overflow: "hidden",
+          // A URL or other unbroken string wraps inside the card rather
+          // than widening it.
+          overflowWrap: "anywhere",
           // Reserve three lines so every card in the row shares a
           // baseline height regardless of prompt length.
           minHeight: "calc(var(--text-sm) * 1.4 * 3)",
@@ -179,33 +251,13 @@ export default function ModeCard({
           flexWrap: "wrap",
         }}
       >
-        <Chip>{mode.language ?? "any language"}</Chip>
-        {isSmartMode && (
-          <>
-            <span style={{ color: "var(--text-ghost)" }}>·</span>
-            <Chip>smart transcription</Chip>
-          </>
-        )}
-        {mode.translateTo && (
-          <>
-            <span style={{ color: "var(--text-ghost)" }}>·</span>
-            <Chip>
-              {/* Translation badge — e.g. "→ Hindi" — makes it
-                  unmistakable at a glance which modes translate.
-                  Session 51 — feature #12. */}
-              → {translateLabel(mode.translateTo)}
-            </Chip>
-          </>
-        )}
-        <span style={{ color: "var(--text-ghost)" }}>·</span>
-        <span>
-          {mode.usageCount} {mode.usageCount === 1 ? "use" : "uses"}
-        </span>
-        <span style={{ color: "var(--text-ghost)" }}>·</span>
-        <span>{formatOutputFormat(mode.outputFormat)}</span>
+        {footerItems.map((item, i) => (
+          <FooterItem key={i} separated={i > 0}>
+            {item}
+          </FooterItem>
+        ))}
         {mode.apps && mode.apps.length > 0 && (
-          <>
-            <span style={{ color: "var(--text-ghost)" }}>·</span>
+          <FooterItem separated>
             <span
               title={mode.apps.join(", ")}
               style={{
@@ -215,10 +267,33 @@ export default function ModeCard({
             >
               <AppIconStack appNames={mode.apps} iconsByName={iconsByName} />
             </span>
-          </>
+          </FooterItem>
         )}
       </div>
     </article>
+  );
+}
+
+/** One footer entry, with the dot before it when it is not the first. */
+function FooterItem({
+  separated,
+  children,
+}: {
+  separated: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "var(--sp-2)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {separated && <span style={{ color: "var(--text-ghost)" }}>·</span>}
+      {children}
+    </span>
   );
 }
 
@@ -312,27 +387,14 @@ function AppAvatar({ name, iconBase64, style }: AppAvatarProps) {
   );
 }
 
-function formatOutputFormat(f: Mode["outputFormat"]): string {
-  switch (f) {
-    case "paragraph":
-      return "paragraph";
-    case "bullets":
-      return "bullets";
-    case "raw":
-      return "raw";
-    default:
-      return f;
-  }
-}
-
 /**
- * Short display label for a `translateTo` BCP-47 code, e.g.
+ * Short display label for a translation target code, e.g.
  *   "hi-IN" → "Hindi"
  *   "en-US" → "English"
  *   "es-ES" → "Spanish"
  *
  * Falls back to the raw code for unknown values so misconfigured
- * modes still render readably. Session 51 — feature #12.
+ * modes still render readably.
  */
 function translateLabel(code: string): string {
   switch (code) {

@@ -1,4 +1,10 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import {
+  useState,
+  type ButtonHTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import DotMatrix from "../pill/DotMatrix";
 
 /**
  * Button — the 3-variant action button per DESIGN_SYSTEM §9.
@@ -8,6 +14,16 @@ import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
  *   primary: bg --bg-high, border --border-default, text --text-primary
  *
  * Font: GeistPixelSquare --text-sm · radius --radius-button · px-4 py-2.
+ *
+ * Press feedback: a 0.96 scale over 150ms ease-out while held, by mouse
+ * or by Space, from the `[data-popo-press]` rule in globals.css. Never on
+ * a disabled or busy button. Pass `static` where the motion would
+ * distract.
+ *
+ * Busy (`busy`): a request started by this button is running. The button
+ * keeps focus and its label, shows the DotMatrix loader beside the label,
+ * reports `aria-disabled` and ignores further clicks. Native `disabled`
+ * would drop keyboard focus to the page the moment the request starts.
  *
  * Not for window controls (see WindowControls.tsx — those are 24px
  * icon-only). Not for NavItems (see NavItem.tsx). This is the standard
@@ -21,6 +37,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   iconLeft?: ReactNode;
   iconRight?: ReactNode;
   fullWidth?: boolean;
+  /** A request this button started is running. See the note above. */
+  busy?: boolean;
+  /** No press scale. */
+  static?: boolean;
 }
 
 export default function Button({
@@ -28,25 +48,43 @@ export default function Button({
   iconLeft,
   iconRight,
   fullWidth,
+  busy = false,
+  static: isStatic = false,
   children,
   style,
   disabled,
+  onClick,
   ...rest
 }: ButtonProps) {
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
 
   const isDisabled = disabled === true;
+  const inert = isDisabled || busy;
 
   const variantStyles = getVariantStyles(variant, {
-    hovered: hovered && !isDisabled,
-    pressed: pressed && !isDisabled,
+    hovered: hovered && !inert,
+    pressed: pressed && !inert,
   });
+
+  const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
+    if (busy) {
+      // Also stops a type="submit" button resubmitting its form.
+      e.preventDefault();
+      return;
+    }
+    onClick?.(e);
+  };
+
+  const leading = busy ? <DotMatrix size={12} tone="secondary" /> : iconLeft;
 
   return (
     <button
       {...rest}
       disabled={isDisabled}
+      aria-disabled={busy || undefined}
+      data-popo-press={isStatic ? undefined : ""}
+      onClick={handleClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => {
         setHovered(false);
@@ -60,23 +98,35 @@ export default function Button({
         justifyContent: "center",
         gap: 8,
         height: 32,
-        padding: "0 16px",
+        // An icon's side gets 2px less padding (optical alignment).
+        paddingBlock: 0,
+        paddingInlineStart: leading ? 14 : 16,
+        paddingInlineEnd: iconRight ? 14 : 16,
         width: fullWidth ? "100%" : undefined,
         fontFamily: "var(--font-pixel-square)",
         fontSize: "var(--text-sm)",
         lineHeight: 1.2,
         borderRadius: "var(--radius-button)",
-        cursor: isDisabled ? "not-allowed" : "pointer",
+        cursor: isDisabled ? "not-allowed" : busy ? "progress" : "pointer",
         opacity: isDisabled ? 0.5 : 1,
         transition:
-          "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
+          "background-color 120ms ease, border-color 120ms ease, color 120ms ease, scale 150ms ease-out",
         ...variantStyles,
         ...style,
       }}
     >
-      {iconLeft && <span style={{ display: "inline-flex" }}>{iconLeft}</span>}
+      {/* Icons are decoration: the label names the button. */}
+      {leading && (
+        <span aria-hidden="true" style={{ display: "inline-flex" }}>
+          {leading}
+        </span>
+      )}
       <span>{children}</span>
-      {iconRight && <span style={{ display: "inline-flex" }}>{iconRight}</span>}
+      {iconRight && (
+        <span aria-hidden="true" style={{ display: "inline-flex" }}>
+          {iconRight}
+        </span>
+      )}
     </button>
   );
 }

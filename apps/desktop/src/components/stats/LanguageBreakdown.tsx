@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import type { LanguageBucket } from "../../lib/stats-compute";
+import { languageLabel } from "../../lib/languages";
 
 /**
  * LanguageBreakdown — horizontal-bar list of session counts per language.
@@ -11,15 +12,21 @@ import type { LanguageBucket } from "../../lib/stats-compute";
  *     Staggered mount animation 60ms per row
  *   Count right: GeistPixelGrid --text-xs --text-ghost
  *
- * Animation: each row's bar fill transitions width 0 → target with a
- * 60ms-per-row stagger and 500ms ease-out-quart.
+ * Animation: each row's bar fill grows from the left (scaleX 0 → 1) with a
+ * 60ms-per-row stagger and 500ms ease-out-quart, on the first Stats visit
+ * in a window only.
  */
 
 export interface LanguageBreakdownProps {
   buckets: LanguageBucket[];
+  /** Grow the bars in on mount (the first Stats visit). Default true. */
+  animate?: boolean;
 }
 
-export default function LanguageBreakdown({ buckets }: LanguageBreakdownProps) {
+export default function LanguageBreakdown({
+  buckets,
+  animate = true,
+}: LanguageBreakdownProps) {
   if (buckets.length === 0) return null;
 
   const maxSessions = Math.max(...buckets.map((b) => b.sessions), 1);
@@ -54,6 +61,7 @@ export default function LanguageBreakdown({ buckets }: LanguageBreakdownProps) {
             sessions={b.sessions}
             fraction={b.sessions / maxSessions}
             delayMs={i * 60}
+            animate={animate}
           />
         ))}
       </div>
@@ -66,17 +74,19 @@ function LanguageBar({
   sessions,
   fraction,
   delayMs,
+  animate,
 }: {
   language: string;
   sessions: number;
   fraction: number;
   delayMs: number;
+  animate: boolean;
 }) {
   return (
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "100px 1fr 60px",
+        gridTemplateColumns: "140px minmax(0, 1fr) 60px",
         alignItems: "center",
         gap: "var(--sp-3)",
       }}
@@ -90,8 +100,9 @@ function LanguageBar({
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
         }}
+        title={languageLabel(language)}
       >
-        {language}
+        {languageLabel(language)}
       </span>
 
       <div
@@ -102,18 +113,23 @@ function LanguageBar({
           overflow: "hidden",
         }}
       >
+        {/* Grows with scaleX from the left: a transform, so it skips
+            layout on every frame and MotionConfig's reduced-motion
+            setting shows the bar at its length at once. */}
         <motion.div
-          initial={{ width: 0 }}
-          animate={{ width: `${Math.max(2, fraction * 100)}%` }}
+          initial={animate ? { scaleX: 0 } : false}
+          animate={{ scaleX: 1 }}
           transition={{
             duration: 0.5,
             delay: delayMs / 1000,
             ease: [0.25, 1, 0.5, 1],
           }}
           style={{
+            width: `${Math.max(2, fraction * 100)}%`,
             height: "100%",
             background: "var(--text-primary)",
             borderRadius: 9999,
+            transformOrigin: "left center",
           }}
         />
       </div>

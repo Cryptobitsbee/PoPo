@@ -2,11 +2,18 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ArrowSquareOut, Check, Warning } from "@phosphor-icons/react";
 import DotMatrix from "../pill/DotMatrix";
+import FieldError from "../shared/FieldError";
 
 /**
  * Small building blocks shared by the setup assistant's steps
- * (FirstRunOverlay). Everything uses the design tokens in globals.css.
+ * (FirstRunOverlay). Everything uses the design tokens in globals.css,
+ * the same ones the main window's pages use.
  */
+
+/** Size of a step's heading. Larger than a page title (--text-xl): each
+ *  step is one screen with one thing to read first, like the v2
+ *  marketing images (one headline, one line under it, one picture). */
+export const SETUP_TITLE_SIZE = 34;
 
 /** "Ctrl+Shift+Space" → ["Ctrl", "Shift", "Space"]. */
 export function hotkeyKeys(hotkey: string): string[] {
@@ -86,7 +93,7 @@ export function StepHeader({
   }, [focusOnMount]);
 
   return (
-    <header style={{ marginBottom: "var(--sp-6)" }}>
+    <header style={{ marginBottom: "var(--sp-8)", textAlign: "center" }}>
       <h1
         ref={ref}
         id="setup-step-title"
@@ -95,9 +102,10 @@ export function StepHeader({
           margin: 0,
           outline: "none",
           fontFamily: "var(--font-pixel-square)",
-          fontSize: "var(--text-xl)",
+          fontSize: SETUP_TITLE_SIZE,
           fontWeight: 500,
-          lineHeight: 1.2,
+          lineHeight: 1.15,
+          letterSpacing: "-0.01em",
           color: "var(--text-primary)",
           textWrap: "balance",
         }}
@@ -107,13 +115,13 @@ export function StepHeader({
       {children && (
         <p
           style={{
-            margin: "var(--sp-2) 0 0",
-            maxWidth: "56ch",
+            margin: "var(--sp-4) auto 0",
+            maxWidth: "50ch",
             fontFamily: "var(--font-pixel-line)",
-            fontSize: "var(--text-sm)",
-            lineHeight: 1.65,
+            fontSize: "var(--text-base)",
+            lineHeight: 1.6,
             color: "var(--text-secondary)",
-            textWrap: "pretty",
+            textWrap: "balance",
           }}
         >
           {children}
@@ -123,18 +131,58 @@ export function StepHeader({
   );
 }
 
-/** Label above a control, with an optional hint below it. */
+/**
+ * The recessed panel each step uses to show the thing it is about: the
+ * pill and a text field on Welcome, the connection on Google Cloud, the
+ * shortcuts on Finish. The window's darkest surface, so it reads as a
+ * view into the screen rather than another card.
+ */
+export function Stage({
+  children,
+  style,
+  className,
+}: {
+  children: ReactNode;
+  style?: CSSProperties;
+  className?: string;
+}) {
+  return (
+    <div
+      className={className}
+      style={{
+        position: "relative",
+        background: "var(--bg-void)",
+        border: "1px solid var(--border-faint)",
+        borderRadius: "var(--radius-card)",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Ids for a field's hint and error, for the control's aria-describedby. */
+export function fieldIds(id: string) {
+  return { hint: `${id}-hint`, error: `${id}-error` };
+}
+
+/** Label above a control, with an optional hint, or an error, below it. */
 export function Field({
   label,
   htmlFor,
   hint,
+  error,
   children,
 }: {
   label: string;
   htmlFor?: string;
   hint?: ReactNode;
+  /** Shown in place of the hint while set. */
+  error?: string | null;
   children: ReactNode;
 }) {
+  const ids = htmlFor ? fieldIds(htmlFor) : null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <label
@@ -148,17 +196,22 @@ export function Field({
         {label}
       </label>
       {children}
-      {hint && (
-        <span
-          style={{
-            fontFamily: "var(--font-pixel-line)",
-            fontSize: "var(--text-xs)",
-            lineHeight: 1.5,
-            color: "var(--text-secondary)",
-          }}
-        >
-          {hint}
-        </span>
+      {error ? (
+        <FieldError id={ids?.error ?? ""}>{error}</FieldError>
+      ) : (
+        hint && (
+          <span
+            id={ids?.hint}
+            style={{
+              fontFamily: "var(--font-pixel-line)",
+              fontSize: "var(--text-xs)",
+              lineHeight: 1.5,
+              color: "var(--text-secondary)",
+            }}
+          >
+            {hint}
+          </span>
+        )
       )}
     </div>
   );
@@ -166,7 +219,11 @@ export function Field({
 
 export type StatusTone = "busy" | "ok" | "error" | "info";
 
-/** One-line status with an icon. Announced to screen readers. */
+/**
+ * One-line status with an icon. Presentational: put it inside a live
+ * region that is always rendered (role="status", or role="alert" for a
+ * failure), so screen readers hear each change.
+ */
 export function StatusLine({
   tone,
   children,
@@ -178,7 +235,6 @@ export function StatusLine({
 }) {
   return (
     <div
-      role={tone === "error" ? "alert" : "status"}
       style={{
         display: "flex",
         alignItems: "flex-start",
@@ -270,7 +326,11 @@ export const visuallyHidden: CSSProperties = {
   position: "absolute",
   width: 1,
   height: 1,
+  padding: 0,
+  margin: -1,
   overflow: "hidden",
   clip: "rect(0 0 0 0)",
+  clipPath: "inset(50%)",
   whiteSpace: "nowrap",
+  border: 0,
 };

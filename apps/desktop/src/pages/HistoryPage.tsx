@@ -145,12 +145,16 @@ export default function HistoryPage() {
 
     // 2. Delete the local recording. By session id, because the file's
     //    path is only known in memory for sessions made since PoPo
-    //    started; older ones kept their file on disk.
+    //    started; older ones kept their file on disk. The stored path
+    //    names the same `<id>.opus` / `<id>.wav` file, so it is deleted
+    //    separately only when it names another one; deleting the same
+    //    file twice at once reported a false failure.
     invoke("cmd_delete_session_audio", { id }).catch((error) => {
       // eslint-disable-next-line no-console
       console.warn("[popo] local audio deletion failed:", error);
     });
-    if (victim?.audioStoragePath) {
+    const fileName = victim?.audioStoragePath?.split(/[\\/]/).pop();
+    if (victim?.audioStoragePath && fileName !== `${id}.opus` && fileName !== `${id}.wav`) {
       invoke("cmd_delete_audio_file", {
         path: victim.audioStoragePath,
       }).catch((error) => {
@@ -288,8 +292,20 @@ export default function HistoryPage() {
           <EmptyState subline={<StartHintSubline />} />
         ) : showNoMatch ? (
           <EmptyState
-            headline="No matching sessions"
-            subline={<>Try a different query or clear the search.</>}
+            headline={query.trim() ? `No sessions match “${query.trim()}”` : "No sessions match these filters"}
+            subline="Try other words, another date range or all apps."
+            action={
+              <Button
+                variant="subtle"
+                onClick={() => {
+                  setQuery("");
+                  setDateRange(null);
+                  setAppFilter(null);
+                }}
+              >
+                Clear filters
+              </Button>
+            }
           />
         ) : (
           <HistoryList

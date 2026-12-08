@@ -38,7 +38,7 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** `"destructive"` (red confirm) or `"neutral"` (primary confirm). */
   tone?: "destructive" | "neutral";
-  /** When true, disables the confirm button — useful during async work. */
+  /** When true, the confirm action is running: it shows as busy and ignores repeat clicks. */
   busy?: boolean;
 }
 
@@ -91,10 +91,12 @@ export default function ConfirmDialog({
         <Button variant="ghost" onClick={onCancel} autoFocus disabled={busy}>
           {cancelLabel}
         </Button>
+        {/* Busy keeps the label, so it is clear which action is running,
+            and keeps focus on the button (see Button). */}
         <Button
           variant="primary"
           onClick={onConfirm}
-          disabled={busy}
+          busy={busy}
           style={
             tone === "destructive"
               ? {
@@ -105,7 +107,7 @@ export default function ConfirmDialog({
               : undefined
           }
         >
-          {busy ? "Working…" : confirmLabel}
+          {confirmLabel}
         </Button>
       </div>
     </Modal>

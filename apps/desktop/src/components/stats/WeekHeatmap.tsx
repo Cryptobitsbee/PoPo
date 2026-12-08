@@ -19,9 +19,11 @@ import type { WeekDay } from "../../lib/stats-compute";
 
 export interface WeekHeatmapProps {
   days: WeekDay[];
+  /** Fade the cells in on mount (the first Stats visit). Default true. */
+  animate?: boolean;
 }
 
-export default function WeekHeatmap({ days }: WeekHeatmapProps) {
+export default function WeekHeatmap({ days, animate = true }: WeekHeatmapProps) {
   if (days.length === 0) return null;
 
   const maxSessions = Math.max(...days.map((d) => d.sessions), 1);
@@ -63,7 +65,11 @@ export default function WeekHeatmap({ days }: WeekHeatmapProps) {
                 gap: 6,
               }}
             >
-              <HeatmapCell intensity={intensity} delayMs={i * 40} />
+              <HeatmapCell
+                intensity={intensity}
+                delayMs={i * 40}
+                animate={animate}
+              />
               <span
                 style={{
                   // Session 54: bumped text-2xs → text-xs and ghost
@@ -104,9 +110,11 @@ export default function WeekHeatmap({ days }: WeekHeatmapProps) {
 function HeatmapCell({
   intensity,
   delayMs,
+  animate,
 }: {
   intensity: number;
   delayMs: number;
+  animate: boolean;
 }) {
   // 0.1 floor so zero-session days still show a faint pattern (conveys
   // "we looked at this day"); 1.0 ceiling at max intensity.
@@ -115,7 +123,7 @@ function HeatmapCell({
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
+      initial={animate ? { opacity: 0 } : false}
       animate={{ opacity }}
       transition={{
         duration: 0.35,

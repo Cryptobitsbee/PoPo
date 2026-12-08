@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Info, Plus } from "@phosphor-icons/react";
 import type { Mode } from "@popo/shared-types";
 import { useModesStore } from "../store/modesStore";
@@ -28,6 +28,7 @@ export default function ModesPage() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingMode, setEditingMode] = useState<Mode | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const pendingDeleteMode =
     pendingDeleteId != null
@@ -91,6 +92,8 @@ export default function ModesPage() {
         }}
       >
         <h1
+          ref={headingRef}
+          tabIndex={-1}
           style={{
             margin: 0,
             fontFamily: "var(--font-pixel-square)",
@@ -108,7 +111,7 @@ export default function ModesPage() {
           iconLeft={<Plus size={14} weight="regular" />}
           onClick={openNew}
         >
-          New Mode
+          New mode
         </Button>
       </div>
 
@@ -128,9 +131,11 @@ export default function ModesPage() {
         with no extra AI step. Auto-format must be on in Settings for any mode
         to apply.
       </p>
+      {/* Page content, not a live message: it is there when the page
+          opens. Turning Auto-format on removes it, so focus goes to the
+          page heading instead of being dropped. */}
       {!autoFormat && (
         <div
-          role="status"
           style={{
             marginTop: "var(--sp-4)",
             display: "flex",
@@ -154,11 +159,14 @@ export default function ModesPage() {
             }}
           >
             Auto-format is off, so these modes, their apps and their shortcuts
-            don't apply. Dictation pastes exactly what you say.
+            don't apply. Transcripts paste as spoken, without AI formatting.
           </span>
           <Button
             variant="subtle"
-            onClick={() => updateSettings({ autoFormat: true })}
+            onClick={() => {
+              updateSettings({ autoFormat: true });
+              headingRef.current?.focus();
+            }}
           >
             Turn on
           </Button>
@@ -192,8 +200,8 @@ export default function ModesPage() {
         title={`Delete "${pendingDeleteMode?.name ?? "mode"}"?`}
         description={
           <>
-            This permanently removes the mode with its app bindings, hotkey
-            and sound preset, on every PC signed in to your account.
+            This permanently deletes the mode with its app rules, shortcut
+            and sounds, on every PC signed in to your account.
           </>
         }
         confirmLabel="Delete mode"

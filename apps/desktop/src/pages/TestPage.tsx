@@ -268,7 +268,7 @@ export default function TestPage() {
         style={{
           marginTop: "var(--sp-8)",
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
           gap: "var(--sp-8)",
           alignItems: "start",
         }}
@@ -301,7 +301,7 @@ export default function TestPage() {
               value={selectedMic}
               options={micOptions}
               onChange={setSelectedMic}
-              aria-label="Input device"
+              aria-label="Microphone"
             />
           </div>
 

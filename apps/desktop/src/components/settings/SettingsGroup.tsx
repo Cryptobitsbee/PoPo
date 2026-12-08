@@ -45,6 +45,7 @@ export default function SettingsGroup({
           marginBottom: "var(--sp-4)",
         }}
       >
+        {label && (
         <h2
           style={{
             // Session 53: bumped from --font-pixel-grid →
@@ -71,8 +72,10 @@ export default function SettingsGroup({
         >
           {label}
         </h2>
+        )}
         {headerAction ? (
-          <div style={{ flexShrink: 0 }}>{headerAction}</div>
+          // Pushed right even without a heading beside it.
+          <div style={{ flexShrink: 0, marginLeft: "auto" }}>{headerAction}</div>
         ) : null}
       </div>
       )}

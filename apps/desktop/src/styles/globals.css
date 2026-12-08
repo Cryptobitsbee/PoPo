@@ -244,6 +244,20 @@ html[data-window="main"] #root {
   background: var(--bg-base);
 }
 
+/*
+ * Text selection. The pill and the Quick Switcher are drag and gesture
+ * surfaces, so the root keeps selection off. In the main window the page
+ * content is selectable (error messages, prompts, setup instructions,
+ * transcripts), and only controls stay unselectable, so a quick click on
+ * one never highlights its label.
+ */
+html[data-window="main"] main {
+  user-select: text;
+}
+html[data-window="main"] main :is(button, [role="button"], [role="switch"], [role="tab"], [role="option"], label, kbd, img, svg) {
+  user-select: none;
+}
+
 /* Links */
 a {
   color: var(--text-primary);
@@ -252,6 +266,27 @@ a {
 a:hover {
   color: var(--text-primary);
   text-decoration: underline;
+}
+
+/*
+ * "Skip to content" (AppShell): the first Tab stop in the main window,
+ * off-screen until it has keyboard focus.
+ */
+.popo-skip-link {
+  position: absolute;
+  inset-inline-start: -999px;
+  inset-block-start: 8px;
+  z-index: 300;
+  padding: 6px 12px;
+  background: var(--bg-high);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  font-family: var(--font-pixel-square);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+.popo-skip-link:focus {
+  inset-inline-start: 8px;
 }
 
 /*
@@ -371,6 +406,50 @@ a:focus-visible {
  * without it there is no visible focus state at all, which fails
  * WCAG 2.4.11.
  */
-[data-popo-input]:focus-visible {
+[data-popo-input]:focus-visible,
+[data-popo-textarea]:focus-visible {
   border-color: var(--border-control) !important;
+}
+
+/*
+ * The same indicator for a bare input drawn inside its own box (search
+ * fields with a leading icon): the box takes the 3:1 edge while the
+ * input inside has focus.
+ */
+[data-popo-field]:focus-within {
+  border-color: var(--border-control) !important;
+}
+
+/*
+ * Press feedback for the shared Button: 0.96 while held (mouse or
+ * Space), never on a disabled or busy one. The 150ms ease-out lives in
+ * the Button's own transition. Opt out with <Button static>.
+ */
+[data-popo-press]:not(:disabled):not([aria-disabled="true"]):active {
+  scale: 0.96;
+}
+
+/*
+ * A page heading takes focus after a route change (RouteFocus.tsx) so
+ * screen readers announce the new page. It is not a control, so it draws
+ * no ring.
+ */
+main h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/*
+ * Reduced motion: with Windows' "Animation effects" off, CSS transitions
+ * finish at once (a row expanding, a caret turning). Framer Motion is
+ * covered by MotionConfig in main.tsx. Keyframe animations are left
+ * alone: the only looping one is the loading spinner, and the rest only
+ * fade opacity.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

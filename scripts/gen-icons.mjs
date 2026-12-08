@@ -217,9 +217,10 @@ async function main() {
   // The bare mark, cropped to its grid, for the app itself.
   const w = mark.columns * 10;
   const h = mark.rows * 10;
-  const bare = markShapes(mark, w, { width: 1 }).replace(/y="(-?[\d.]+)"|cy="(-?[\d.]+)"/g, (all, y, cy) => {
+  // Whole `y` / `cy` attributes only: `fill-opacity="0.31"` ends in `y="`.
+  const bare = markShapes(mark, w, { width: 1 }).replace(/(\s)(c?y)="(-?[\d.]+)"/g, (all, space, name, value) => {
     const shift = (w - h) / 2;
-    return y !== undefined ? `y="${+(Number(y) - shift).toFixed(3)}"` : `cy="${+(Number(cy) - shift).toFixed(3)}"`;
+    return `${space}${name}="${+(Number(value) - shift).toFixed(3)}"`;
   });
   write(
     path.join(ROOT, "apps/desktop/public/popo-mark.svg"),

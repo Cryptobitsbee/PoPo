@@ -1,17 +1,20 @@
-import { applyStartAtLogin } from "../../lib/startAtLogin";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { CaretUp, GoogleLogo } from "@phosphor-icons/react";
 import Button from "../shared/Button";
 import Toggle from "../shared/Toggle";
 import PopoMark from "../layout/PopoMark";
+import SettingRow from "../settings/SettingRow";
 import { useAuthStore } from "../../store/authStore";
-import { useSettingsStore } from "../../store/settingsStore";
+import { useStartAtLogin } from "../../lib/startAtLogin";
 import { isFirebaseConfigured, signInWithGoogle } from "../../lib/firebase";
-import { KeyCombo, StatusLine, StepHeader } from "./setupParts";
+import { KeyCombo, Stage, StatusLine, StepHeader } from "./setupParts";
 
 /**
- * Step 4: how PoPo runs from now on, the two choices that matter on day
- * one (start with Windows, optional sync), and the three shortcuts.
+ * Step 4: the shortcut to remember, and how PoPo runs from now on: start
+ * with Windows, optional sync, and where to find it later. The rows are
+ * the Settings page's own rows, so the next screen already looks
+ * familiar. The other shortcuts (Esc, Ctrl+Shift+M) are taught by the
+ * pill's own hints during the first dictations (pill/FirstRunHint).
  *
  * Start with Windows is shown on by default and applied through
  * settings → cmd_set_start_at_login, so the user sees and controls it
@@ -19,76 +22,40 @@ import { KeyCombo, StatusLine, StepHeader } from "./setupParts";
  * startup behaviour).
  */
 export default function FinishStep({ keys }: { keys: string[] }) {
-  const startAtLogin = useSettingsStore((s) => s.settings.startAtLogin);
-  const [startError, setStartError] = useState<string | null>(null);
+  const startAtLogin = useStartAtLogin();
 
   return (
     <>
       <StepHeader title="PoPo is ready">
-        PoPo keeps running after you close this window, so your shortcut works
-        in every app.
+        Hold <KeyCombo keys={keys} /> in any app to dictate. PoPo keeps
+        running after you close this window.
       </StepHeader>
 
-      <div>
-        <Row
-          title="Start PoPo when you sign in to Windows"
-          detail={
-            startError
-              ? `Couldn't change this: ${startError}`
-              : "Recommended, so the shortcut always works. You can change this in Settings."
+      <Stage style={{ maxWidth: 600, margin: "0 auto", padding: "4px 24px" }}>
+        <SettingRow
+          label="Start PoPo when you sign in to Windows"
+          description={
+            startAtLogin.error
+              ? `Couldn't change this: ${startAtLogin.error}`
+              : "So the shortcut always works."
           }
-          control={
-            <Toggle
-              checked={startAtLogin}
-              onChange={(value) => {
-                void applyStartAtLogin(value).then(setStartError);
-              }}
-              label="Start PoPo when you sign in to Windows"
-            />
-          }
-        />
+        >
+          <Toggle
+            checked={startAtLogin.checked}
+            busy={startAtLogin.busy}
+            onChange={startAtLogin.toggle}
+            label="Start PoPo when you sign in to Windows"
+          />
+        </SettingRow>
         {isFirebaseConfigured && <SyncRow />}
-        <Row
-          title="Open PoPo from the system tray"
-          detail="Select the PoPo icon next to the clock to open this window. Right-click it to quit."
-          control={<TrayGlyph />}
+        <SettingRow
+          label="Find PoPo in the system tray"
+          description="Next to the clock. Right-click it to quit."
           last
-        />
-      </div>
-
-      <section
-        aria-labelledby="setup-shortcuts"
-        style={{ marginTop: "var(--sp-8)" }}
-      >
-        <h2
-          id="setup-shortcuts"
-          style={{
-            margin: "0 0 var(--sp-3)",
-            fontFamily: "var(--font-pixel-square)",
-            fontSize: "var(--text-sm)",
-            fontWeight: 500,
-            color: "var(--text-primary)",
-          }}
         >
-          Shortcuts
-        </h2>
-        <dl
-          style={{
-            margin: 0,
-            display: "grid",
-            gridTemplateColumns: "max-content 1fr",
-            columnGap: "var(--sp-6)",
-            rowGap: "var(--sp-3)",
-            alignItems: "center",
-          }}
-        >
-          <Shortcut keys={keys}>Dictate</Shortcut>
-          <Shortcut keys={["Ctrl", "Shift", "M"]}>
-            Choose a mode for the next dictation
-          </Shortcut>
-          <Shortcut keys={["Esc"]}>Cancel a dictation</Shortcut>
-        </dl>
-      </section>
+          <TrayGlyph />
+        </SettingRow>
+      </Stage>
     </>
   );
 }
@@ -100,6 +67,7 @@ function SyncRow() {
   const [error, setError] = useState<string | null>(null);
 
   const signIn = async () => {
+    if (signingIn) return;
     setSigningIn(true);
     setError(null);
     try {
@@ -116,109 +84,44 @@ function SyncRow() {
   const signedIn = status === "signed-in";
 
   return (
-    <Row
-      title="Sync with your Google account"
-      detail={
-        signedIn ? (
-          <StatusLine tone="ok" style={{ fontSize: "var(--text-xs)" }}>
-            Signed in as {user?.email ?? user?.displayName ?? "your account"}
-          </StatusLine>
-        ) : error ? (
-          <StatusLine tone="error" style={{ fontSize: "var(--text-xs)" }}>
-            {error}
-          </StatusLine>
-        ) : (
-          "Optional. Keeps history, modes, snippets and your dictionary on all your PCs. The Google Cloud key stays on this one."
-        )
+    <SettingRow
+      label="Sync with your Google account"
+      description={
+        <>
+          {/* Always rendered, so sign-in results are read out. */}
+          <span role="status" style={{ display: "block" }}>
+            {signedIn && (
+              <StatusLine tone="ok" style={{ fontSize: "var(--text-xs)" }}>
+                Signed in as{" "}
+                {user?.email ?? user?.displayName ?? "your account"}
+              </StatusLine>
+            )}
+          </span>
+          <span role="alert" style={{ display: "block" }}>
+            {!signedIn && error && (
+              <StatusLine tone="error" style={{ fontSize: "var(--text-xs)" }}>
+                {error}
+              </StatusLine>
+            )}
+          </span>
+          {!signedIn &&
+            !error &&
+            "Optional. Your history, modes, snippets and dictionary on all your PCs."}
+        </>
       }
-      control={
-        signedIn ? null : (
-          <Button
-            variant="subtle"
-            onClick={signIn}
-            disabled={signingIn || status === "loading"}
-            iconLeft={<GoogleLogo size={14} weight="bold" />}
-          >
-            {signingIn ? "Waiting for browser…" : "Sign in"}
-          </Button>
-        )
-      }
-    />
-  );
-}
-
-function Row({
-  title,
-  detail,
-  control,
-  last,
-}: {
-  title: string;
-  detail: ReactNode;
-  control: ReactNode;
-  last?: boolean;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--sp-6)",
-        padding: "var(--sp-4) 0",
-        borderBottom: last ? "none" : "1px solid var(--border-faint)",
-      }}
     >
-      <div
-        style={{
-          flex: 1,
-          minWidth: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: 4,
-        }}
-      >
-        <span
-          style={{
-            fontFamily: "var(--font-pixel-square)",
-            fontSize: "var(--text-sm)",
-            color: "var(--text-primary)",
-          }}
+      {signedIn ? null : (
+        <Button
+          variant="subtle"
+          onClick={signIn}
+          busy={signingIn}
+          disabled={status === "loading"}
+          iconLeft={<GoogleLogo size={14} weight="bold" />}
         >
-          {title}
-        </span>
-        <div
-          style={{
-            fontFamily: "var(--font-pixel-line)",
-            fontSize: "var(--text-xs)",
-            lineHeight: 1.6,
-            color: "var(--text-secondary)",
-          }}
-        >
-          {detail}
-        </div>
-      </div>
-      {control && <div style={{ flexShrink: 0 }}>{control}</div>}
-    </div>
-  );
-}
-
-function Shortcut({ keys, children }: { keys: string[]; children: ReactNode }) {
-  return (
-    <>
-      <dt style={{ margin: 0 }}>
-        <KeyCombo keys={keys} />
-      </dt>
-      <dd
-        style={{
-          margin: 0,
-          fontFamily: "var(--font-pixel-line)",
-          fontSize: "var(--text-sm)",
-          color: "var(--text-secondary)",
-        }}
-      >
-        {children}
-      </dd>
-    </>
+          {signingIn ? "Waiting for browser…" : "Sign in"}
+        </Button>
+      )}
+    </SettingRow>
   );
 }
 

@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AppWindow, PencilSimple, Trash } from "@phosphor-icons/react";
 import type { PasteOverride } from "@popo/shared-types";
 import { useSettingsStore } from "../../store/settingsStore";
 import AppPicker from "../shared/AppPicker";
 import Button from "../shared/Button";
+import FieldError from "../shared/FieldError";
 import HotkeyInput from "../shared/HotkeyInput";
 import Modal from "../shared/Modal";
 
@@ -47,11 +48,14 @@ export default function PasteOverridesEditor() {
   const [iconBase64Draft, setIconBase64Draft] = useState<string | undefined>(
     undefined,
   );
+  // Save was pressed with a field missing (see handleSave).
+  const [tried, setTried] = useState(false);
 
   // Reset drafts whenever the modal opens. When editing, pre-populate
   // from the chosen entry. When creating, start blank.
   useEffect(() => {
     if (!modalOpen) return;
+    setTried(false);
     if (editingIndex != null && overrides[editingIndex]) {
       setAppNameDraft(overrides[editingIndex].appName);
       setKeystrokeDraft(overrides[editingIndex].keystroke);
@@ -84,8 +88,23 @@ export default function PasteOverridesEditor() {
   const canSave =
     appNameDraft.trim().length > 0 && keystrokeDraft.trim().length > 0;
 
+  // Save is checked on click rather than disabled until the form is
+  // complete: each missing field says what it needs, and the first one
+  // takes focus.
+  const appMissing = tried && !appNameDraft.trim();
+  const keyMissing = tried && !keystrokeDraft.trim();
+  const appFieldRef = useRef<HTMLDivElement>(null);
+  const keyFieldRef = useRef<HTMLDivElement>(null);
+  const appErrorId = useId();
+  const keyErrorId = useId();
+
   const handleSave = () => {
-    if (!canSave) return;
+    if (!canSave) {
+      setTried(true);
+      const first = appNameDraft.trim() ? keyFieldRef : appFieldRef;
+      first.current?.querySelector<HTMLElement>("button")?.focus();
+      return;
+    }
     const name = appNameDraft.trim();
     const ks = keystrokeDraft.trim();
 
@@ -174,7 +193,7 @@ export default function PasteOverridesEditor() {
             color: "var(--text-ghost)",
           }}
         >
-          No overrides yet — popo uses Ctrl+V everywhere.
+          No overrides yet. PoPo uses Ctrl+V everywhere.
         </div>
       ) : (
         <div
@@ -231,10 +250,12 @@ export default function PasteOverridesEditor() {
         >
           <Field
             label="App"
-            description="Pick the application where popo should send a different keystroke instead of Ctrl+V."
+            description="Pick the application where PoPo should send a different keystroke instead of Ctrl+V."
           >
+            <div ref={appFieldRef}>
             <AppPicker
               single
+              aria-describedby={appMissing ? appErrorId : undefined}
               values={appNameDraft ? [appNameDraft] : []}
               onChange={(v) => {
                 const nextName = v[0] ?? "";
@@ -258,13 +279,27 @@ export default function PasteOverridesEditor() {
               minWidth={300}
               aria-label="App for this override"
             />
+            </div>
+            {appMissing && (
+              <FieldError id={appErrorId}>Pick the app this shortcut is for.</FieldError>
+            )}
           </Field>
 
           <Field
             label="Keystroke"
-            description="Press the keys you want popo to send in this app. Most apps use Ctrl+V, but e.g. Cursor uses Ctrl+Shift+V for paste-without-formatting."
+            description="Press the keys you want PoPo to send in this app. Most apps use Ctrl+V, but e.g. Cursor uses Ctrl+Shift+V for paste-without-formatting."
           >
-            <HotkeyInput value={keystrokeDraft} onChange={setKeystrokeDraft} />
+            <div ref={keyFieldRef}>
+              <HotkeyInput
+                label="Keystroke"
+                value={keystrokeDraft}
+                onChange={setKeystrokeDraft}
+                aria-describedby={keyMissing ? keyErrorId : undefined}
+              />
+            </div>
+            {keyMissing && (
+              <FieldError id={keyErrorId}>Set the keystroke to send.</FieldError>
+            )}
           </Field>
         </div>
 
@@ -279,7 +314,7 @@ export default function PasteOverridesEditor() {
           <Button variant="ghost" onClick={closeModal}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleSave} disabled={!canSave}>
+          <Button variant="primary" onClick={handleSave}>
             Save
           </Button>
         </div>
@@ -357,6 +392,7 @@ function OverrideRow({
             overflow: "hidden",
             textOverflow: "ellipsis",
           }}
+          title={override.appName}
         >
           {override.appName}
         </span>
@@ -429,10 +465,10 @@ function OverrideRow({
         style={{ display: "flex", gap: 2, flexShrink: 0 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <IconButton label="Edit" onClick={onEdit}>
+        <IconButton label={`Edit ${override.appName}`} onClick={onEdit}>
           <PencilSimple size={14} weight="regular" />
         </IconButton>
-        <IconButton label="Remove" onClick={onRemove}>
+        <IconButton label={`Remove ${override.appName}`} onClick={onRemove}>
           <Trash size={14} weight="regular" />
         </IconButton>
       </div>

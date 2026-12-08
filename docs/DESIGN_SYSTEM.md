@@ -298,12 +298,14 @@ Full spec in Section 7 below. One spring, one component.
 
 | State      | width | height | opacity | notes                                |
 | ---------- | ----- | ------ | ------- | ------------------------------------ |
-| sleep      | 48    | 6      | 0.18    | ambient line, barely visible         |
-| ready      | 220   | 44     | 0.85    | bars flat at `--wave-flat`           |
-| active     | 220   | 44     | 1.00    | bars animate; color `--wave-primary` |
-| processing | 180   | 44     | 1.00    | DotMatrix centered                   |
-| success    | 120   | 44     | 1.00    | Check icon 12px `--accent-success`   |
-| error      | 180   | 44     | 1.00    | Warning icon 12px + border `--accent-error` |
+| sleep      | 56    | 10     | 0.18    | ambient line, barely visible         |
+| ready      | 132   | 40     | 0.85    | bars flat at `--wave-flat`           |
+| active     | 132   | 40     | 1.00    | bars animate; color `--wave-primary` |
+| processing | 108   | 40     | 1.00    | DotMatrix centered                   |
+| success    | 96    | 40     | 1.00    | Check icon 12px `--accent-success`   |
+| error      | 108   | 40     | 1.00    | Warning icon 12px + border `--accent-error` |
+
+Sizes match `PILL_STYLES` in `components/pill/PillOverlay.tsx`.
 
 ### State transitions
 
@@ -314,11 +316,11 @@ Full spec in Section 7 below. One spring, one component.
   `0.85 → 1.00`.
 - active → ready (silence): bars calm to flat, color back to `--wave-flat`
   over 80ms ease-out per bar.
-- recording → processing (hotkey up): spring morph `w:220→180`, waveform
+- recording → processing (hotkey up): spring morph `w:132→108`, waveform
   unmount, DotMatrix mount.
-- processing → success (paste done): morph `w:180→120`, Check icon, hold
+- processing → success (paste done): morph `w:108→96`, Check icon, hold
   300ms, then morph back to sleep.
-- error: `w:180`, Warning icon, border color `--accent-error`, hold 2s,
+- error: `w:108`, Warning icon, border color `--accent-error`, hold 2s,
   then morph to sleep.
 
 ### Waveform spec (inside ready/active)
@@ -727,7 +729,7 @@ bone canvas). The shared spirit affects:
 | minimalist-ui rule                           | popo deviation                                                                                      |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Light canvas `#FFFFFF` / `#F7F6F3`           | popo is dark: `#080808` void. **Rationale**: popo's pill lives at the bottom of the screen overlaying whatever app the user is in (usually dark IDE / terminal). A light pill would glare; a dark pill disappears into Code/Cursor/Slack's dark theme. Non-negotiable. |
-| `rounded-full` banned on large containers    | popo's pill is `--radius-pill: 9999px` at 220×44 when open. **Rationale**: the pill IS the product; its shape is brand-level. Non-negotiable. |
+| `rounded-full` banned on large containers    | popo's pill is `--radius-pill: 9999px` at 132×40 when open. **Rationale**: the pill IS the product; its shape is brand-level. Non-negotiable. |
 | Serif headings / hero (Lyon Text / Newsreader) | popo is sans-only (Geist Pixel). **Rationale**: serifs banned in product/dashboard surfaces per taste-skill. Consistent. |
 | Muted pastel accents (`#FDEBEC` / `#E1F3FE`) | popo's accents are dark-tinted greens / reds for pill state only. **Rationale**: pill accents must legibly read against `#080808`; pastels don't contrast enough. |
 | IntersectionObserver-driven scroll entry     | popo uses Framer Motion `pageVariants` + `staggerChildren` instead. Functionally equivalent, framework-native. |

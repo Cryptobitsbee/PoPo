@@ -1,6 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { motion } from "framer-motion";
 import {
+  CaretUp,
   Check,
   Copy,
   Paperclip,
@@ -18,6 +28,7 @@ import {
 import Chip from "../shared/Chip";
 import ConfirmDialog from "../shared/ConfirmDialog";
 import SessionDetail from "./SessionDetail";
+import { useFocusWithin } from "../../hooks/useFocusWithin";
 import HighlightedTranscript from "./HighlightedTranscript";
 import { useAppIconsStore } from "../../store/appIconsStore";
 import { useSnippetsStore } from "../../store/snippetsStore";
@@ -74,6 +85,9 @@ export default function SessionRow({
   onDelete,
 }: SessionRowProps) {
   const [hovered, setHovered] = useState(false);
+  const [focusWithin, focusHandlers] = useFocusWithin();
+  // Shown while focus is in the row too, or Tab lands on hidden buttons.
+  const showActions = hovered || focusWithin;
   // Brief "✓" feedback on the Copy button.
   const [copied, setCopied] = useState(false);
   // Confirm-before-delete dialog state.
@@ -153,6 +167,24 @@ export default function SessionRow({
   // "harsh close" the user saw when clicking another row. We unmount
   // on a 260 ms timer instead, so the audio player / transcript
   // fade out smoothly with the row's height.
+  // Keyboard: the collapsed summary is a button, the open row has a
+  // Collapse button. Toggling swaps one for the other, so focus follows
+  // to the one that exists, instead of dropping to the page.
+  const openButtonRef = useRef<HTMLButtonElement | null>(null);
+  const collapseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const active = document.activeElement;
+    const focusWasHere = active === document.body || (rowRef.current?.contains(active) ?? false);
+    if (!focusWasHere) return;
+    (selected ? collapseButtonRef.current : openButtonRef.current)?.focus();
+  }, [selected]);
+
   const [detailMounted, setDetailMounted] = useState(selected);
   useEffect(() => {
     if (selected) {
@@ -207,12 +239,14 @@ export default function SessionRow({
 
   return (
     <motion.div
+      ref={rowRef}
       variants={itemVariants}
       initial="initial"
       animate="animate"
       exit="exit"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      {...focusHandlers}
       data-selected={selected || undefined}
       style={{
         position: "relative",
@@ -238,6 +272,8 @@ export default function SessionRow({
             left: 0,
             width: 2,
             background: "var(--text-primary)",
+            // Decoration over the row's clickable header.
+            pointerEvents: "none",
           }}
         />
       )}
@@ -257,8 +293,13 @@ export default function SessionRow({
         }}
       >
         {/* Left column: transcript + metadata (transcript always on top,
-            metadata below — matches the collapsed row's reading order). */}
-        <div
+            metadata below — matches the collapsed row's reading order).
+            Collapsed, it is a button, the keyboard way to open the row:
+            Enter clicks it and the click reaches the header's handler.
+            Open, it is plain text, so the transcript can be selected. */}
+        <SummaryWrapper
+          button={!selected}
+          buttonRef={openButtonRef}
           style={{
             flex: 1,
             minWidth: 0, // allow truncation
@@ -372,7 +413,19 @@ export default function SessionRow({
             <span style={{ color: "var(--text-ghost)" }}>·</span>
             <span>{formatWordCount(session.wordCount)}</span>
           </div>
-        </div>
+        </SummaryWrapper>
+
+        {selected && (
+          <RowAction
+            ref={collapseButtonRef}
+            icon={CaretUp}
+            label="Collapse session"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect();
+            }}
+          />
+        )}
 
         {/* Right column: hover-revealed actions. Hidden while the
             detail panel is open — those actions live inside the
@@ -382,10 +435,10 @@ export default function SessionRow({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "var(--sp-1)",
-              opacity: hovered ? 1 : 0,
+              gap: "var(--sp-2)",
+              opacity: showActions ? 1 : 0,
               transition: "opacity 120ms ease",
-              pointerEvents: hovered ? "auto" : "none",
+              pointerEvents: showActions ? "auto" : "none",
               flexShrink: 0,
             }}
           >
@@ -447,7 +500,9 @@ export default function SessionRow({
             <SessionDetail
               session={session}
               onCopy={onCopy}
-              onDelete={onDelete}
+              // Same confirmation as the row's own Delete: it is
+              // permanent (WCAG 3.3.4).
+              onDelete={() => setConfirmDeleteOpen(true)}
             />
           )}
         </div>
@@ -473,8 +528,8 @@ export default function SessionRow({
         }}
         onCancel={() => setConfirmDeleteOpen(false)}
         title="Delete session?"
-        description="This recording and its transcript will be permanently removed. This can't be undone."
-        confirmLabel="Delete"
+        description="Its transcript and any saved recording are permanently deleted. This can't be undone."
+        confirmLabel="Delete session"
         tone="destructive"
       />
     </motion.div>
@@ -489,16 +544,53 @@ interface RowActionProps {
   tone?: "default" | "destructive";
 }
 
-function RowAction({
-  icon: Icon,
-  label,
-  onClick,
-  disabled,
-  tone = "default",
-}: RowActionProps) {
+/**
+ * The row's summary: a native button while the row is collapsed (no
+ * handler of its own; its click reaches the header's), a plain block
+ * while it is open. Reset to look like the text it holds.
+ */
+function SummaryWrapper({
+  button,
+  buttonRef,
+  style,
+  children,
+}: {
+  button: boolean;
+  buttonRef: Ref<HTMLButtonElement>;
+  style: CSSProperties;
+  children: ReactNode;
+}) {
+  if (!button) return <div style={style}>{children}</div>;
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-expanded={false}
+      style={{
+        ...style,
+        margin: 0,
+        padding: 0,
+        background: "transparent",
+        border: "none",
+        font: "inherit",
+        color: "inherit",
+        textAlign: "left",
+        cursor: "pointer",
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+const RowAction = forwardRef<HTMLButtonElement, RowActionProps>(function RowAction(
+  { icon: Icon, label, onClick, disabled, tone = "default" },
+  ref,
+) {
   const [hovered, setHovered] = useState(false);
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={label}
       title={label}
@@ -523,6 +615,12 @@ function RowAction({
       <Icon
         size={14}
         weight="regular"
+        // A triangle centred by its box looks pushed left; playback icons
+        // never mirror, so this stays physical.
+        style={{
+          transition: "color 120ms ease",
+          transform: Icon === Play ? "translateX(1px)" : undefined,
+        }}
         color={
           hovered && !disabled
             ? tone === "destructive"
@@ -530,11 +628,10 @@ function RowAction({
               : "var(--text-primary)"
             : "var(--text-secondary)"
         }
-        style={{ transition: "color 120ms ease" }}
       />
     </button>
   );
-}
+});
 
 // ── App chip ────────────────────────────────────────────────
 //

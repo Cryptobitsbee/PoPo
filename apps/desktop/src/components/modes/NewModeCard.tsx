@@ -52,7 +52,7 @@ export default function NewModeCard({ onClick }: NewModeCardProps) {
           lineHeight: 1.2,
         }}
       >
-        New Mode
+        New mode
       </span>
     </button>
   );

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   User,
+  SignIn,
   SignOut,
   Download,
   DownloadSimple,
@@ -12,11 +13,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type { MicDevice } from "@popo/shared-types";
 import { useSettingsStore } from "../store/settingsStore";
 import { useHotkeyStatusStore } from "../store/hotkeyStatusStore";
-import { applyStartAtLogin } from "../lib/startAtLogin";
+import { useStartAtLogin } from "../lib/startAtLogin";
 import { useAuthStore } from "../store/authStore";
 import { allSessionsNow } from "../lib/allSessions";
 import { signInWithGoogle, signOut as fbSignOut } from "../lib/firebase";
 import { useModesStore } from "../store/modesStore";
+import { TRANSCRIBE_LANGUAGE_OPTIONS } from "../lib/languages";
 import PageShell from "../components/layout/PageShell";
 import SettingsGroup from "../components/settings/SettingsGroup";
 import SettingRow from "../components/settings/SettingRow";
@@ -48,136 +50,6 @@ import Button from "../components/shared/Button";
  * Real Rust IPC for settings replaces the persistence hook in
  * Phase 2 [6].
  */
-
-const LANGUAGE_OPTIONS: {
-  value: string;
-  label: string;
-  description?: string;
-}[] = [
-  {
-    value: "auto",
-    label: "Auto-detect",
-    description: "Detects across 85+ languages, switches mid-sentence",
-  },
-
-  // ── Supported ──────────────────────────────────────────────
-  // Google's own readiness rating for Gemini 3.5 Transcribe. These
-  // are the locales it is fully tuned for.
-  { value: "en-US", label: "English (US)", description: "Supported" },
-  { value: "en-GB", label: "English (UK)", description: "Supported" },
-  { value: "en-IN", label: "English (India)", description: "Supported" },
-  { value: "en-AU", label: "English (Australia)", description: "Supported" },
-  { value: "hi-IN", label: "Hindi", description: "Supported" },
-  { value: "es-ES", label: "Spanish (Spain)", description: "Supported" },
-  { value: "es-US", label: "Spanish (US)", description: "Supported" },
-  { value: "fr-FR", label: "French", description: "Supported" },
-  { value: "fr-CA", label: "French (Canada)", description: "Supported" },
-  { value: "de-DE", label: "German", description: "Supported" },
-  { value: "it-IT", label: "Italian", description: "Supported" },
-  { value: "pt-BR", label: "Portuguese (Brazil)", description: "Supported" },
-  { value: "pt-PT", label: "Portuguese (Portugal)", description: "Supported" },
-  { value: "nl-NL", label: "Dutch", description: "Supported" },
-  { value: "pl-PL", label: "Polish", description: "Supported" },
-  { value: "ro-RO", label: "Romanian", description: "Supported" },
-  { value: "ru-RU", label: "Russian", description: "Supported" },
-  { value: "uk-UA", label: "Ukrainian", description: "Supported" },
-  { value: "hr-HR", label: "Croatian", description: "Supported" },
-  { value: "ca-ES", label: "Catalan", description: "Supported" },
-  { value: "da-DK", label: "Danish", description: "Supported" },
-  { value: "fi-FI", label: "Finnish", description: "Supported" },
-  { value: "sv-SE", label: "Swedish", description: "Supported" },
-  { value: "el-GR", label: "Greek", description: "Supported" },
-  { value: "tr-TR", label: "Turkish", description: "Supported" },
-  { value: "ja-JP", label: "Japanese", description: "Supported" },
-  { value: "ko-KR", label: "Korean", description: "Supported" },
-  {
-    value: "cmn-Hans-CN",
-    label: "Mandarin Chinese (Simplified)",
-    description: "Supported",
-  },
-  { value: "vi-VN", label: "Vietnamese", description: "Supported" },
-
-  // ── Experimental ───────────────────────────────────────────
-  // Recognised, but Google rates accuracy as experimental. Note that
-  // Tamil is absent from this model entirely, so it is not listed.
-  { value: "bn-IN", label: "Bengali (India)", description: "Experimental" },
-  {
-    value: "bn-BD",
-    label: "Bengali (Bangladesh)",
-    description: "Experimental",
-  },
-  { value: "te-IN", label: "Telugu", description: "Experimental" },
-  { value: "mr-IN", label: "Marathi", description: "Experimental" },
-  { value: "gu-IN", label: "Gujarati", description: "Experimental" },
-  { value: "kn-IN", label: "Kannada", description: "Experimental" },
-  { value: "ml-IN", label: "Malayalam", description: "Experimental" },
-  { value: "pa-IN", label: "Punjabi", description: "Experimental" },
-  {
-    value: "pa-Guru-IN",
-    label: "Punjabi (Gurmukhi)",
-    description: "Experimental",
-  },
-  { value: "or-IN", label: "Oriya", description: "Experimental" },
-  { value: "as-IN", label: "Assamese", description: "Experimental" },
-  { value: "sd-Arab-IN", label: "Sindhi (Arabic)", description: "Experimental" },
-  { value: "ne-NP", label: "Nepali", description: "Experimental" },
-  { value: "ar-EG", label: "Arabic (Egypt)", description: "Experimental" },
-  { value: "fa-IR", label: "Farsi", description: "Experimental" },
-  { value: "he-IL", label: "Hebrew", description: "Experimental" },
-  { value: "id-ID", label: "Indonesian", description: "Experimental" },
-  { value: "jv-ID", label: "Javanese", description: "Experimental" },
-  { value: "ms-MY", label: "Malay", description: "Experimental" },
-  { value: "fil-PH", label: "Filipino", description: "Experimental" },
-  { value: "ceb", label: "Cebuano", description: "Experimental" },
-  { value: "th-TH", label: "Thai", description: "Experimental" },
-  { value: "km-KH", label: "Khmer", description: "Experimental" },
-  { value: "my-MM", label: "Burmese", description: "Experimental" },
-  {
-    value: "yue-Hant-HK",
-    label: "Cantonese (Traditional)",
-    description: "Experimental",
-  },
-  { value: "cs-CZ", label: "Czech", description: "Experimental" },
-  { value: "sk-SK", label: "Slovak", description: "Experimental" },
-  { value: "sl-SI", label: "Slovenian", description: "Experimental" },
-  { value: "hu-HU", label: "Hungarian", description: "Experimental" },
-  { value: "bg-BG", label: "Bulgarian", description: "Experimental" },
-  {
-    value: "rup-BG",
-    label: "Bulgarian (Aromanian)",
-    description: "Experimental",
-  },
-  { value: "sr-RS", label: "Serbian", description: "Experimental" },
-  { value: "bs-BA", label: "Bosnian", description: "Experimental" },
-  { value: "mk-MK", label: "Macedonian", description: "Experimental" },
-  { value: "et-EE", label: "Estonian", description: "Experimental" },
-  { value: "lv-LV", label: "Latvian", description: "Experimental" },
-  { value: "lt-LT", label: "Lithuanian", description: "Experimental" },
-  { value: "be-BY", label: "Belarusian", description: "Experimental" },
-  { value: "nb-NO", label: "Norwegian", description: "Experimental" },
-  { value: "is-IS", label: "Icelandic", description: "Experimental" },
-  { value: "gl-ES", label: "Galician", description: "Experimental" },
-  {
-    value: "es-419",
-    label: "Spanish (Latin America)",
-    description: "Experimental",
-  },
-  { value: "mt-MT", label: "Maltese", description: "Experimental" },
-  { value: "hy-AM", label: "Armenian", description: "Experimental" },
-  { value: "ka-GE", label: "Georgian", description: "Experimental" },
-  { value: "az-AZ", label: "Azerbaijani", description: "Experimental" },
-  { value: "kk-KZ", label: "Kazakh", description: "Experimental" },
-  { value: "ky-KG", label: "Kyrgyz", description: "Experimental" },
-  { value: "uz-UZ", label: "Uzbek", description: "Experimental" },
-  { value: "tg-TJ", label: "Tajik", description: "Experimental" },
-  { value: "mn-MN", label: "Mongolian", description: "Experimental" },
-  { value: "af-ZA", label: "Afrikaans", description: "Experimental" },
-  { value: "am-ET", label: "Amharic", description: "Experimental" },
-  { value: "sw-KE", label: "Swahili (Kenya)", description: "Experimental" },
-  { value: "ha-NG", label: "Hausa", description: "Experimental" },
-  { value: "ln-CD", label: "Lingala", description: "Experimental" },
-  { value: "kea-CV", label: "Kabuverdianu", description: "Experimental" },
-];
 
 const MIC_FALLBACK: MicDevice[] = [
   { id: "", name: "System default microphone", isDefault: true },
@@ -260,9 +132,7 @@ export default function SettingsPage() {
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   // Set when the saved shortcut was refused at start-up or after sync.
   const savedHotkeyError = useHotkeyStatusStore((s) => s.error);
-  const [startAtLoginError, setStartAtLoginError] = useState<string | null>(
-    null,
-  );
+  const startAtLogin = useStartAtLogin();
 
   // ── Check for updates button (System group) ──
   // Rust picks the page: the Microsoft Store listing for a Store
@@ -319,7 +189,7 @@ export default function SettingsPage() {
       // approved .json/.txt extension and performs the write itself.
       const payload = {
         exportedAt: new Date().toISOString(),
-        appVersion: "0.2.0",
+        appVersion: "0.2.1",
         sessionCount: sessions.length,
         sessions: sessions.map((s) => ({
           id: s.id,
@@ -451,16 +321,21 @@ export default function SettingsPage() {
       <div {...panel("dictation")}>
         <SettingsGroup label="Recording" first>
         <SettingRow
-          label="Hotkey"
+          label="Shortcut"
           description={
             (hotkeyError ?? savedHotkeyError)
-              ? `Rejected: ${hotkeyError ?? savedHotkeyError}`
-              : "Hold anywhere. Release to paste."
+              ? `This shortcut can't be used: ${hotkeyError ?? savedHotkeyError}. Pick another.`
+              : settings.recordingMode === "toggle"
+                ? "Press it in any app to start, and again to paste."
+                : "Hold it in any app while you talk. Release to paste."
           }
         >
           <HotkeyInput value={settings.hotkey} onChange={handleHotkeyChange} />
         </SettingRow>
-        <SettingRow label="Mode" description="Hold to talk, or tap to toggle.">
+        <SettingRow
+          label="Recording style"
+          description="Hold the shortcut while you talk, or tap it to start and stop."
+        >
           <SegmentedControl
             value={settings.recordingMode}
             onChange={(recordingMode) => update({ recordingMode })}
@@ -468,7 +343,7 @@ export default function SettingsPage() {
               { value: "push-to-talk", label: "Push to talk" },
               { value: "toggle", label: "Toggle" },
             ]}
-            aria-label="Recording mode"
+            aria-label="Recording style"
           />
         </SettingRow>
         <SettingRow
@@ -491,36 +366,36 @@ export default function SettingsPage() {
             value={settings.micDeviceId ?? ""}
             options={micOptions}
             onChange={(v) => update({ micDeviceId: v === "" ? null : v })}
-            aria-label="Input device"
+            aria-label="Microphone"
             minWidth={240}
           />
         </SettingRow>
         <SettingRow
           label="Silence timeout"
-          description="Auto-stops Toggle mode after this much silence."
+          description="With Toggle, recording stops after this much silence."
         >
           <Select
             value={String(settings.silenceDetectionSeconds)}
             options={SILENCE_OPTIONS}
             onChange={(v) => update({ silenceDetectionSeconds: Number(v) })}
-            aria-label="Silence detection"
+            aria-label="Silence timeout"
             minWidth={140}
           />
         </SettingRow>
         <SettingRow
-          label="Language"
+          label="Main language"
           description={
             settings.language === "auto"
-              ? "Detected automatically."
-              : "Only this language."
+              ? "Detected automatically, even mid-sentence."
+              : "Improves accuracy for this language. Others still come through."
           }
           last
         >
           <Select
             value={settings.language}
-            options={LANGUAGE_OPTIONS}
+            options={TRANSCRIBE_LANGUAGE_OPTIONS}
             onChange={handleLanguageChange}
-            aria-label="Language"
+            aria-label="Main language"
           />
         </SettingRow>
         </SettingsGroup>
@@ -553,12 +428,12 @@ export default function SettingsPage() {
             settings.autoFormat
               ? gcp.geminiProvider === "vertex"
                 ? gcp.serviceAccountJsonPath && gcp.projectId.trim()
-                  ? "On. Each transcript is polished through Gemini 3.5 Flash-Lite on Vertex AI using the active mode's prompt. The selected GCP JSON must remain available."
-                  : "On, but Vertex AI needs your Google Cloud key. Set it up in the Google Cloud tab."
+                  ? "On. Gemini 3.5 Flash-Lite on Vertex AI rewrites each transcript with the active mode's prompt. Keep your Google Cloud key file where it is."
+                  : "On, but Vertex AI needs your Google Cloud key. Add it in the Google Cloud tab."
                 : gcp.geminiApiKey
-                  ? "On. Each transcript is polished through Gemini 3.5 Flash-Lite on AI Studio using the active mode's prompt."
-                  : "On, but no AI Studio API key is set yet, so modes other than Auto fall back to Auto. Add a key below or switch the provider to Vertex AI."
-              : "Off. Transcripts paste as spoken, with no AI cleanup. Modes, app rules and mode shortcuts don't apply; snippets still expand."
+                  ? "On. Gemini 3.5 Flash-Lite on AI Studio rewrites each transcript with the active mode's prompt."
+                  : "On, but there is no AI Studio key yet, so every mode works like Auto. Add a key below, or switch the provider to Vertex AI."
+              : "Off. Transcripts paste as spoken, without AI cleanup. Modes, app rules and mode shortcuts don't apply; snippets still expand."
           }
         >
           <Toggle
@@ -569,14 +444,14 @@ export default function SettingsPage() {
         </SettingRow>
         {settings.autoFormat && (
           <SettingRow
-            label="Formatting mode"
-            description="Edit prompts in Modes."
+            label="Default mode"
+            description="Used when no app rule or mode shortcut picks another. Edit modes on the Modes page."
           >
             <Select
               value={settings.defaultModeId ?? modeOptions[0].value}
               options={modeOptions}
               onChange={(defaultModeId) => update({ defaultModeId })}
-              aria-label="Formatting mode"
+              aria-label="Default mode"
             />
           </SettingRow>
         )}
@@ -625,24 +500,24 @@ export default function SettingsPage() {
         </SettingRow>
         <SettingRow
           label="Keep sessions local"
-          hint="Don't sync transcripts or recordings to the cloud. Settings, modes, snippets and the dictionary still sync."
+          hint="New dictations and their recordings stay on this PC and are never uploaded. Settings, modes, snippets and the dictionary still sync."
         >
           <Toggle
             checked={settings.privacyMode}
             onChange={(privacyMode) => update({ privacyMode })}
-            label="Privacy mode"
+            label="Keep sessions local"
           />
         </SettingRow>
         <SettingRow
           label="Export history"
-          hint="Save all your session transcripts as a JSON file. Useful for backup or migrating to another app."
+          hint="Saves every transcript as one JSON file, for a backup or to move to another app."
           last
         >
           <Button
             variant="subtle"
             iconLeft={<DownloadSimple size={14} weight="regular" />}
             onClick={handleExport}
-            disabled={exporting}
+            busy={exporting}
           >
             {exporting ? "Exporting\u2026" : "Export\u2026"}
           </Button>
@@ -663,16 +538,15 @@ export default function SettingsPage() {
         <SettingRow
           label="Start at login"
           description={
-            startAtLoginError
-              ? `Couldn't change this: ${startAtLoginError}`
-              : "Launch popo with Windows."
+            startAtLogin.error
+              ? `Couldn't change this: ${startAtLogin.error}`
+              : "Launch PoPo with Windows."
           }
         >
           <Toggle
-            checked={settings.startAtLogin}
-            onChange={(startAtLogin) => {
-              void applyStartAtLogin(startAtLogin).then(setStartAtLoginError);
-            }}
+            checked={startAtLogin.checked}
+            busy={startAtLogin.busy}
+            onChange={startAtLogin.toggle}
             label="Start at login"
           />
         </SettingRow>
@@ -697,15 +571,15 @@ export default function SettingsPage() {
                 ? "You're on the latest version."
                 : updateStatus === "error"
                   ? (updateError ??
-                    "Couldn't check \u2014 check your connection.")
-                  : "Opens the page where new popo versions are published."
+                    "Couldn't reach GitHub. Check your connection and try again.")
+                  : "Opens the page where new PoPo versions are published."
           }
         >
           <Button
             variant="subtle"
             iconLeft={<Download size={14} weight="regular" />}
             onClick={handleCheckUpdates}
-            disabled={updateStatus === "checking"}
+            busy={updateStatus === "checking"}
           >
             {updateStatus === "checking"
               ? "Checking\u2026"
@@ -715,7 +589,7 @@ export default function SettingsPage() {
 
         <SettingRow
           label="Report a problem"
-          description="Report a bug, or a problem with text rewritten by AI. Opens popo's issue page on GitHub."
+          description="Report a bug, or a problem with text rewritten by AI. Opens PoPo's issue page on GitHub."
           last
         >
           <Button
@@ -781,7 +655,7 @@ function AccountRow() {
 
   if (status === "loading") {
     return (
-      <SettingRow label="Signed in" description="Checking your account…" last>
+      <SettingRow label="Google account" description="Checking your account…" last>
         <span />
       </SettingRow>
     );
@@ -790,8 +664,8 @@ function AccountRow() {
   if (status === "unconfigured") {
     return (
       <SettingRow
-        label="Signed in"
-        description="Firebase is not configured. Local usage still works; cross-device sync is off."
+        label="Google account"
+        description="Sign-in isn't available in this build. PoPo works fully on this PC; only sync between PCs is off."
         last
       >
         <span
@@ -810,7 +684,7 @@ function AccountRow() {
           }}
         >
           <User size={12} color="var(--text-ghost)" />
-          Unconfigured
+          Not available
         </span>
       </SettingRow>
     );
@@ -819,8 +693,8 @@ function AccountRow() {
   if (status === "signed-in" && user) {
     return (
       <SettingRow
-        label="Signed in"
-        description={authError ?? (user.email || "Synced via Google.")}
+        label="Google account"
+        description={authError ?? (user.email || "Signed in and syncing.")}
         last
       >
         <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -834,7 +708,7 @@ function AccountRow() {
           <Button
             variant="ghost"
             iconLeft={<SignOut size={14} weight="regular" />}
-            disabled={busy}
+            busy={busy}
             onClick={handleSignOut}
           >
             {busy ? "Signing out…" : "Sign out"}
@@ -847,41 +721,21 @@ function AccountRow() {
   // signed-out
   return (
     <SettingRow
-      label="Signed in"
+      label="Google account"
       description={
         authError ??
-        "Sign in to sync sessions, modes, and settings across devices."
+        "Not signed in. Sign in to sync your history, modes and settings between PCs."
       }
       last
     >
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "0 10px",
-            height: 28,
-            background: "var(--bg-elevated)",
-            border: "1px solid var(--border-subtle)",
-            borderRadius: "var(--radius-pill)",
-            fontFamily: "var(--font-pixel-grid)",
-            fontSize: "var(--text-xs)",
-            color: "var(--text-secondary)",
-          }}
-        >
-          <User size={12} color="var(--text-ghost)" />
-          Not signed in
-        </span>
-        <Button
-          variant="subtle"
-          iconLeft={<SignOut size={14} weight="regular" />}
-          disabled={busy}
-          onClick={handleSignIn}
-        >
-          {busy ? "Signing in…" : "Sign in with Google"}
-        </Button>
-      </div>
+      <Button
+        variant="subtle"
+        iconLeft={<SignIn size={14} weight="regular" />}
+        busy={busy}
+        onClick={handleSignIn}
+      >
+        {busy ? "Signing in…" : "Sign in with Google"}
+      </Button>
     </SettingRow>
   );
 }

@@ -2,6 +2,7 @@ import {
   useState,
   useRef,
   useCallback,
+  useEffect,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -53,6 +54,8 @@ import { motion, AnimatePresence } from "framer-motion";
 
 /** Gap between trigger edge and tooltip edge, per the design spec. */
 const GAP = 8;
+/** How long a tooltip waits after the pointer leaves, so it can cross the gap onto it. */
+const HOVER_GRACE_MS = 120;
 /** Keep-on-screen inset so a tooltip never touches the window edge. */
 const VIEWPORT_INSET = 8;
 
@@ -75,6 +78,7 @@ export default function Tooltip({
   );
   const triggerRef = useRef<HTMLDivElement | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const hideTimer = useRef<number | undefined>(undefined);
 
   const open = coords !== null;
 
@@ -108,6 +112,7 @@ export default function Tooltip({
   }, [side]);
 
   const show = () => {
+    cancelHide();
     if (delay > 0) {
       timer.current = window.setTimeout(place, delay);
     } else {
@@ -115,13 +120,43 @@ export default function Tooltip({
     }
   };
 
-  const hide = () => {
+  const hide = useCallback(() => {
     if (timer.current !== undefined) {
       window.clearTimeout(timer.current);
       timer.current = undefined;
     }
+    if (hideTimer.current !== undefined) {
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = undefined;
+    }
     setCoords(null);
+  }, []);
+
+  // WCAG 1.4.13: the pointer can move from the trigger onto the tooltip
+  // without it vanishing (a short grace period covers the 8px gap), and
+  // Escape dismisses it without moving the pointer or focus.
+  function cancelHide() {
+    if (hideTimer.current !== undefined) {
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = undefined;
+    }
+  }
+  const hideSoon = () => {
+    cancelHide();
+    hideTimer.current = window.setTimeout(hide, HOVER_GRACE_MS);
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hide();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, hide]);
+
+  // Timers die with the component.
+  useEffect(() => hide, [hide]);
 
   // The wrapper owns the centring translate; the animated child owns the
   // entrance transform. Splitting them across two elements is what keeps
@@ -135,7 +170,8 @@ export default function Tooltip({
           side === "right" ? "translateY(-50%)" : "translateX(-50%)",
         // Above the shell (AppShell chrome sits well below this).
         zIndex: 2000,
-        pointerEvents: "none",
+        // Hoverable (1.4.13): the pointer may rest on the label.
+        pointerEvents: "auto",
         // Never let a long label push the tooltip off-screen.
         maxWidth: `calc(100vw - ${VIEWPORT_INSET * 2}px)`,
       }
@@ -147,7 +183,7 @@ export default function Tooltip({
     <div
       ref={triggerRef}
       onMouseEnter={show}
-      onMouseLeave={hide}
+      onMouseLeave={hideSoon}
       onFocus={show}
       onBlur={hide}
       style={{ position: "relative", display: "inline-flex" }}
@@ -156,7 +192,11 @@ export default function Tooltip({
       {createPortal(
         <AnimatePresence>
           {open && (
-            <div style={wrapperStyle}>
+            <div
+              style={wrapperStyle}
+              onMouseEnter={cancelHide}
+              onMouseLeave={hideSoon}
+            >
               <motion.span
                 role="tooltip"
                 initial={{ opacity: 0, ...entranceOffset }}

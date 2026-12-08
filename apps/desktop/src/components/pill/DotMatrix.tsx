@@ -17,6 +17,13 @@ import { motion } from "framer-motion";
  *
  * Lint note (DESIGN_SYSTEM §10): no spinners, no shimmer gradients — this
  * pulse animation is purposeful state feedback per impeccable motion rules.
+ *
+ * Accessibility: hidden from screen readers unless it is the only sign
+ * of the wait, in which case pass `label` ("Transcribing") and it
+ * becomes a status. Most uses sit beside text that already says what is
+ * happening ("Checking the key…", a busy button's label), and a status
+ * named "Loading" in each of them was noise. A <span>, so it can sit
+ * inside a button.
  */
 
 export interface DotMatrixProps {
@@ -24,6 +31,8 @@ export interface DotMatrixProps {
   size?: number;
   /** Token family for the dots. */
   tone?: "primary" | "secondary" | "ghost";
+  /** What is being waited for, when nothing else on screen says it. */
+  label?: string;
 }
 
 const TONE_MAP: Record<NonNullable<DotMatrixProps["tone"]>, string> = {
@@ -43,17 +52,19 @@ const PULSE_DURATION = 1.2; // seconds for one full sweep
 export default function DotMatrix({
   size = 12,
   tone = "primary",
+  label,
 }: DotMatrixProps) {
   const dotSize = Math.max(1, Math.floor(size / 5));
   const gap = Math.max(1, Math.floor(size / 10));
   const color = TONE_MAP[tone];
 
   return (
-    <div
-      role="status"
-      aria-label="Loading"
+    <span
+      {...(label
+        ? { role: "status", "aria-label": label }
+        : { "aria-hidden": true })}
       style={{
-        display: "grid",
+        display: "inline-grid",
         gridTemplateColumns: `repeat(3, ${dotSize}px)`,
         gridAutoRows: `${dotSize}px`,
         gap,
@@ -80,6 +91,6 @@ export default function DotMatrix({
           }}
         />
       ))}
-    </div>
+    </span>
   );
 }

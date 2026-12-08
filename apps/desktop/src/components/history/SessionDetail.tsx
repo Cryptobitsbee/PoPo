@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, forwardRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Play,
@@ -11,9 +11,10 @@ import {
 } from "@phosphor-icons/react";
 import type { Session } from "@popo/shared-types";
 import Textarea from "../shared/Textarea";
+import FieldError from "../shared/FieldError";
 import { useHistoryStore } from "../../store/historyStore";
 import { useAuthStore } from "../../store/authStore";
-import { saveSessionEdit } from "../../lib/firestore";
+import { lacksServerCreatedAt, saveSessionEdit } from "../../lib/firestore";
 import { trackSync } from "../../store/syncLogStore";
 import { resolveCloudAudioUrl } from "../../lib/cloudAudio";
 import { computeWavPeaks } from "../../lib/wav-peaks";
@@ -384,19 +385,36 @@ export default function SessionDetail({
   const hasAudio = audioSrc !== null;
 
   // ── Inline edit helpers ──────────────────────────────────────────
+  // Edit and Done are one button (its label swaps); Cancel replaces
+  // Delete while editing. Leaving edit mode removes Cancel and the
+  // textarea, so focus is handed to the Edit button instead of dropping
+  // to the page.
+  const editButtonRef = useRef<HTMLButtonElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const draftErrorId = useId();
+  const [draftEmpty, setDraftEmpty] = useState(false);
+
   const beginEdit = () => {
     setDraftTranscript(session.formattedTranscript ?? session.rawTranscript);
+    setDraftEmpty(false);
     setEditing(true);
   };
 
   const cancelEdit = () => {
     setDraftTranscript("");
+    setDraftEmpty(false);
     setEditing(false);
+    editButtonRef.current?.focus();
   };
 
   const handleSaveEdit = () => {
     const newText = draftTranscript.trim();
-    if (!newText) return; // don't allow empty transcripts
+    if (!newText) {
+      // An empty transcript is not saved; say so at the field.
+      setDraftEmpty(true);
+      textareaRef.current?.focus();
+      return;
+    }
 
     // Vocabulary learning (ROADMAP #10). Compare against what the user
     // saw and edited, which is the same text beginEdit loaded.
@@ -427,15 +445,22 @@ export default function SessionDetail({
     // A session kept on this PC was updated above; if it is waiting for
     // its upload, the upload carries the edit.
     const uid = useAuthStore.getState().user?.uid;
-    const inCloud = useHistoryStore
+    const cloudCopy = useHistoryStore
       .getState()
-      .remote.some((s) => s.id === session.id);
-    if (uid && inCloud) {
+      .remote.find((s) => s.id === session.id);
+    if (uid && cloudCopy) {
       trackSync("write", `users/${uid}/sessions/${session.id}`, () =>
-        saveSessionEdit(uid, session.id, {
-          rawTranscript: updated.rawTranscript,
-          formattedTranscript: updated.formattedTranscript,
-        }),
+        saveSessionEdit(
+          uid,
+          session.id,
+          {
+            rawTranscript: updated.rawTranscript,
+            formattedTranscript: updated.formattedTranscript,
+          },
+          // Keep the creation time; only add one to an older session
+          // that has none, as the rules require.
+          lacksServerCreatedAt(cloudCopy),
+        ),
       ).catch(() => {
         /* already surfaced through trackSync */
       });
@@ -485,20 +510,35 @@ export default function SessionDetail({
       >
         {/* Inline-edit surface — replaces the audio player while active */}
         {editing && (
-          <Textarea
-            rows={6}
-            value={draftTranscript}
-            onChange={(e) => setDraftTranscript(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                cancelEdit();
-              }
-            }}
-            autoFocus
-            placeholder="Transcript…"
-          />
+          <div>
+            <Textarea
+              ref={textareaRef}
+              rows={6}
+              value={draftTranscript}
+              onChange={(e) => {
+                setDraftTranscript(e.target.value);
+                if (e.target.value.trim()) setDraftEmpty(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cancelEdit();
+                }
+              }}
+              autoFocus
+              aria-label="Transcript"
+              aria-invalid={draftEmpty || undefined}
+              aria-describedby={draftEmpty ? draftErrorId : undefined}
+              placeholder="Transcript…"
+            />
+            {draftEmpty && (
+              <FieldError id={draftErrorId}>
+                A transcript can't be empty. Type the text, or Cancel to keep
+                the old one.
+              </FieldError>
+            )}
+          </div>
         )}
 
         {/* Audio block — only renders when there's something to play
@@ -541,6 +581,7 @@ export default function SessionDetail({
             onClick={handleCopy}
           />
           <DetailButton
+            ref={editButtonRef}
             icon={
               editing ? (
                 <Check size={13} weight="regular" />
@@ -688,7 +729,14 @@ function WaveformPlayer({
       </button>
 
       {/* Waveform */}
-      <Waveform peaks={peaks} peaksState={peaksState} progress={progressRatio} onSeek={onSeek} />
+      <Waveform
+        peaks={peaks}
+        peaksState={peaksState}
+        progress={progressRatio}
+        currentTime={currentTime}
+        duration={duration}
+        onSeek={onSeek}
+      />
 
       {/* Time */}
       <div
@@ -733,10 +781,23 @@ interface WaveformProps {
   peaksState: PeaksState;
   /** 0..1, current play position */
   progress: number;
+  /** Seconds, for the slider's spoken value. */
+  currentTime: number;
+  duration: number;
   onSeek: (ratio: number) => void;
 }
 
-function Waveform({ peaks, peaksState, progress, onSeek }: WaveformProps) {
+/** Arrow keys move the playhead this many seconds. */
+const SEEK_STEP_S = 5;
+
+function Waveform({
+  peaks,
+  peaksState,
+  progress,
+  currentTime,
+  duration,
+  onSeek,
+}: WaveformProps) {
   // One SVG for every state. Rather than swapping between a text label, a
   // skeleton and the real bars (which read as three separate screens), the
   // bars are always present and simply animate from a flat line up to
@@ -771,11 +832,45 @@ function Waveform({ peaks, peaksState, progress, onSeek }: WaveformProps) {
     onSeek(ratio);
   };
 
+  // The keyboard way to seek (WCAG 2.1.1): the waveform is a slider.
+  // Arrows step 5 s, Page Up / Down a tenth, Home / End the ends.
+  const seekable = duration > 0;
+  const handleKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (!seekable) return;
+    const step = SEEK_STEP_S / duration;
+    const next =
+      e.key === "ArrowRight" || e.key === "ArrowUp"
+        ? progress + step
+        : e.key === "ArrowLeft" || e.key === "ArrowDown"
+          ? progress - step
+          : e.key === "PageUp"
+            ? progress + 0.1
+            : e.key === "PageDown"
+              ? progress - 0.1
+              : e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? 1
+                  : null;
+    if (next === null) return;
+    e.preventDefault();
+    onSeek(next);
+  };
+
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="none"
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
+      role="slider"
+      tabIndex={0}
+      aria-label="Playback position"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration)}
+      aria-valuenow={Math.round(currentTime)}
+      aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+      aria-disabled={seekable ? undefined : true}
       style={{
         flex: 1,
         height: 40,
@@ -849,16 +944,15 @@ interface DetailButtonProps {
   tone?: "default" | "destructive";
 }
 
-function DetailButton({
-  icon,
-  label,
-  onClick,
-  tone = "default",
-}: DetailButtonProps) {
+const DetailButton = forwardRef<HTMLButtonElement, DetailButtonProps>(function DetailButton(
+  { icon, label, onClick, tone = "default" },
+  ref,
+) {
   const [hovered, setHovered] = useState(false);
   const destructive = tone === "destructive";
   return (
     <button
+      ref={ref}
       type="button"
       onClick={(e) => {
         e.stopPropagation();
@@ -887,8 +981,10 @@ function DetailButton({
         transition: "color 120ms ease, background-color 120ms ease",
       }}
     >
-      {icon}
+      <span aria-hidden="true" style={{ display: "inline-flex" }}>
+        {icon}
+      </span>
       <span>{label}</span>
     </button>
   );
-}
+});

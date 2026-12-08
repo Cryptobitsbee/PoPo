@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "framer-motion";
 
 /**
  * StatCard — one of the 4 headline metrics on the Stats page.
@@ -9,6 +10,11 @@ import { useEffect, useRef, useState } from "react";
  *   Value: GeistPixelSquare --text-stat --text-primary
  *   Label: GeistPixelGrid --text-xs --text-secondary, mt --sp-2
  *   Numbers animate count-up on mount (600ms)
+ *
+ * The count-up runs once, on the first Stats visit in a window
+ * (`animate`), and never under the OS reduced-motion setting. Values that
+ * change afterwards, as new sessions sync in, show at once rather than
+ * counting up from zero again.
  *
  * Uses requestAnimationFrame for the count-up (not Framer Motion's
  * animate() so we don't pull that into the Stats chunk just for 4
@@ -22,6 +28,8 @@ export interface StatCardProps {
   format?: (n: number) => string;
   /** Count-up duration in ms. */
   duration?: number;
+  /** Count up from zero on mount. Default true. */
+  animate?: boolean;
 }
 
 export default function StatCard({
@@ -29,13 +37,22 @@ export default function StatCard({
   label,
   format = (n) => Math.round(n).toLocaleString(),
   duration = 600,
+  animate = true,
 }: StatCardProps) {
-  const [displayed, setDisplayed] = useState(0);
+  const reduceMotion = useReducedMotion();
+  const countUp = animate && !reduceMotion;
+  const [displayed, setDisplayed] = useState(countUp ? 0 : value);
   const startRef = useRef<number | null>(null);
   const targetRef = useRef(value);
+  // The count-up has run (or was skipped): later values show directly.
+  const settled = useRef(!countUp);
 
   useEffect(() => {
     targetRef.current = value;
+    if (settled.current) {
+      setDisplayed(value);
+      return;
+    }
     startRef.current = null;
     let rafId: number;
     const step = (now: number) => {
@@ -46,7 +63,10 @@ export default function StatCard({
       const eased = 1 - Math.pow(1 - t, 4);
       setDisplayed(targetRef.current * eased);
       if (t < 1) rafId = requestAnimationFrame(step);
-      else setDisplayed(targetRef.current);
+      else {
+        setDisplayed(targetRef.current);
+        settled.current = true;
+      }
     };
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);

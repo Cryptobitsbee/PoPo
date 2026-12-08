@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CaretDown, Check } from "@phosphor-icons/react";
+import { useDropdownKeyboard } from "../../hooks/useDropdownKeyboard";
+import { popoverMotion } from "../../lib/motion";
 
 /**
  * Select — custom popover dropdown per brief §3 Settings.
@@ -47,6 +49,12 @@ export default function Select<V extends string = string>({
   const popoverRef = useRef<HTMLDivElement>(null);
 
   const current = options.find((o) => o.value === value);
+  const { onPopoverKeyDown, onTriggerKeyDown } = useDropdownKeyboard({
+    open,
+    setOpen,
+    triggerRef,
+    popoverRef,
+  });
 
   const showSearch = options.length > 8;
   const filtered = showSearch
@@ -91,6 +99,7 @@ export default function Select<V extends string = string>({
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => !disabled && setOpen((v) => !v)}
+        onKeyDown={onTriggerKeyDown}
         style={{
           display: "flex",
           alignItems: "center",
@@ -141,11 +150,8 @@ export default function Select<V extends string = string>({
         {open && (
           <motion.div
             ref={popoverRef}
-            role="listbox"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.12, ease: [0.25, 1, 0.5, 1] }}
+            onKeyDown={onPopoverKeyDown}
+            {...popoverMotion}
             style={{
               position: "absolute",
               top: "calc(100% + 4px)",
@@ -153,6 +159,8 @@ export default function Select<V extends string = string>({
               right: 0,
               maxHeight: 240,
               overflowY: "auto",
+              overscrollBehavior: "contain",
+              transformOrigin: "top",
               background: "var(--bg-surface)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-button)",
@@ -163,10 +171,12 @@ export default function Select<V extends string = string>({
             {showSearch && (
               <input
                 type="text"
-                placeholder="Search..."
+                placeholder="Search…"
+                aria-label="Search options"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 autoFocus
+                data-popo-input
                 style={{
                   width: "100%",
                   padding: "8px 10px",
@@ -180,18 +190,22 @@ export default function Select<V extends string = string>({
                 }}
               />
             )}
-            {filtered.map((opt) => (
-              <SelectOptionRow
-                key={opt.value}
-                option={opt}
-                active={opt.value === value}
-                onPick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                  setSearch("");
-                }}
-              />
-            ))}
+            {/* The listbox holds the options only; the search field
+                above is not an option. */}
+            <div role="listbox" aria-label={ariaLabel}>
+              {filtered.map((opt) => (
+                <SelectOptionRow
+                  key={opt.value}
+                  option={opt}
+                  active={opt.value === value}
+                  onPick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                    setSearch("");
+                  }}
+                />
+              ))}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

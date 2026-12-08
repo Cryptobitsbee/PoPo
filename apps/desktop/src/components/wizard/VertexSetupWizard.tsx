@@ -203,7 +203,7 @@ function IntroStep({
   return (
     <StepBody
       title="Why Vertex AI?"
-      description="Vertex AI runs Gemini on Google Cloud. It reuses the exact same service account you set up for dictation in GCP Setup — there's no separate API key to create. You just turn on one API and grant one role."
+      description="Vertex AI runs Gemini on Google Cloud. It uses the same service account you set up for dictation in the Google Cloud tab, so there is no separate API key to create. You just turn on one API and grant one role."
     >
       <div
         style={{
@@ -290,7 +290,7 @@ function GrantRoleStep() {
         </Instruction>
         <Instruction>
           Find your dictation service account (the one whose JSON key you
-          picked in GCP Setup). Click the pencil to edit it.
+          picked in the Google Cloud tab). Click the pencil to edit it.
         </Instruction>
         <Instruction>
           Click <strong>Add another role</strong> and choose{" "}
@@ -322,7 +322,7 @@ function RegionTestStep({
   return (
     <StepBody
       title="Pick a location and test"
-      description="Gemini 3.5 Flash-Lite supports global, us, and eu. Global is recommended, then popo sends a tiny request to confirm everything works."
+      description="Gemini 3.5 Flash-Lite supports global, us, and eu. Global is recommended, then PoPo sends a tiny request to confirm everything works."
     >
       <div style={{ marginTop: "var(--sp-4)" }}>
         <Field label="Location">
@@ -465,7 +465,7 @@ function Fact({ label, value }: { label: string; value: string }) {
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "120px 1fr",
+        gridTemplateColumns: "120px minmax(0, 1fr)",
         gap: "var(--sp-3)",
         alignItems: "baseline",
       }}

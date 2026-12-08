@@ -18,7 +18,8 @@ import { usePillStore } from "../../store/pillStore";
  *   - Appears at the top of the pill window when `pillStore.error`
  *     becomes non-null.
  *   - TRANSIENT variants (`persistent !== true`) fade out after 10
- *     seconds. Used for paste / transcribe / network errors.
+ *     seconds, paused while hovered or focused. Used for paste /
+ *     transcribe / network errors.
  *   - PERSISTENT variants (`persistent === true`) stay visible until
  *     the user activates/dismisses the tooltip. Used for blocking status
  *     notices and actionable microphone-permission failures.
@@ -37,6 +38,8 @@ export default function ErrorTooltip() {
   const [frozen, setFrozen] = useState<typeof error>(undefined);
   const [actionPending, setActionPending] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
+  // Pointer over the tooltip, or focus inside it: the timer waits.
+  const [held, setHeld] = useState(false);
 
   const dismiss = () => {
     setVisible(false);
@@ -63,21 +66,24 @@ export default function ErrorTooltip() {
     }
   };
 
-  // Each new error resets visibility. Transient variants start a
-  // 10-second auto-dismiss timer; persistent variants stay until the
-  // user clicks. We snapshot the error into `frozen` so the content
-  // doesn't vanish mid-fadeout if the upstream store clears it early.
+  // Each new error resets visibility. We snapshot the error into
+  // `frozen` so the content doesn't vanish mid-fadeout if the upstream
+  // store clears it early.
   useEffect(() => {
     if (!error) return;
     setFrozen(error);
     setVisible(true);
     setActionPending(false);
     setActionFailed(false);
-    if (error.persistent) {
-      // No auto-dismiss. User clicks tooltip or Rust re-emits to
-      // replace / clear.
-      return;
-    }
+  }, [error]);
+
+  // Transient variants fade out after 10 seconds, counted again from
+  // the start whenever the pointer or focus leaves the tooltip, so it
+  // never disappears while someone is reading it (WCAG 2.2.1).
+  // Persistent variants stay until the user clicks or Rust replaces or
+  // clears them.
+  useEffect(() => {
+    if (!error || error.persistent || !visible || held) return;
     const handle = window.setTimeout(() => {
       setVisible(false);
       // Clear the store's error after the fade completes so the next
@@ -85,7 +91,7 @@ export default function ErrorTooltip() {
       window.setTimeout(() => clearError(), 300);
     }, DISMISS_MS);
     return () => window.clearTimeout(handle);
-  }, [error, clearError]);
+  }, [error, visible, held, clearError]);
 
   // Info-severity tooltips swap the red error border for a neutral
   // surface tone + hide the Warning icon. Visually similar weight so
@@ -102,6 +108,10 @@ export default function ErrorTooltip() {
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.25, ease: [0.25, 1, 0.5, 1] }}
           onClick={() => void activate()}
+          onMouseEnter={() => setHeld(true)}
+          onMouseLeave={() => setHeld(false)}
+          onFocus={() => setHeld(true)}
+          onBlur={() => setHeld(false)}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();

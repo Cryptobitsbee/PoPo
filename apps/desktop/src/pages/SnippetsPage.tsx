@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useId, useRef } from "react";
 import { Plus, Pencil, Trash, Warning } from "@phosphor-icons/react";
 import type { Snippet } from "@popo/shared-types";
 import { useSnippetsStore } from "../store/snippetsStore";
@@ -8,6 +8,9 @@ import Modal from "../components/shared/Modal";
 import Input from "../components/shared/Input";
 import Textarea from "../components/shared/Textarea";
 import { COMMON_WORDS_LOWERCASE } from "../lib/common-words";
+import { useFocusWithin } from "../hooks/useFocusWithin";
+import ConfirmDialog from "../components/shared/ConfirmDialog";
+import FieldError from "../components/shared/FieldError";
 
 /**
  * SnippetsPage — text expansion shortcuts.
@@ -31,6 +34,7 @@ export default function SnippetsPage() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Snippet | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Snippet | null>(null);
 
   const openNew = () => {
     setEditing(null);
@@ -98,8 +102,8 @@ export default function SnippetsPage() {
           maxWidth: 560,
         }}
       >
-        Dictate a short trigger word, get the full text pasted. Matching is
-        whole-word and case-insensitive — "addr" expands but "address" doesn't.
+        Say a short trigger and PoPo pastes the full text. Triggers match
+        whole words, ignoring case: “addr” expands, “address” doesn't.
       </p>
         </>
       }
@@ -119,11 +123,23 @@ export default function SnippetsPage() {
               key={s.id}
               snippet={s}
               onEdit={() => openEdit(s)}
-              onDelete={() => remove(s.id)}
+              onDelete={() => setPendingDelete(s)}
             />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={`Delete "${pendingDelete?.trigger ?? "snippet"}"?`}
+        description="Its text is deleted and the trigger stops expanding. This can't be undone."
+        confirmLabel="Delete snippet"
+        onConfirm={() => {
+          if (pendingDelete) remove(pendingDelete.id);
+          setPendingDelete(null);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
 
       <SnippetEditor
         open={editorOpen}
@@ -150,6 +166,9 @@ function SnippetRow({
   onDelete: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
+  const [focusWithin, focusHandlers] = useFocusWithin();
+  // Shown while focus is in the row too, or Tab lands on hidden buttons.
+  const showActions = hovered || focusWithin;
   // Compact preview: strip newlines, first 100 chars.
   const preview = snippet.value.replace(/\s+/g, " ").slice(0, 100);
   const truncated = snippet.value.length > 100;
@@ -158,6 +177,7 @@ function SnippetRow({
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      {...focusHandlers}
       onClick={onEdit}
       style={{
         display: "flex",
@@ -263,13 +283,13 @@ function SnippetRow({
           style={{
             display: "flex",
             gap: 4,
-            opacity: hovered ? 1 : 0,
-            pointerEvents: hovered ? "auto" : "none",
+            opacity: showActions ? 1 : 0,
+            pointerEvents: showActions ? "auto" : "none",
             transition: "opacity 120ms ease",
           }}
         >
           <IconButton
-            label="Edit"
+            label={`Edit ${snippet.trigger}`}
             onClick={(e) => {
               e.stopPropagation();
               onEdit();
@@ -278,7 +298,7 @@ function SnippetRow({
             <Pencil size={14} weight="regular" />
           </IconButton>
           <IconButton
-            label="Delete"
+            label={`Delete ${snippet.trigger}`}
             tone="destructive"
             onClick={(e) => {
               e.stopPropagation();
@@ -368,8 +388,8 @@ function EmptyState({ onNew }: { onNew: () => void }) {
           color: "var(--text-secondary)",
         }}
       >
-        Try `addr` for your address, `sig` for an email signature, `omw` for "on
-        my way". Short triggers, long expansions.
+        Try “my address” for your address, “sign off” for an email signature
+        or “on my way” for a quick reply. Short triggers, long text.
       </p>
       <div style={{ marginTop: "var(--sp-6)" }}>
         <Button
@@ -400,12 +420,18 @@ function SnippetEditor({
   const [trigger, setTrigger] = useState(initial?.trigger ?? "");
   const [value, setValue] = useState(initial?.value ?? "");
   const [label, setLabel] = useState(initial?.label ?? "");
+  // Save was pressed with a field missing (see commit).
+  const [tried, setTried] = useState(false);
+  const triggerId = useId();
+  const valueId = useId();
+  const labelId = useId();
 
   // Reset local state every time the modal opens with a different target.
   useMemo(() => {
     setTrigger(initial?.trigger ?? "");
     setValue(initial?.value ?? "");
     setLabel(initial?.label ?? "");
+    setTried(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial?.id, open]);
 
@@ -414,15 +440,29 @@ function SnippetEditor({
     const t = trigger.trim().toLowerCase();
     if (!t) return null;
     if (COMMON_WORDS_LOWERCASE.has(t)) {
-      return `"${trigger.trim()}" is a common English word — consider a distinctive trigger like ":${trigger.trim()}" or a short code so it doesn't expand mid-sentence.`;
+      return `“${trigger.trim()}” is a common word, so it expands every time you say it. Pick a phrase you wouldn't say by accident, such as “my address”.`;
     }
     return null;
   }, [trigger]);
 
   const canSave = trigger.trim().length > 0 && value.length > 0;
 
+  // Checked on Save, not by disabling it: each empty field says what it
+  // needs, and the first one takes focus. Cleared as the user types.
+  const triggerRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef<HTMLTextAreaElement>(null);
+  const warningId = useId();
+  const triggerErrorId = useId();
+  const valueErrorId = useId();
+  const triggerMissing = tried && !trigger.trim();
+  const valueMissing = tried && value.length === 0;
+
   const commit = () => {
-    if (!canSave) return;
+    if (!canSave) {
+      setTried(true);
+      (trigger.trim() ? valueRef : triggerRef).current?.focus();
+      return;
+    }
     const now = Date.now();
     const id = initial?.id ?? `snippet-${now}`;
     const saved: Snippet = {
@@ -466,18 +506,38 @@ function SnippetEditor({
         {/* Trigger */}
         <Field
           label="Trigger"
-          description="The word you dictate to expand this snippet."
+          htmlFor={triggerId}
+          description="The word or phrase you say to paste this snippet."
         >
           <Input
+            ref={triggerRef}
+            id={triggerId}
             value={trigger}
             onChange={(e) => setTrigger(e.target.value)}
+            aria-invalid={triggerMissing || undefined}
+            aria-describedby={
+              [
+                triggerMissing ? triggerErrorId : null,
+                commonWordWarning ? warningId : null,
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             placeholder="e.g. addr"
             monospace
             autoFocus
           />
+          {triggerMissing && (
+            <FieldError id={triggerErrorId}>
+              Type the word or phrase you'll say.
+            </FieldError>
+          )}
+          {/* Advice about this field, so the field carries it
+              (aria-describedby) rather than an alert interrupting each
+              keystroke. */}
           {commonWordWarning && (
             <div
-              role="alert"
+              id={warningId}
               style={{
                 marginTop: 8,
                 padding: "8px 10px",
@@ -507,22 +567,34 @@ function SnippetEditor({
         {/* Value */}
         <Field
           label="Expansion"
-          description="What gets pasted in place of the trigger. Multi-line OK."
+          htmlFor={valueId}
+          description="What PoPo pastes in place of the trigger. It can be several lines."
         >
           <Textarea
+            ref={valueRef}
+            id={valueId}
             value={value}
             onChange={(e) => setValue(e.target.value)}
+            aria-invalid={valueMissing || undefined}
+            aria-describedby={valueMissing ? valueErrorId : undefined}
             placeholder="e.g. 221B Baker Street, London NW1 6XE, United Kingdom"
             rows={5}
           />
+          {valueMissing && (
+            <FieldError id={valueErrorId}>
+              Type the text PoPo should paste.
+            </FieldError>
+          )}
         </Field>
 
         {/* Optional label */}
         <Field
           label="Label (optional)"
-          description="Helps you remember what this snippet is for."
+          htmlFor={labelId}
+          description="Shown above the snippet in the list, to tell snippets apart."
         >
           <Input
+            id={labelId}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="e.g. Home address"
@@ -541,7 +613,7 @@ function SnippetEditor({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={commit} disabled={!canSave}>
+          <Button variant="primary" onClick={commit}>
             {initial ? "Save" : "Create"}
           </Button>
         </div>
@@ -554,16 +626,20 @@ function SnippetEditor({
 
 function Field({
   label,
+  htmlFor,
   description,
   children,
 }: {
   label: string;
+  /** The id of the input this label names. */
+  htmlFor: string;
   description?: string;
   children: React.ReactNode;
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div
+      <label
+        htmlFor={htmlFor}
         style={{
           fontFamily: "var(--font-pixel-square)",
           fontSize: "var(--text-sm)",
@@ -571,7 +647,7 @@ function Field({
         }}
       >
         {label}
-      </div>
+      </label>
       {description && (
         <div
           style={{

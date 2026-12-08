@@ -43,6 +43,9 @@ export default function HoldToDictateButton({
   const handlePointerUpOrLeave = () => {
     if (state === "recording") onStop();
   };
+  // The keyboard way to hold: Space or Enter down starts, up stops
+  // (WCAG 2.1.1). Key repeat is ignored, and losing focus stops too.
+  const isHoldKey = (key: string) => key === " " || key === "Enter";
 
   return (
     <button
@@ -51,7 +54,21 @@ export default function HoldToDictateButton({
       onPointerUp={handlePointerUpOrLeave}
       onPointerLeave={handlePointerUpOrLeave}
       onPointerCancel={handlePointerUpOrLeave}
-      disabled={isProcessing}
+      onKeyDown={(e) => {
+        if (!isHoldKey(e.key)) return;
+        e.preventDefault();
+        if (!e.repeat) handlePointerDown();
+      }}
+      onKeyUp={(e) => {
+        if (!isHoldKey(e.key)) return;
+        e.preventDefault();
+        handlePointerUpOrLeave();
+      }}
+      onBlur={handlePointerUpOrLeave}
+      // Not `disabled`: that would drop keyboard focus to the page while
+      // the transcript is on its way. The handlers already ignore input
+      // outside idle / done.
+      aria-disabled={isProcessing || undefined}
       aria-label="Hold to dictate"
       style={{
         width: "100%",
