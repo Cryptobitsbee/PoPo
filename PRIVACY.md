@@ -1,4 +1,4 @@
-# PoPo privacy notice
+# PoPo privacy notice notice
 
 _Last updated: December 7, 2026_
 
