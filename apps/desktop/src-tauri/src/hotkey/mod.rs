@@ -1709,9 +1709,8 @@ pub fn forget_shown_notices(state: &PopoState) {
 /// server ends a turn by itself after ~3:42 and a connection after 10
 /// minutes. The cap is a guard against a hotkey left on by mistake, and
 /// it keeps everything downstream inside known bounds: the journal
-/// (~230 MB), the stored Opus file (~22 MB, under the Storage Rules'
-/// 24 MiB), and the transcript (~120k characters, under the Firestore
-/// Rules' 300k).
+/// (~230 MB), the stored Opus file (~22 MB), and the transcript (~120k
+/// characters, well under the 2 MiB a saved session may take).
 const MAX_DICTATION: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// How long before `MAX_DICTATION` the pill warns.

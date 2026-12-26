@@ -123,7 +123,7 @@ export default function GCPSetup() {
         },
       });
 
-      // 2. Ask Rust to mint a real OAuth2 token against Google. This
+      // 2. Ask Rust to mint a real access token against Google. This
       //    proves: (a) the service-account JSON parses, (b) the key
       //    is accepted by oauth2.googleapis.com, (c) the project has
       //    the Vertex AI API enabled (if the user scoped the token that
