@@ -1,5 +1,4 @@
 import { useState, type MouseEvent } from "react";
-import { AnimatePresence } from "framer-motion";
 import { Outlet } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import WindowControls from "./WindowControls";
@@ -191,14 +190,11 @@ export default function AppShell() {
 
       {/* First-run setup assistant — covers the entire main window on
           fresh installs. Dismissed by Skip setup or Finish. */}
-      <AnimatePresence>
-        {showFirstRun && (
-          <FirstRunOverlay
-            key="first-run"
-            onDismiss={() => setShowFirstRun(false)}
-          />
-        )}
-      </AnimatePresence>
+      {/* No AnimatePresence: the assistant fades itself out and then
+          calls onDismiss (see FirstRunOverlay `finish`). */}
+      {showFirstRun && (
+        <FirstRunOverlay onDismiss={() => setShowFirstRun(false)} />
+      )}
     </div>
   );
 }

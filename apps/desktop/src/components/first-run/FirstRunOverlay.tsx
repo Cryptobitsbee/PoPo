@@ -75,15 +75,23 @@ const RAIL_WIDTH = 64;
 const COLUMN_WIDTH = 600;
 const PANEL_INLINE = 48;
 
-/** A step slides 8px in the direction of travel and fades. */
+/**
+ * A step slides 8px in the direction of travel and fades.
+ *
+ * `dir` defaults to 1: when the whole assistant closes, the root's exit
+ * reaches this child without the inner AnimatePresence's `custom`, and
+ * `8 * undefined` is NaN. An x of NaN never finishes animating, so the
+ * exit never completed and the invisible assistant stayed on top of the
+ * window, swallowing every click until PoPo was restarted (0.2.1).
+ */
 const stepMotion = {
-  enter: (dir: number) => ({ opacity: 0, x: 8 * dir }),
+  enter: (dir: number = 1) => ({ opacity: 0, x: 8 * dir }),
   center: {
     opacity: 1,
     x: 0,
     transition: { duration: 0.22, ease: EASE_OUT },
   },
-  exit: (dir: number) => ({
+  exit: (dir: number = 1) => ({
     opacity: 0,
     x: -8 * dir,
     transition: { duration: 0.12, ease: EASE_OUT },
@@ -126,10 +134,19 @@ export default function FirstRunOverlay({
     [index],
   );
 
+  // Closing fades the assistant out here and only then unmounts it.
+  // It used to rely on AnimatePresence's exit in AppShell, which could
+  // fail to finish and leave the invisible assistant covering the
+  // window, so no click reached the app until PoPo was restarted
+  // (reported on 0.2.1). From the first frame of closing it takes no
+  // clicks, and it is removed after the fade whatever the animation does.
+  const [closing, setClosing] = useState(false);
   const finish = useCallback(() => {
+    if (closing) return;
     markFirstRunComplete();
-    onDismiss();
-  }, [onDismiss]);
+    setClosing(true);
+    window.setTimeout(onDismiss, 220);
+  }, [closing, onDismiss]);
 
   const onDictated = useCallback(() => setDictated(true), []);
 
@@ -171,13 +188,13 @@ export default function FirstRunOverlay({
       aria-labelledby="setup-step-title"
       onKeyDown={trapFocus}
       initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      animate={{ opacity: closing ? 0 : 1 }}
       transition={{ duration: 0.2, ease: EASE_OUT }}
       style={{
         position: "fixed",
         inset: 0,
         zIndex: 100,
+        pointerEvents: closing ? "none" : "auto",
         display: "flex",
         background: "var(--bg-void)",
       }}
