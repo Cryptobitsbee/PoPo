@@ -13,8 +13,6 @@ import AppFilter, { type AppOption } from "./AppFilter";
 
 export interface HistoryControlsProps {
   totalCount: number;
-  /** Older cloud sessions exist beyond the ones loaded. */
-  moreAvailable?: boolean;
   filteredCount: number;
   query: string;
   onQueryChange: (q: string) => void;
@@ -30,7 +28,6 @@ export interface HistoryControlsProps {
 
 export default function HistoryControls({
   totalCount,
-  moreAvailable = false,
   filteredCount,
   query,
   onQueryChange,
@@ -69,9 +66,7 @@ export default function HistoryControls({
       >
         {showingFiltered
           ? `${filteredCount} of ${totalCount} sessions`
-          : moreAvailable
-            ? `${totalCount} sessions loaded`
-            : `${totalCount} ${totalCount === 1 ? "session" : "sessions"}`}
+          : `${totalCount} ${totalCount === 1 ? "session" : "sessions"}`}
       </span>
 
       {/* Right: search + date filter */}

@@ -13,7 +13,7 @@ import { useReducedMotion } from "framer-motion";
  *
  * The count-up runs once, on the first Stats visit in a window
  * (`animate`), and never under the OS reduced-motion setting. Values that
- * change afterwards, as new sessions sync in, show at once rather than
+ * change afterwards, as new sessions come in, show at once rather than
  * counting up from zero again.
  *
  * Uses requestAnimationFrame for the count-up (not Framer Motion's

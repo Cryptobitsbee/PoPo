@@ -236,7 +236,7 @@ body,
 /*
  * Main window opt-in: main.tsx sets html[data-window="main"] on mount
  * for any route that isn't /pill. This repaints the carved-from-darkness
- * canvas for History / Modes / Test / Stats / Settings / Account.
+ * canvas for History / Modes / Test / Stats / Settings.
  */
 html[data-window="main"],
 html[data-window="main"] body,
@@ -343,7 +343,7 @@ a:hover {
   scrollbar-color: var(--border-subtle) transparent;
 }
 
-/* popo-spin — used by small loading spinners (e.g. sync log pending rows). */
+/* popo-spin — used by small loading spinners. */
 @keyframes popo-spin {
   from {
     transform: rotate(0deg);
@@ -389,7 +389,7 @@ textarea:focus-visible,
   outline-offset: 1px;
 }
 
-/* Links (inside the app — CloudHint, OAuth deep links). */
+/* Links inside the app. */
 a:focus-visible {
   outline: 2px solid var(--accent-focus, #9a978c);
   outline-offset: 2px;

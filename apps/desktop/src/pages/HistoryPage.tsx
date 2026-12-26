@@ -4,15 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useHistoryStore } from "../store/historyStore";
 import { useModesStore } from "../store/modesStore";
 import { useAppIconsStore } from "../store/appIconsStore";
-import { useAuthStore } from "../store/authStore";
-import {
-  deleteSession as firestoreDeleteSession,
-  deleteAppIcon as firestoreDeleteAppIcon,
-} from "../lib/firestore";
-import { deleteCloudAudio } from "../lib/cloudDeletion";
-import { forgetCachedSession } from "../lib/allSessions";
 import Button from "../components/shared/Button";
-import { trackSync } from "../store/syncLogStore";
 import HistoryControls from "../components/history/HistoryControls";
 import HistoryList from "../components/history/HistoryList";
 import EmptyState, { StartHintSubline } from "../components/history/EmptyState";
@@ -24,32 +16,21 @@ import type { AppOption } from "../components/history/AppFilter";
 /**
  * HistoryPage — brief §3 History.
  *
- * Data flow (Session 17 Firebase integration):
- *   - Sessions are written to Firestore by useSessionSave (mounted in
- *     AppShell) after every successful dictation.
- *   - useHistorySync (also in AppShell) subscribes to Firestore and
- *     calls historyStore.setAll() on every change, so this page just
- *     reads from the store. No synthetic seeding needed anymore.
- *   - When the user is NOT signed in, only in-session dictations show
- *     (added by useSessionSave's appendSessions call).
+ * Data flow: every session is kept on this PC. useSessionSave (mounted
+ * in AppShell) adds each successful dictation to historyStore, and
+ * useHistorySync loads the saved ones at startup, so this page just
+ * reads from the store.
  */
 
 export default function HistoryPage() {
   const sessions = useHistoryStore((s) => s.sessions);
   const localDeleteSession = useHistoryStore((s) => s.deleteSession);
-  // The cloud returned a full page, so older sessions may exist.
-  const moreAvailable = useHistoryStore(
-    (s) => s.remote.length >= s.remoteLimit,
-  );
-  const loadOlder = useHistoryStore((s) => s.loadOlder);
   const modes = useModesStore((s) => s.modes);
-  // Deduped icons keyed by app name. On sign-in this hydrates from
-  // Firestore via useAppIconsSync; otherwise it fills as the user
-  // dictates. We read the whole map so useMemo can bake the deduped
-  // options in one pass.
+  // Deduped icons keyed by app name, filled as the user dictates. We
+  // read the whole map so useMemo can bake the deduped options in one
+  // pass.
   const iconsByName = useAppIconsStore((s) => s.iconsByName);
   const removeAppIconLocal = useAppIconsStore((s) => s.remove);
-  const user = useAuthStore((s) => s.user);
   const recovery = useRecovery();
 
   // Local UI state
@@ -104,7 +85,7 @@ export default function HistoryPage() {
       }
     }
     // Resolve icons from the deduped store. For apps not yet in the
-    // store (e.g. offline-only first use) fall back to the session's
+    // store yet, fall back to the session's
     // inline icon if one of its sessions still carries it.
     const inlineFallback = new Map<string, string>();
     for (const s of sessions) {
@@ -139,9 +120,8 @@ export default function HistoryPage() {
     // can inspect its appName for the orphan-icon cleanup below.
     const victim = sessions.find((s) => s.id === id);
 
-    // 1. Local delete — instant UI feedback.
+    // 1. Delete the session from the list and from disk.
     localDeleteSession(id);
-    forgetCachedSession(id);
 
     // 2. Delete the local recording. By session id, because the file's
     //    path is only known in memory for sessions made since PoPo
@@ -163,24 +143,8 @@ export default function HistoryPage() {
       });
     }
 
-    // 3. Delete the Firestore row and cloud WAV whenever signed in.
-    //    Current privacyMode must not protect data that was synced before
-    //    the user enabled privacy mode.
-    if (user?.uid) {
-      trackSync("delete", `users/${user.uid}/sessions/${id}`, () =>
-        firestoreDeleteSession(user.uid, id),
-      ).catch(() => {
-        /* trackSync already surfaces the error to the sync log. */
-      });
-      trackSync("delete", `audio/${user.uid}/${id}.{opus,wav}`, () =>
-        deleteCloudAudio(user.uid, id),
-      ).catch(() => {
-        /* Missing objects are idempotent; other errors stay in the log. */
-      });
-    }
-
-    // 4. Orphan-icon cleanup. If no other session references the
-    //    victim's appName we remove the icon locally + from Firestore.
+    // 3. Orphan-icon cleanup. If no other session references the
+    //    victim's appName we remove its icon.
     //    This matches the user's mental model ("used an app once,
     //    deleted the only session, so the icon goes too") while
     //    preserving icons for apps with remaining sessions.
@@ -189,16 +153,7 @@ export default function HistoryPage() {
       const stillReferenced = sessions.some(
         (s) => s.id !== id && s.appName === appName,
       );
-      if (!stillReferenced) {
-        removeAppIconLocal(appName);
-        if (user?.uid) {
-          trackSync("delete", `users/${user.uid}/appIcons/${appName}`, () =>
-            firestoreDeleteAppIcon(user.uid, appName),
-          ).catch(() => {
-            /* sync log carries the failure */
-          });
-        }
-      }
+      if (!stillReferenced) removeAppIconLocal(appName);
     }
   };
 
@@ -256,7 +211,6 @@ export default function HistoryPage() {
 
         <HistoryControls
           totalCount={totalCount}
-          moreAvailable={moreAvailable}
           filteredCount={filteredCount}
           query={query}
           onQueryChange={setQuery}
@@ -318,19 +272,6 @@ export default function HistoryPage() {
             onSectionInView={setCurrentSection}
             scrollRoot={scrollRef}
           />
-        )}
-        {moreAvailable && !showEmpty && (
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              paddingTop: "var(--sp-6)",
-            }}
-          >
-            <Button variant="subtle" onClick={loadOlder}>
-              Show older sessions
-            </Button>
-          </div>
         )}
       </div>
     </div>

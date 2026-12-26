@@ -25,8 +25,8 @@ import Modal from "../shared/Modal";
  *
  * State flow:
  *   - Reads `settings.pasteOverrides` straight from the store.
- *   - Writes go through `update({ pasteOverrides })`, which auto-syncs
- *     to Firestore AND pushes the array to Rust via
+ *   - Writes go through `update({ pasteOverrides })`, which saves them
+ *     on this PC AND pushes the array to Rust via
  *     `useApplySettingsToRust`. No local persistence to manage here.
  *
  * Modal is a local draft: closing doesn't persist; only Save does.

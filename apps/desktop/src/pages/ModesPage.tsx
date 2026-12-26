@@ -201,7 +201,7 @@ export default function ModesPage() {
         description={
           <>
             This permanently deletes the mode with its app rules, shortcut
-            and sounds, on every PC signed in to your account.
+            and sounds.
           </>
         }
         confirmLabel="Delete mode"

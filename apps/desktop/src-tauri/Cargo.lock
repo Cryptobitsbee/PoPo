@@ -3357,7 +3357,6 @@ dependencies = [
  "hound",
  "miniz_oxide 0.9.1",
  "ogg",
- "once_cell",
  "opus-rs",
  "reqwest 0.12.28",
  "serde",

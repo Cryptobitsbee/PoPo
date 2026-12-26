@@ -10,7 +10,7 @@ import { motion } from "framer-motion";
  *   Track: 150ms ease background
  *
  * Designed for boolean settings (autoFormat, restoreClipboard, storeAudio,
- * privacyMode, soundEffects, startAtLogin). Keyboard: Space toggles when
+ * soundEffects, startAtLogin). Keyboard: Space toggles when
  * focused.
  */
 

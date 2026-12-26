@@ -5,10 +5,8 @@
  * `audio/ogg`, RFC 7845), about a tenth of the size of the 16 kHz WAV
  * used before. Recordings made by earlier versions stay `.wav`.
  *
- * Every place that turns a stored path into a Blob, an upload, or a
- * cloud object name goes through here, so the two formats can't be
- * mixed up (for example an Opus file uploaded as `audio/wav`, which
- * Storage Rules reject).
+ * Every place that turns a stored path into a Blob goes through here,
+ * so the two formats can't be mixed up.
  */
 
 import { invoke } from "@tauri-apps/api/core";
@@ -20,7 +18,7 @@ export function audioFormatOfPath(path: string): StoredAudioFormat {
   return /\.opus$/i.test(path) ? "opus" : "wav";
 }
 
-/** MIME type for a Blob or an upload of this format. */
+/** MIME type for a Blob of this format. */
 export function audioMimeType(format: StoredAudioFormat): string {
   return format === "opus" ? "audio/ogg" : "audio/wav";
 }
@@ -44,13 +42,4 @@ export async function readLocalAudio(
   if (result instanceof Uint8Array) return Uint8Array.from(result);
   if (Array.isArray(result)) return new Uint8Array(result);
   return new Uint8Array(0);
-}
-
-/** Firebase Storage object path for a session's recording. */
-export function cloudAudioPath(
-  uid: string,
-  sessionId: string,
-  format: StoredAudioFormat,
-): string {
-  return `audio/${uid}/${sessionId}.${format}`;
 }

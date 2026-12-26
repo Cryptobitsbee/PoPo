@@ -13,11 +13,8 @@ import type { Correction } from "../lib/vocab-learning";
  * five times, corrected once, is one piece of evidence, not five. And
  * re-editing the same session never inflates the count.
  *
- * Local only, persisted in localStorage. The roadmap spec proposed a
- * Firestore collection; that would need a `firestore.rules` change, an
- * owner redeploy, and a new cloud-deletion path, for a counter whose
- * useful outcome (the Dictionary entry) already syncs. Not worth it.
- * Cleared by Delete all my data along with the rest of localStorage.
+ * Persisted in localStorage on this PC. Cleared by "Delete all my data
+ * on this PC" along with the rest of localStorage.
  */
 
 const STORAGE_KEY = "popo:vocab-candidates";

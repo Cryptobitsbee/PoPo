@@ -289,7 +289,7 @@ pub struct PopoState {
     pub gemini_provider: Mutex<String>,
     /// Vertex AI location (`global`, `us`, or `eu`). Only consulted when
     /// `gemini_provider == "vertex"`. Vertex reuses the GCP service
-    /// account already in `gcp` for its OAuth token + project id.
+    /// account already in `gcp` for its access token + project id.
     pub vertex_location: Mutex<String>,
 
     /// Pill notices already shown (`FormatNotice::key`, polish failures).
@@ -489,7 +489,7 @@ pub struct RecordingSession {
 
 /// Serializable payload emitted as the `session:created` Tauri event
 /// after a successful dictation + paste. The frontend (main window)
-/// receives this and writes to Firestore.
+/// receives this and keeps the session on this PC (commands/sessions.rs).
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct SessionPayload {
@@ -869,7 +869,7 @@ async fn apply_mode_polish(
                 }),
                 Err(e) => {
                     tracing::warn!(
-                        "gemini(vertex): could not mint OAuth token ({e:#}); pasting raw"
+                        "gemini(vertex): could not get an access token ({e:#}); pasting raw"
                     );
                     unusable = Some("PoPo couldn't sign in to Google Cloud");
                     None
@@ -1354,7 +1354,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             let token = match auth.access_token().await {
                 Ok(t) => t,
                 Err(e) => {
-                    tracing::error!("transcribe_live: could not mint OAuth token: {e:#}");
+                    tracing::error!("transcribe_live: could not get an access token: {e:#}");
                     return;
                 }
             };
@@ -1744,7 +1744,7 @@ struct SessionAudioPayload {
 }
 
 /// Encode and store a session's recording off the dictation path, then
-/// emit `session:audio` so History and the cloud upload pick it up.
+/// emit `session:audio` so History picks it up.
 ///
 /// Source: the journal's complete 16 kHz copy, streamed from disk (a
 /// two-hour journal is ~230 MB). Falls back to the capture ring, which

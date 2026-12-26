@@ -10,7 +10,6 @@ import DictionaryPage from "./pages/DictionaryPage";
 import TestPage from "./pages/TestPage";
 import StatsPage from "./pages/StatsPage";
 import SettingsPage from "./pages/SettingsPage";
-import AccountPage from "./pages/AccountPage";
 
 /**
  * App — top-level routing.
@@ -23,7 +22,7 @@ import AccountPage from "./pages/AccountPage";
  *     content). Pages render inside <Outlet />.
  *
  * The first-run setup assistant (welcome, Google Cloud, a test
- * dictation, start-at-login and sync) is an in-app overlay rendered by
+ * dictation and start-at-login) is an in-app overlay rendered by
  * AppShell on top of the page content, not a separate route or window.
  * See components/first-run/FirstRunOverlay.tsx.
  *
@@ -53,7 +52,6 @@ export default function App() {
           <Route path="/test" element={<TestPage />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/account" element={<AccountPage />} />
         </Route>
       </Route>
     </Routes>

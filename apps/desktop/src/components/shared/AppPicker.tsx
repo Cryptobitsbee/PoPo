@@ -55,7 +55,7 @@ export interface AppPickerProps {
    * overrides editor) use this to snapshot `iconBase64` at pick
    * time so chips render correctly even after the app is closed.
    * Mode bindings don't need this — they look up icons from
-   * `appIconsStore` which is already deduped + synced.
+   * `appIconsStore`, which is already deduped.
    */
   onSelect?: (app: RunningApp) => void;
   /** Visible when nothing's selected. */

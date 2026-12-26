@@ -1,22 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  User,
-  SignIn,
-  SignOut,
-  Download,
-  DownloadSimple,
-  ArrowRight,
-  Flag,
-} from "@phosphor-icons/react";
+import { Download, DownloadSimple, Flag } from "@phosphor-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 import type { MicDevice } from "@popo/shared-types";
 import { useSettingsStore } from "../store/settingsStore";
 import { useHotkeyStatusStore } from "../store/hotkeyStatusStore";
 import { useStartAtLogin } from "../lib/startAtLogin";
-import { useAuthStore } from "../store/authStore";
-import { allSessionsNow } from "../lib/allSessions";
-import { signInWithGoogle, signOut as fbSignOut } from "../lib/firebase";
+import { useHistoryStore } from "../store/historyStore";
 import { useModesStore } from "../store/modesStore";
 import { TRANSCRIBE_LANGUAGE_OPTIONS } from "../lib/languages";
 import PageShell from "../components/layout/PageShell";
@@ -29,9 +18,8 @@ import SettingsTabs, {
 } from "../components/settings/SettingsTabs";
 import GCPSetup from "../components/settings/GCPSetup";
 import GeminiSetup from "../components/settings/GeminiSetup";
-import CloudHint from "../components/settings/CloudHint";
 import PasteOverridesEditor from "../components/settings/PasteOverridesEditor";
-import AccountDangerZone from "../components/settings/AccountDangerZone";
+import DeleteLocalData from "../components/settings/DeleteLocalData";
 import Toggle from "../components/shared/Toggle";
 import Select from "../components/shared/Select";
 import SegmentedControl from "../components/shared/SegmentedControl";
@@ -43,8 +31,7 @@ import Button from "../components/shared/Button";
  *
  *   Max-width 600px (center when window wide).
  *   Title "Settings".
- *   Groups: RECORDING · TRANSCRIPTION · PASTE · PRIVACY · SOUND ·
- *           SYSTEM · GCP SETUP · ACCOUNT.
+ *   Tabs: Dictation · AI formatting · Google Cloud · Privacy · General.
  *
  * Phase 4 [12] ships the full row grammar + localStorage persistence.
  * Real Rust IPC for settings replaces the persistence hook in
@@ -130,7 +117,7 @@ export default function SettingsPage() {
   // a new combo (unparseable or registration conflict). Cleared when
   // the user picks a different hotkey.
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
-  // Set when the saved shortcut was refused at start-up or after sync.
+  // Set when the saved shortcut was refused at start-up.
   const savedHotkeyError = useHotkeyStatusStore((s) => s.error);
   const startAtLogin = useStartAtLogin();
 
@@ -176,8 +163,7 @@ export default function SettingsPage() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      // Every session, including those older than History has loaded.
-      const sessions = await allSessionsNow();
+      const sessions = useHistoryStore.getState().sessions;
       if (sessions.length === 0) {
         alert("No sessions to export yet.");
         setExporting(false);
@@ -284,7 +270,7 @@ export default function SettingsPage() {
     { id: "dictation", label: "Dictation" },
     { id: "formatting", label: "AI formatting" },
     { id: "cloud", label: "Google Cloud", note: gcpReady ? undefined : "Not set up" },
-    { id: "privacy", label: "Privacy & account" },
+    { id: "privacy", label: "Privacy" },
     { id: "general", label: "General" },
   ];
 
@@ -471,26 +457,18 @@ export default function SettingsPage() {
         </SettingsGroup>
       </div>
 
-      {/* ── PRIVACY & ACCOUNT ──────────────────── */}
+      {/* ── PRIVACY ────────────────────────────── */}
       <div {...panel("privacy")}>
-        <SettingsGroup label="Privacy" first>
+        <SettingsGroup label="Your data" first>
+        <SettingRow
+          label="Where your data is"
+          description="Your history, recordings, modes, snippets, dictionary and settings stay on this PC. To transcribe, PoPo sends your voice to your own Google Cloud project. With Auto-format on, the text goes to Vertex AI or AI Studio."
+        >
+          {null}
+        </SettingRow>
         <SettingRow
           label="Store audio"
-          description={
-            <>
-              Save the recording with each transcript. Turning this off
-              keeps recordings you already have.
-              <CloudHint
-                when="signed-in"
-                inlineNote={
-                  settings.privacyMode
-                    ? "Kept on this PC only, because Keep sessions local is on."
-                    : "Also backed up to your Google account."
-                }
-                signedOutNote="Local only. Sign in to back up."
-              />
-            </>
-          }
+          description="Keep the recording of each dictation on this PC. Turning this off keeps recordings you already have."
         >
           <Toggle
             checked={settings.storeAudio}
@@ -499,18 +477,8 @@ export default function SettingsPage() {
           />
         </SettingRow>
         <SettingRow
-          label="Keep sessions local"
-          hint="New dictations and their recordings stay on this PC and are never uploaded. Settings, modes, snippets and the dictionary still sync."
-        >
-          <Toggle
-            checked={settings.privacyMode}
-            onChange={(privacyMode) => update({ privacyMode })}
-            label="Keep sessions local"
-          />
-        </SettingRow>
-        <SettingRow
           label="Export history"
-          hint="Saves every transcript as one JSON file, for a backup or to move to another app."
+          hint="Saves every transcript to one file (JSON or text), for a backup or to move to another app."
           last
         >
           <Button
@@ -522,13 +490,9 @@ export default function SettingsPage() {
             {exporting ? "Exporting\u2026" : "Export\u2026"}
           </Button>
         </SettingRow>
-        </SettingsGroup>
 
-        <SettingsGroup label="Account">
-        <AccountRow />
-        {/* Danger zone renders below the account row as a full-width
-            block. Hides itself when the user is signed out. */}
-        <AccountDangerZone />
+        {/* Full-width block, rendered unwrapped like GCPSetup. */}
+        <DeleteLocalData />
         </SettingsGroup>
       </div>
 
@@ -606,136 +570,5 @@ export default function SettingsPage() {
       {/* Bottom breathing room so last row doesn't hug the viewport bottom */}
       <div style={{ height: "var(--sp-12)" }} />
     </PageShell>
-  );
-}
-
-// ─── Account row ────────────────────────────────────
-
-/**
- * Live Account row inside the Settings page. Mirrors the four
- * authStore states:
- *   - `loading`      → subtle placeholder label
- *   - `unconfigured` → "Firebase not configured" hint, disabled
- *   - `signed-out`   → pill says "Not signed in" + real sign-in button
- *   - `signed-in`    → pill shows display name + sign-out button +
- *                      link to the fuller Account page
- *
- * Uses the same signInWithGoogle / signOut helpers the AccountPage
- * uses, so the Tauri system-browser OAuth flow fires here too.
- */
-function AccountRow() {
-  const navigate = useNavigate();
-  const status = useAuthStore((s) => s.status);
-  const user = useAuthStore((s) => s.user);
-  const authError = useAuthStore((s) => s.error);
-  const setAuthError = useAuthStore((s) => s.setError);
-  const [busy, setBusy] = useState(false);
-
-  const handleSignIn = async () => {
-    setAuthError(null);
-    setBusy(true);
-    try {
-      await signInWithGoogle();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setAuthError(msg);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setBusy(true);
-    try {
-      await fbSignOut();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (status === "loading") {
-    return (
-      <SettingRow label="Google account" description="Checking your account…" last>
-        <span />
-      </SettingRow>
-    );
-  }
-
-  if (status === "unconfigured") {
-    return (
-      <SettingRow
-        label="Google account"
-        description="Sign-in isn't available in this build. PoPo works fully on this PC; only sync between PCs is off."
-        last
-      >
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "0 10px",
-            height: 28,
-            background: "var(--bg-elevated)",
-            border: "1px solid var(--border-subtle)",
-            borderRadius: "var(--radius-pill)",
-            fontFamily: "var(--font-pixel-grid)",
-            fontSize: "var(--text-xs)",
-            color: "var(--text-secondary)",
-          }}
-        >
-          <User size={12} color="var(--text-ghost)" />
-          Not available
-        </span>
-      </SettingRow>
-    );
-  }
-
-  if (status === "signed-in" && user) {
-    return (
-      <SettingRow
-        label="Google account"
-        description={authError ?? (user.email || "Signed in and syncing.")}
-        last
-      >
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Button
-            variant="ghost"
-            iconRight={<ArrowRight size={12} weight="regular" />}
-            onClick={() => navigate("/account")}
-          >
-            Manage
-          </Button>
-          <Button
-            variant="ghost"
-            iconLeft={<SignOut size={14} weight="regular" />}
-            busy={busy}
-            onClick={handleSignOut}
-          >
-            {busy ? "Signing out…" : "Sign out"}
-          </Button>
-        </div>
-      </SettingRow>
-    );
-  }
-
-  // signed-out
-  return (
-    <SettingRow
-      label="Google account"
-      description={
-        authError ??
-        "Not signed in. Sign in to sync your history, modes and settings between PCs."
-      }
-      last
-    >
-      <Button
-        variant="subtle"
-        iconLeft={<SignIn size={14} weight="regular" />}
-        busy={busy}
-        onClick={handleSignIn}
-      >
-        {busy ? "Signing in…" : "Sign in with Google"}
-      </Button>
-    </SettingRow>
   );
 }

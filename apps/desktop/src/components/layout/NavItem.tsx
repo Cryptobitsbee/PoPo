@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ComponentType } from "react";
 import { NavLink } from "react-router-dom";
 import type { IconProps } from "@phosphor-icons/react";
 import Tooltip from "../shared/Tooltip";
@@ -22,18 +22,12 @@ export interface NavItemProps {
   to: string;
   label: string;
   icon: ComponentType<IconProps>;
-  /**
-   * Drawn instead of `icon` when given, for example the account photo.
-   * Gets the same active and hover state as the icon.
-   */
-  renderIcon?: (state: { active: boolean; hovered: boolean }) => ReactNode;
 }
 
 export default function NavItem({
   to,
   label,
   icon: Icon,
-  renderIcon,
 }: NavItemProps) {
   const [hovered, setHovered] = useState(false);
 
@@ -61,9 +55,6 @@ export default function NavItem({
               cursor: "pointer",
             }}
           >
-            {renderIcon ? (
-              renderIcon({ active: isActive, hovered })
-            ) : (
             <Icon
               size={18}
               weight="regular"
@@ -81,7 +72,6 @@ export default function NavItem({
               }
               style={{ transition: "color 120ms ease" }}
             />
-            )}
           </div>
         )}
       </NavLink>

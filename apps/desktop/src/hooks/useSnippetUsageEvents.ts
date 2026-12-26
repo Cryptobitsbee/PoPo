@@ -17,9 +17,8 @@ export function useSnippetUsageEvents() {
   const increment = useSnippetsStore((s) => s.incrementUsage);
 
   useEffect(() => {
-    // Same race guard as useSessionSave / useAudioUpload — the
-    // async listen() can resolve AFTER the effect's cleanup if auth
-    // state flips rapidly, leaving a dangling listener.
+    // Same race guard as useSessionSave — the async listen() can
+    // resolve AFTER the effect's cleanup, leaving a dangling listener.
     let cancelled = false;
     let unlisten: (() => void) | null = null;
 

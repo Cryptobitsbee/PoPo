@@ -43,12 +43,11 @@ const FIRST_RUN_MARKER: &str = ".installed";
 
 use crate::commands::audio as audio_cmds;
 use crate::commands::gcp as gcp_cmds;
-use crate::commands::oauth as oauth_cmds;
 use crate::commands::settings as settings_cmds;
 
 /// Prewarm whichever Gemini provider the user selected. Branches on
 /// `PopoState.gemini_provider`:
-///   - "vertex" (default): mints an OAuth token from the GCP service
+///   - "vertex" (default): mints an access token from the GCP service
 ///     account (the same credential transcription uses) and warms the
 ///     Vertex endpoint.
 ///   - "aistudio": warms the AI Studio endpoint with the stored API key.
@@ -202,8 +201,6 @@ pub fn run() {
                 gcp_cmds::cmd_gcp_key_project_id,
                 gcp_cmds::cmd_gemini_test_connection,
                 gcp_cmds::cmd_update_language,
-                oauth_cmds::cmd_start_oauth_listener,
-                oauth_cmds::cmd_open_oauth_url,
                 settings_cmds::cmd_list_mics,
                 settings_cmds::cmd_set_mic,
                 settings_cmds::cmd_set_hotkey,
@@ -232,9 +229,9 @@ pub fn run() {
                 settings_cmds::cmd_set_gemini_provider,
                 // Running-apps enumeration for AppPicker UIs
                 crate::commands::apps::cmd_list_running_apps,
-                // Export + account management
+                // Export + "Delete all my data on this PC"
                 crate::commands::export::cmd_export_history,
-                crate::commands::account::cmd_clear_local_user_data,
+                crate::commands::local_data::cmd_clear_local_user_data,
                 // Quick Mode Switcher
                 crate::commands::switcher::cmd_show_mode_switcher,
                 crate::commands::switcher::cmd_hide_mode_switcher,
@@ -249,7 +246,6 @@ pub fn run() {
                 crate::commands::sessions::cmd_local_sessions_delete,
                 crate::commands::engine_snapshot::cmd_save_engine_snapshot,
                 audio_cmds::cmd_get_audio_peaks,
-                audio_cmds::cmd_get_cloud_audio_peaks,
                 // Unfinished-recording recovery (ROADMAP #5)
                 crate::commands::recovery::cmd_list_recoveries,
                 crate::commands::recovery::cmd_recover_recording,
@@ -521,7 +517,7 @@ pub fn run() {
                     // gRPC model instance after ~5 minutes idle.
 
                     // Gemini: branch on the selected provider. The
-                    // helper mints a Vertex OAuth token when needed,
+                    // helper mints a Vertex access token when needed,
                     // or uses the AI Studio key. No-op when unset.
                     {
                         let provider = state
@@ -1082,7 +1078,7 @@ mod ipc_origin_tests {
     fn pill_has_only_the_fixed_microphone_settings_action() {
         assert!(custom_command_allowed("pill", "cmd_open_mic_settings"));
         assert!(!custom_command_allowed("pill", "cmd_get_gcp_config"));
-        assert!(!custom_command_allowed("pill", "cmd_open_oauth_url"));
+        assert!(!custom_command_allowed("pill", "cmd_open_updates"));
         assert!(!custom_command_allowed("pill", "cmd_launch_uninstaller"));
     }
 

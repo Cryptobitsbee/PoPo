@@ -19,7 +19,6 @@ import {
   Trash,
 } from "@phosphor-icons/react";
 import type { Session, Mode } from "@popo/shared-types";
-import { resolveCloudAudioUrl } from "../../lib/cloudAudio";
 import {
   audioFormatOfPath,
   audioMimeType,
@@ -56,9 +55,9 @@ import {
  *   - The 2px left edge on active is a BRIEF EXCEPTION to impeccable's
  *     "no side-stripe borders > 1px" rule (logged in DESIGN_SYSTEM §12.3).
  *     Kept intentionally; do not propagate the pattern elsewhere.
- *   - Play is enabled when `audioStoragePath` (local) or `audioDownloadUrl`
- *     (cloud) is available. Local files use `convertFileSrc` + HTML5 audio
- *     element. Cloud files use the Firebase Storage download URL directly.
+ *   - Play is enabled when the session has a recording on this PC
+ *     (`audioStoragePath`). Its bytes are read through Rust into a Blob
+ *     URL for an HTML5 audio element.
  */
 
 export interface SessionRowProps {
@@ -109,20 +108,7 @@ export default function SessionRow({
 
     // If we don't have a src yet, load it.
     if (!inlineAudioSrc) {
-      // Try authenticated cloud storage first (legacy URLs still resolve).
-      let sourceResolved = false;
-      if (session.audioCloudPath || session.audioDownloadUrl) {
-        try {
-          const cloudUrl = await resolveCloudAudioUrl(session);
-          if (cloudUrl) {
-            setInlineAudioSrc(cloudUrl);
-            sourceResolved = true;
-          }
-        } catch {
-          if (!session.audioStoragePath) return;
-        }
-      }
-      if (!sourceResolved && session.audioStoragePath) {
+      if (session.audioStoragePath) {
         try {
           const bytes = await readLocalAudio(session.audioStoragePath);
           if (bytes.length > 0) {
@@ -201,18 +187,13 @@ export default function SessionRow({
   // Has-audio signal drives the Play action on the hover-row. Actual
   // playback lives in SessionDetail (single <audio> element, proper
   // scrubber + time display) which mounts when the row is selected.
-  const hasAudio = Boolean(
-    session.audioCloudPath ||
-      session.audioDownloadUrl ||
-      session.audioStoragePath,
-  );
+  const hasAudio = Boolean(session.audioStoragePath);
 
   const transcript = session.formattedTranscript ?? session.rawTranscript;
   const appName = session.appName ?? "Unknown app";
-  // Prefer the deduped store (one icon per app, shared across sessions
-  // + hydrated from Firestore on sign-in). Fall back to the session's
-  // own icon for in-memory in-session rendering before sync catches up,
-  // or for sessions created before the dedup feature shipped.
+  // Prefer the deduped store (one icon per app, shared across sessions).
+  // Fall back to the session's own icon, for sessions created before the
+  // dedup feature shipped.
   const storeIcon = useAppIconsStore((s) => s.iconsByName[appName]);
   const appIcon = storeIcon ?? session.appIcon;
 

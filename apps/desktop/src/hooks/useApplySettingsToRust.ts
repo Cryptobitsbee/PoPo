@@ -16,7 +16,7 @@ import { useDictionaryStore } from "../store/dictionaryStore";
  *
  * Mounted once in AppShell. Rust keeps runtime flags in `PopoState`,
  * but the canonical source of truth is `settingsStore` on the
- * frontend (backed by localStorage and synced to Firestore).
+ * frontend (backed by localStorage).
  *
  * Every relevant field gets its own debounced effect so only the
  * field that changed round-trips to Rust. 300 ms debounce prevents
@@ -41,7 +41,6 @@ import { useDictionaryStore } from "../store/dictionaryStore";
  *
  * Fields NOT pushed (front-end only):
  *   - defaultModeId     → consumed via the modes lookup for Gemini above
- *   - privacyMode       → gates Firestore writes in useSessionSave
  *
  * Guarded by `isTauriContext()` so plain Vite preview doesn't error
  * on `invoke` calls. Errors from Rust (e.g. unparseable hotkey) are
@@ -150,9 +149,8 @@ export function useApplySettingsToRust() {
     .map((o) => `${o.appName}␟${o.keystroke}`)
   // Gemini API key (Session 34, simplified Session 35). Pushed
   // whenever the user updates Settings → Transcription → Gemini API
-  // key. Lives on GCPSettings (machine-local, never synced to
-  // Firestore). Gating happens in Rust on `auto_format_enabled +
-  // key_present` — there's no separate smartCleanup toggle anymore.
+  // key. Lives on GCPSettings (kept on this PC). Gating happens in Rust
+  // on `auto_format_enabled + key_present` — there's no separate smartCleanup toggle anymore.
   const geminiApiKey = useSettingsStore((s) => s.gcp.geminiApiKey);
 
   // One-time secret hydration. A key left by an older build exists only in
@@ -221,8 +219,7 @@ export function useApplySettingsToRust() {
   useDebouncedInvoke("cmd_set_sound_effects", { enabled: soundEffects }, [
     soundEffects,
   ]);
-  // Language: also after a sign-in loads it from the cloud. Rust keeps
-  // it in gcp.json, and ignores it until the Google Cloud key is set up.
+  // Language. Rust keeps it in gcp.json, and ignores it until the Google Cloud key is set up.
   useDebouncedInvoke(
     "cmd_update_language",
     { languageCode: rustLanguageCode(language) },

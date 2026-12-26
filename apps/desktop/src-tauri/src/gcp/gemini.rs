@@ -50,7 +50,7 @@ const AISTUDIO_ENDPOINT: &str =
 /// googleapis.com`. The original popo path.
 ///
 /// **Vertex AI** — Google Cloud's enterprise Gemini surface. Reuses
-/// the SAME service-account OAuth token popo already mints for transcription
+/// the SAME service-account access token popo already mints for transcription
 /// (scope `cloud-platform` covers both transcription and
 /// aiplatform). No separate key to manage — the user just enables the
 /// Vertex AI API + grants `roles/aiplatform.user` on the service
@@ -65,7 +65,7 @@ pub enum GeminiBackend<'a> {
         api_key: &'a str,
     },
     Vertex {
-        /// OAuth2 access token (Bearer) minted from the GCP service
+        /// Access token (Bearer) minted from the GCP service
         /// account via `gcp::auth::Authenticator::access_token`.
         access_token: &'a str,
         /// GCP project id (same one used for transcription).

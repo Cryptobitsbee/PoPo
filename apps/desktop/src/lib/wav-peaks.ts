@@ -3,17 +3,9 @@
  *
  * Why this exists in JS rather than only in Rust:
  *
- * `cmd_get_audio_peaks` reads a WAV *from disk by path*, so it can only
- * ever serve sessions that still have a machine-local file. Since
- * Session 61, new session documents deliberately do NOT persist a local
- * path (`audioStoragePath`), and cloud audio is addressed by
- * `audioCloudPath` instead. That left every synced session with working
- * playback but no waveform, because playback can fall back to the cloud
- * object and the peaks path could not.
- *
- * This parses the bytes we have already downloaded or read, so the
- * waveform works identically for local and cloud recordings and costs no
- * extra I/O.
+ * SessionDetail already holds the recording's bytes (read through Rust
+ * for playback). For a legacy WAV this parses them directly, so the
+ * waveform costs no extra I/O; Opus recordings go to `cmd_get_audio_peaks`.
  *
  * Deliberately does NOT use Web Audio's `decodeAudioData`: Session 56
  * found it fails silently in WebView2 for PoPo's WAVs. PoPo writes a

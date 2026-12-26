@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useAllSessions } from "../lib/allSessions";
+import { useHistoryStore } from "../store/historyStore";
 import {
   computeMetrics,
   computeLanguageBuckets,
@@ -21,10 +21,9 @@ import WeekHeatmap from "../components/stats/WeekHeatmap";
  *   Language breakdown bars (staggered mount)
  *   Weekly heatmap (7 DotMatrix cells, opacity by intensity)
  *
- * All data is computed from `historyStore.sessions`, which is populated
- * by either (a) useHistorySync subscribing to Firestore when signed in,
- * or (b) useSessionSave prepending new dictations. Fresh installs with
- * no sessions yet show empty metrics — we no longer seed demo data.
+ * All data is computed from `historyStore.sessions`: the sessions kept on
+ * this PC (useHistorySync loads them at startup, useSessionSave adds new
+ * dictations). Fresh installs with no sessions yet show empty metrics.
  */
 
 /**
@@ -35,8 +34,7 @@ import WeekHeatmap from "../components/stats/WeekHeatmap";
 let statsShownBefore = false;
 
 export default function StatsPage() {
-  // Every session, not just the ones History has loaded.
-  const sessions = useAllSessions();
+  const sessions = useHistoryStore((s) => s.sessions);
   const [animateIn] = useState(() => !statsShownBefore);
   useEffect(() => {
     statsShownBefore = true;

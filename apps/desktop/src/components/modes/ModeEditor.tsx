@@ -12,9 +12,6 @@ import HotkeyInput from "../shared/HotkeyInput";
 import InfoHint from "../shared/InfoHint";
 import { useAppIconsStore } from "../../store/appIconsStore";
 import { useModeHotkeyStatusStore } from "../../store/modeHotkeyStatusStore";
-import { useAuthStore } from "../../store/authStore";
-import { saveAppIcon } from "../../lib/firestore";
-import { trackSync } from "../../store/syncLogStore";
 import { SEED_MODES } from "../../store/modesStore";
 import {
   TRANSCRIBE_LANGUAGE_OPTIONS,
@@ -114,7 +111,7 @@ export default function ModeEditor({
   const nameErrorId = useId();
   const [nameError, setNameError] = useState(false);
 
-  // Shared icon cache (deduped + Firestore-synced). ModeCard reads
+  // Shared icon cache (deduped, kept on this PC). ModeCard reads
   // from the same store so registering here means apps picked in the
   // editor immediately show with icons in the cards below.
   const iconsByName = useAppIconsStore((s) => s.iconsByName);
@@ -180,7 +177,7 @@ export default function ModeEditor({
       name: name.trim(),
       systemPrompt: systemPrompt.trim(),
       language: language || undefined,
-      // Unused, but firestore.rules requires it on every mode.
+      // Unused; kept so the saved shape matches older modes.
       outputFormat: mode?.outputFormat ?? "paragraph",
       apps: apps.length > 0 ? apps : undefined,
       hotkey: hotkey.trim() || undefined,
@@ -394,21 +391,7 @@ export default function ModeEditor({
               // History rows — renders the correct logo even when
               // the app isn't currently running. Manual-entry picks
               // have no iconBase64; skipped (rare + benign).
-              if (app.iconBase64) {
-                upsertIcon(app.name, app.iconBase64);
-                // Also persist to Firestore so the icon follows the
-                // user across devices. Fire-and-forget (trackSync
-                // already surfaces errors to the sync log viewer).
-                // Matches the pattern in useSessionSave.
-                const uid = useAuthStore.getState().user?.uid;
-                if (uid) {
-                  trackSync("write", `users/${uid}/appIcons/${app.name}`, () =>
-                    saveAppIcon(uid, app.name, app.iconBase64!),
-                  ).catch(() => {
-                    /* already logged by trackSync */
-                  });
-                }
-              }
+              if (app.iconBase64) upsertIcon(app.name, app.iconBase64);
             }}
             iconHints={iconsByName}
             placeholder="No app binding"

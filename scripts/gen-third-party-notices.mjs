@@ -251,8 +251,8 @@ for (const [license, packages] of Object.entries(listing)) {
           })
           .join("\n\n");
       } else if (license === "Apache-2.0") {
-        // The Firebase packages publish no license file; their package.json
-        // names Apache-2.0, whose full text is the same as PoPo's LICENSE.
+        // A package that publishes no license file but names Apache-2.0 in
+        // its package.json: the full text is the same as PoPo's LICENSE.
         text = apacheText;
       } else {
         throw new Error(`${pkg.name}@${manifest.version} (${license}) ships no license file`);

@@ -29,7 +29,7 @@ import FinishStep from "./FinishStep";
  *   1. Welcome      a dictation acted out with the real pill
  *   2. Google Cloud where speech goes, then the key file and project ID
  *   3. Try it       one real dictation into a box on the page
- *   4. Finish       the shortcuts, start with Windows, optional sync
+ *   4. Finish       the shortcuts, start with Windows
  *
  * Every step can be reached from the step list, and "Skip setup" leaves
  * at any time; everything here is also in Settings. No global key

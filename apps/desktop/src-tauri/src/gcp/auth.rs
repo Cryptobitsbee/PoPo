@@ -3,7 +3,7 @@
 // Strategy:
 //   - Read the user-provided service-account JSON once (path comes from
 //     the frontend GCP Setup wizard via cmd_set_gcp_config).
-//   - Use `gcp_auth::CustomServiceAccount` to parse it + mint OAuth2
+//   - Use `gcp_auth::CustomServiceAccount` to parse it + mint
 //     access tokens against https://www.googleapis.com/auth/cloud-platform.
 //   - gcp_auth internally caches and refreshes tokens ~5 min before expiry,
 //     so every call to `token()` is effectively O(1) except across refreshes.
@@ -63,7 +63,7 @@ impl Authenticator {
         source_file_available(&self.source_path)
     }
 
-    /// Mint (or return cached) OAuth2 access token for Vertex AI.
+    /// Mint (or return cached) access token for Vertex AI.
     ///
     /// Even though `gcp_auth` keeps parsed key material and tokens in
     /// memory, every use fails closed if the user-selected source JSON

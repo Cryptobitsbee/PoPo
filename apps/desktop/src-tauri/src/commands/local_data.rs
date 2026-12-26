@@ -1,13 +1,10 @@
-// commands/account.rs — account management commands.
+// commands/local_data.rs — "Delete all my data on this PC".
 //
-// The HEAVY lifting (Firestore document deletion across sessions +
-// modes + settings + snippets + dictionary + appIcons collections,
-// Firebase Auth deleteUser) happens on the FRONTEND via the Firebase
-// JS SDK — that code lives in `components/settings/AccountDangerZone`.
-// This file owns the LOCAL-state cleanup: clear on-disk audio,
-// clear the first-run marker, and reset PopoState to defaults so
-// the user is dropped back at the GCP-not-configured state if they
-// stay signed out.
+// PoPo keeps everything on this PC. This command erases what lives on
+// disk and in PopoState: recordings, saved sessions, the Google Cloud
+// settings, the protected Gemini key, the first-run marker and the
+// runtime caches. The frontend (`components/settings/DeleteLocalData`)
+// resets its stores and localStorage afterwards.
 //
 // Kept separate from commands::settings so the destructive path has
 // its own review surface + explicit audit trail in the commands dir.
@@ -20,10 +17,8 @@ use crate::hotkey::PopoState;
 
 /// Wipe every piece of local state popo owns on disk + in memory.
 ///
-/// Called by the frontend's Account → Danger Zone → Delete all my
-/// data flow AFTER the Firestore + Firebase Auth side has succeeded
-/// (so we're only ever tearing down local state we know the user
-/// already consented to remove).
+/// Called by Settings → Privacy → Delete all my data on this PC, after
+/// the user confirmed.
 ///
 /// Specifically:
 ///
@@ -203,7 +198,7 @@ fn first_run_marker_path(app: &AppHandle) -> Result<PathBuf, String> {
 /// `%APPDATA%\popo`. Best-effort truncate the active file now, remove its
 /// rotated predecessor, and leave a marker that `main::init_tracing` consumes
 /// before opening the logger on the next launch. Log cleanup must not make an
-/// otherwise-successful account deletion fail because Windows may hold the
+/// otherwise-successful deletion fail because Windows may hold the
 /// active writer open.
 fn schedule_release_log_cleanup() {
     let Ok(app_data) = std::env::var("APPDATA") else {

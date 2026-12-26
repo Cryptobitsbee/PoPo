@@ -29,7 +29,6 @@
  *       PoPo Uninstall
  *     msix/<size>.png: exact sizes for scripts/build-msix.ps1
  *   docs/assets/store/logo-300.png: the Partner Center listing logo
- *   apps/desktop/src-tauri/assets/oauth/popo-icon.svg: the sign-in page
  *   apps/desktop/public/popo-mark.svg: the bare mark, for in-app use
  *
  * scripts/gen-installer-images.mjs draws the same icon into the NSIS
@@ -224,8 +223,7 @@ async function main() {
   }
 
   // Not written any more: the Store listing logo (marketing, redone
-  // later), the sign-in page icon (sign-in is being removed) and
-  // public/popo-mark.svg (the in-app mark is PopoMark.tsx).
+  // later) and public/popo-mark.svg (the in-app mark is PopoMark.tsx).
   console.log(
     `[gen-icons] patch icons in ${path.relative(ROOT, ICONS)} (icon.ico from the handoff; MSIX ${MSIX_SIZES.length} sizes)`,
   );

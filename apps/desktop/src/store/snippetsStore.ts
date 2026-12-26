@@ -1,21 +1,10 @@
 import { create } from "zustand";
 import type { Snippet } from "@popo/shared-types";
-import {
-  saveSnippet as firestoreSaveSnippet,
-  deleteSnippet as firestoreDeleteSnippet,
-} from "../lib/firestore";
-import { syncRemove, syncUpsert } from "../lib/syncWrites";
 
 /**
  * snippetsStore — user-defined text-expansion shortcuts.
  *
- * Mirrors the modesStore pattern:
- *   - In-memory + localStorage for instant UX across app restarts.
- *   - Firestore mirror (`users/{uid}/snippets/{id}`). Every change is
- *     recorded until Firestore confirms it (lib/pendingSync), so a failed
- *     write or a change made while signed out is not lost.
- *   - `useSnippetsSync` (mounted in AppShell) hydrates from Firestore
- *     on sign-in and provides cross-device real-time updates.
+ * Kept in memory and in localStorage on this PC, like modesStore.
  *
  * Expansion engine lives in Rust (`hotkey::expand_snippets`). Frontend
  * pushes the current snippet list to Rust via `cmd_set_snippets`
@@ -34,14 +23,9 @@ interface SnippetsState {
   /**
    * Increment a snippet's usageCount. Called from Rust (via a Tauri
    * event we'll wire in a later polish) OR manually from the UI on
-   * successful expansion. Non-blocking; Firestore sync happens in bg.
+   * successful expansion.
    */
   incrementUsage: (id: string) => void;
-  /**
-   * Replace the entire list. BYPASSES Firestore writes by design;
-   * used only by `useSnippetsSync` when hydrating from remote.
-   */
-  setAll: (snippets: Snippet[]) => void;
   reset: () => void;
 }
 
@@ -67,16 +51,6 @@ function persistToStorage(snippets: Snippet[]) {
   }
 }
 
-// ── Firestore ──────────────────────────────────────────────────────
-
-function syncSave(snippet: Snippet) {
-  syncUpsert("snippets", snippet, firestoreSaveSnippet);
-}
-
-function syncDelete(id: string) {
-  syncRemove("snippets", id, firestoreDeleteSnippet);
-}
-
 // ── Store ──────────────────────────────────────────────────────────
 
 export const useSnippetsStore = create<SnippetsState>((set, get) => ({
@@ -91,14 +65,12 @@ export const useSnippetsStore = create<SnippetsState>((set, get) => ({
         : [...get().snippets, snippet];
     set({ snippets: next });
     persistToStorage(next);
-    syncSave(snippet);
   },
 
   remove: (id) => {
     const next = get().snippets.filter((s) => s.id !== id);
     set({ snippets: next });
     persistToStorage(next);
-    syncDelete(id);
   },
 
   incrementUsage: (id) => {
@@ -112,21 +84,6 @@ export const useSnippetsStore = create<SnippetsState>((set, get) => ({
     const next = get().snippets.map((s) => (s.id === id ? updated : s));
     set({ snippets: next });
     persistToStorage(next);
-    syncSave(updated);
-  },
-
-  setAll: (snippets) => {
-    // Dedup by id — defense-in-depth for the same reason historyStore
-    // dedupes: Firestore emits optimistic-then-server snapshots which
-    // can transiently overlap with in-memory state.
-    const seen = new Set<string>();
-    const deduped = snippets.filter((s) => {
-      if (seen.has(s.id)) return false;
-      seen.add(s.id);
-      return true;
-    });
-    set({ snippets: deduped });
-    persistToStorage(deduped);
   },
 
   reset: () => {

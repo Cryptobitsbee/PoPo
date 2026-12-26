@@ -1,7 +1,5 @@
 import { create } from "zustand";
 import type { Mode } from "@popo/shared-types";
-import { saveMode, deleteMode } from "../lib/firestore";
-import { syncRemove, syncUpsert } from "../lib/syncWrites";
 import {
   emitCrossWebview,
   MODES_CHANGED_EVENT,
@@ -15,23 +13,8 @@ import {
  * layering violation — modes are user-configurable persistent entities,
  * not history. The session row references a mode by id.
  *
- * Persistence: localStorage (primary, key `popo:modes`) + Firestore
- * (when signed in, via the helpers in lib/firestore.ts).
- *
- * Firestore sync strategy (Phase C, Session 18):
- *   - Every mutation writes to localStorage synchronously (unchanged).
- *   - If a Firebase user is signed in, the mutation ALSO writes to
- *     Firestore fire-and-forget. Failures are logged but never block
- *     the UI — sync is best-effort.
- *   - `setAll(modes)` replaces the list WITHOUT Firestore writes and
- *     is used exclusively by `useModesSync` when loading remote state.
- *     This prevents a load→write→reload loop.
- *   - On sign-in, `useModesSync` reconciles local ↔ remote: if remote
- *     is empty, local (incl. seeds) is pushed up; otherwise remote
- *     replaces local.
- *
- * Auth is read via `useAuthStore.getState()` inside each mutation so
- * the store stays decoupled from the auth lifecycle.
+ * Persistence: localStorage on this PC (key `popo:modes`). Every
+ * mutation writes it synchronously and tells the other webviews.
  *
  * Default modes (5): Auto / Casual / Professional / Email / Code.
  * First-run users get these seeded; they can edit, duplicate, delete.
@@ -305,41 +288,17 @@ function persist(modes: Mode[]): void {
   }
 }
 
-// Every change is recorded until Firestore confirms it (lib/pendingSync),
-// so a failed write or a change made while signed out is not lost.
-function syncSave(mode: Mode): void {
-  syncUpsert("modes", mode, saveMode);
-}
-
-function syncDelete(id: string): void {
-  syncRemove("modes", id, deleteMode);
-}
-
-function syncSaveAll(modes: Mode[]): void {
-  for (const m of modes) syncSave(m);
-}
-
 interface ModesStore {
   modes: Mode[];
 
-  /** Insert or replace by id. Syncs to Firestore if signed in. */
+  /** Insert or replace by id. */
   upsert: (mode: Mode) => void;
-  /** Remove by id. Syncs deletion to Firestore if signed in. */
+  /** Remove by id. */
   remove: (id: string) => void;
-  /** Mark one mode as the default; clear the flag on others. Syncs all affected modes. */
+  /** Mark one mode as the default; clear the flag on others. */
   setDefault: (id: string) => void;
-  /** Factory-reset to SEED_MODES. Syncs all seeds to Firestore if signed in. */
+  /** Factory-reset to SEED_MODES ("Delete all my data on this PC"). */
   reset: () => void;
-  /** Reset only local state; never writes to Firestore (account erasure). */
-  resetLocal: () => void;
-  /** Reset modes to latest SEED_MODES + persist version marker. */
-  resetToDefaults: () => void;
-  /**
-   * Replace the full modes list WITHOUT triggering Firestore writes.
-   * Intended for `useModesSync` only — calling this from product code
-   * will silently skip cloud persistence.
-   */
-  setAll: (modes: Mode[]) => void;
 }
 
 export const useModesStore = create<ModesStore>((set) => ({
@@ -352,7 +311,6 @@ export const useModesStore = create<ModesStore>((set) => ({
         ? state.modes.map((m) => (m.id === mode.id ? mode : m))
         : [...state.modes, mode];
       persist(next);
-      syncSave(mode);
       void emitCrossWebview(MODES_CHANGED_EVENT);
       return { modes: next };
     }),
@@ -361,7 +319,6 @@ export const useModesStore = create<ModesStore>((set) => ({
     set((state) => {
       const next = state.modes.filter((m) => m.id !== id);
       persist(next);
-      syncDelete(id);
       void emitCrossWebview(MODES_CHANGED_EVENT);
       return { modes: next };
     }),
@@ -370,8 +327,6 @@ export const useModesStore = create<ModesStore>((set) => ({
     set((state) => {
       const next = state.modes.map((m) => ({ ...m, isDefault: m.id === id }));
       persist(next);
-      // setDefault flips `isDefault` on every mode — push all of them.
-      syncSaveAll(next);
       void emitCrossWebview(MODES_CHANGED_EVENT);
       return { modes: next };
     }),
@@ -379,49 +334,13 @@ export const useModesStore = create<ModesStore>((set) => ({
   reset: () =>
     set(() => {
       persist(SEED_MODES);
-      localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
-      syncSaveAll(SEED_MODES);
-      void emitCrossWebview(MODES_CHANGED_EVENT);
-      return { modes: SEED_MODES };
-    }),
-
-  resetLocal: () =>
-    set(() => {
-      persist(SEED_MODES);
       try {
         localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
+        writeKnownSeeds();
       } catch {
         /* quota / private mode: the factory modes still apply in memory */
       }
       void emitCrossWebview(MODES_CHANGED_EVENT);
-      return { modes: SEED_MODES };
-    }),
-
-  resetToDefaults: () =>
-    set(() => {
-      localStorage.setItem(POPO_MODES_KEY, JSON.stringify(SEED_MODES));
-      localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
-      syncSaveAll(SEED_MODES);
-      void emitCrossWebview(MODES_CHANGED_EVENT);
       return { modes: [...SEED_MODES] };
-    }),
-
-  setAll: (modes) =>
-    set(() => {
-      // `modes` is the cloud list with this PC's unconfirmed changes on
-      // top (hooks/useModesSync). Every field is the user's, including a
-      // factory mode's prompt; only an old stock prompt is refreshed, and
-      // factory modes the user deleted stay deleted (normalizeModes).
-      const merged = normalizeModes(modes);
-      persist(merged);
-      localStorage.setItem(POPO_MODES_VERSION_KEY, String(SEED_MODE_VERSION));
-      // Intentionally no Firestore sync here — used by useModesSync
-      // after a remote load. Writing back would cause a load→write
-      // loop. We DO emit the cross-webview event though so the
-      // switcher / pill rehydrate as soon as the main window has
-      // loaded the remote modes — same pattern as settingsStore's
-      // hydrateFromRemote.
-      void emitCrossWebview(MODES_CHANGED_EVENT);
-      return { modes: merged };
     }),
 }));

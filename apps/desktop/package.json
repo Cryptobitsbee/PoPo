@@ -23,7 +23,6 @@
     "@tauri-apps/api": "~2.13.0",
     "@tauri-apps/plugin-dialog": "~2.9.0",
     "@tauri-apps/plugin-opener": "~2.7.3",
-    "firebase": "^10.14.0",
     "framer-motion": "^11.11.0",
     "geist": "1.9.2",
     "react": "^18.3.1",

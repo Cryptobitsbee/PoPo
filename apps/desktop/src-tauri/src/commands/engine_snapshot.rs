@@ -11,7 +11,7 @@
 // overwrote its newer values.
 //
 // `engine-settings.json` in the app data folder. It holds snippets and
-// mode prompts, so "Delete everything" removes it (commands/account.rs).
+// mode prompts, so "Delete all my data" removes it (commands/local_data.rs).
 //
 // Every save numbers its capture, and a capture older than the newest one
 // written is dropped, so two saves finishing out of order cannot leave
