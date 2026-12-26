@@ -39,8 +39,8 @@
 - **86 languages**, detected automatically, including switching mid-sentence.
 - **Long dictations.** Up to two hours in one go, with the text ready about a second after you let go.
 - **Shortcuts you can say.** Snippets turn a short phrase into full text, and the dictionary keeps names and terms spelled your way.
-- **Nothing is lost.** A crash-safe copy of every dictation can be recovered from History, and changes made offline sync when you're back online.
-- **Private, with no subscription.** PoPo is free and open source. Audio goes from your PC to your own Google Cloud project, which Google bills at about **$0.009 per minute** of speech. No analytics, no PoPo servers.
+- **Nothing is lost.** A crash-safe copy of every dictation can be recovered from History.
+- **Private, with no subscription.** PoPo is free and open source. Audio goes from your PC to your own Google Cloud project, which Google bills at about **$0.009 per minute** of speech. No account, no analytics, no PoPo servers: everything stays on your PC.
 
 <table>
   <tr>
@@ -56,7 +56,7 @@
     <td width="50%"><img src="docs/assets/marketing/v2/github/07-history.png" alt="Find anything you said: the History page with dictations from Slack, Outlook and VS Code"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/08-privacy.png" alt="Your data stays yours: Keep sessions local, Store audio and Export history settings"></td>
+    <td width="50%"><img src="docs/assets/marketing/v2/github/08-privacy.png" alt="Your data stays yours: Store audio and Export history settings"></td>
     <td width="50%"><img src="docs/assets/marketing/v2/github/09-cost.png" alt="No subscription: PoPo is free, and speech costs about $0.009 a minute in your own Google Cloud"></td>
   </tr>
 </table>
@@ -79,9 +79,9 @@ When PoPo first opens, a short setup assistant walks you through it:
 
 1. **Connect Google Cloud.** Choose your service-account key file; PoPo fills in the project ID from it and checks the key with Google. The assistant links each console step if you don't have a key yet.
 2. **Try it.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, say a sentence, and let go. The text appears in a box on the page, the same way it does in any other app.
-3. **Finish.** Choose whether PoPo starts with Windows, and optionally sign in with Google to sync across machines.
+3. **Finish.** Choose whether PoPo starts with Windows.
 
-Everything in the assistant is also in **Settings**, grouped into five tabs: Dictation, AI formatting, Google Cloud, Privacy & account, and General.
+Everything in the assistant is also in **Settings**, grouped into five tabs: Dictation, AI formatting, Google Cloud, Privacy, and General.
 
 The [user guide](docs/USER_GUIDE.md) covers every setting, the Quick Switcher, recovery and troubleshooting.
 
@@ -105,11 +105,11 @@ pnpm dev      # run with hot reload
 pnpm build    # build the installer
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for tests and conventions, and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md) to use your own Firebase project for sync. The images above are generated from the app's real interface with demo data by [`scripts/marketing/build.mjs`](scripts/marketing/build.mjs).
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for tests and conventions, and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md) for what a source build needs. The images above are generated from the app's real interface with demo data by [`scripts/marketing/build.mjs`](scripts/marketing/build.mjs).
 
 ## Privacy
 
-PoPo has no analytics, advertising or crash-reporting SDKs, and no server of its own. Audio is sent only to your Google Cloud project, and only while you dictate. Sign-in and sync are optional, and recordings are kept only if you turn on **Store audio**. **Settings → Privacy & account → Delete all my data** removes everything. Details are in [`PRIVACY.md`](PRIVACY.md).
+PoPo has no analytics, advertising or crash-reporting SDKs, and no server of its own. There is no account and no sync: your history, recordings, modes and settings stay on your PC. Audio is sent only to your Google Cloud project, and only while you dictate; with AI formatting on, the text goes to Vertex AI or Google AI Studio. Recordings are kept only if you turn on **Store audio**. **Settings → Privacy → Delete all my data on this PC** removes everything. Details are in [`PRIVACY.md`](PRIVACY.md).
 
 ## Contributing
 

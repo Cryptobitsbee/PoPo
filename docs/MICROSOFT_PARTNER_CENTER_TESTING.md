@@ -32,16 +32,9 @@ Replace every `COPY ...` value in the local file. These identity values are publ
 
 Do not substitute `ai.popo.desktop`: that is PoPo's Tauri identifier, not the identity reserved by Partner Center.
 
-### 2. Correct the desktop OAuth build configuration
+### 2. No build configuration
 
-Before building, `apps/desktop/.env.local` must contain both values from the same Google OAuth client created as **Desktop app**:
-
-```env
-VITE_GOOGLE_DESKTOP_CLIENT_ID=...apps.googleusercontent.com
-VITE_GOOGLE_DESKTOP_CLIENT_SECRET=...
-```
-
-PoPo's existing Desktop client registration requires its Google-issued credential during token exchange. Because Vite embeds it in the executable, that value is extractable public-client metadata—not a confidential authorization boundary. PKCE S256, random OAuth state, and the random loopback callback remain the per-attempt protections. Never substitute a Web/server client secret or commit `.env.local`.
+PoPo is offline-only and needs no `.env.local`: there is no sign-in, OAuth client or Firebase configuration to set. Never commit `.env.local` if you create one for `VITE_PILL_DEMO`.
 
 ### 3. Build the Partner Center package
 
@@ -101,7 +94,7 @@ Add-AppxPackage `
   -AllowUnsigned
 ```
 
-Do not run this over an important developer profile. Test install, launch, OAuth, global hotkeys, microphone access, tray, startup behavior, update behavior, and clean uninstall in the disposable VM. The MSIX package relies on the supported machine's WebView2 Runtime; unlike the standalone NSIS profile, it does not embed the 200 MiB WebView2 offline installer.
+Do not run this over an important developer profile. Test install, launch, global hotkeys, microphone access, tray, startup behavior, update behavior, and clean uninstall in the disposable VM. The MSIX package relies on the supported machine's WebView2 Runtime; unlike the standalone NSIS profile, it does not embed the 200 MiB WebView2 offline installer.
 
 ### Developer-mode loose registration
 
@@ -162,10 +155,9 @@ For direct distribution:
 ## Validation before submission
 
 - Confirm the three case-sensitive manifest identity values against Partner Center again.
-- Confirm `VITE_GOOGLE_DESKTOP_CLIENT_ID` is a Desktop app OAuth client by testing a disposable account in the packaged build.
 - Run Windows App Certification Kit on the exact MSIX.
 - Test on clean supported Windows 10 and Windows 11 x64 VMs with WebView2 available.
-- Exercise microphone permission, selected-device unplug, no-data/muted, global hotkeys, paste, tray, startup, account deletion, and uninstall.
+- Exercise microphone permission, selected-device unplug, no-data/muted, global hotkeys, paste, tray, startup, Delete all my data on this PC, and uninstall.
 - Complete Store listing, age rating, territories, pricing, support contact, and accurate privacy/data disclosures.
 - Preserve the exact source commit, package hash, Partner Center submission ID, and certification report.
 - Never replace bytes behind a versioned release URL; publish a new version for changed artifacts.

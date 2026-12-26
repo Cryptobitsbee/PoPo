@@ -132,7 +132,7 @@ PoPo understands 86 languages and detects the one you speak, even when you switc
 
 The dictionary keeps names and terms spelled your way, and snippets turn a short phrase into longer text. History keeps every dictation searchable, and a dictation interrupted by a crash or a lost connection can be recovered.
 
-A short setup assistant connects your Google Cloud project and lets you try a dictation before you start. Signing in with Google is optional and syncs history, modes and settings across your PCs. Changes made offline sync when you are back online, and you can keep sessions on this PC only.
+A short setup assistant connects your Google Cloud project and lets you try a dictation before you start. There is no account to create: your history, modes and settings stay on your PC.
 
 The microphone is used only while you dictate, and audio goes from your PC to your own Google Cloud project. PoPo has no analytics or advertising. It is free and open source under the Apache License 2.0.
 ```
@@ -147,8 +147,8 @@ Modes that rewrite your words: Casual, Professional, Email, Code, or your own
 Modes that switch on by themselves in the apps you choose
 A dictionary for names and terms, and snippets for text you use often
 Searchable history, and recovery of interrupted dictations
-Optional sync across PCs with Google sign-in, including changes made offline
-Keep sessions on this PC only, if you prefer
+No account: history, recordings and settings stay on your PC
+Export your history, or delete everything on this PC in one step
 Setup assistant with a test dictation
 Free and open source under the Apache License 2.0
 ```
@@ -164,7 +164,7 @@ Free and open source under the Apache License 2.0
 | `05-languages.png` | 86 languages, detected automatically, even when you switch mid-sentence. |
 | `06-snippets.png` | Say "my address" and PoPo types the full address. The dictionary keeps names and terms spelled right. |
 | `07-history.png` | Every dictation is saved with the app it went to. Search it, copy it, or play back saved recordings. |
-| `08-privacy.png` | Keep sessions on this PC, or sync them to your PoPo account. Saving audio is up to you. |
+| `08-privacy.png` | Your history stays on this PC. Saving audio is up to you, and you can export or delete everything. |
 | `09-cost.png` | No subscription: PoPo is free, and speech runs in your own Google Cloud project at about $0.009 a minute. |
 
 The images show other apps' names and logos only to name the apps PoPo types into. If certification objects to them, regenerate the set without logos.
@@ -240,7 +240,6 @@ Test key (JSON file): <DOWNLOAD LINK>
 4. It works the same way in any app, for example Notepad.
 
 Other shortcuts: Ctrl+Shift+M picks a mode for the next dictation; Esc cancels a dictation.
-Google sign-in on the Finish step is optional and not needed for testing.
 PoPo stays in the system tray after its window is closed; right-click the tray icon to quit.
 
 Known Windows limits: text cannot be pasted into windows running as administrator, or into fullscreen exclusive games.

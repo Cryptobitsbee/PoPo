@@ -30,7 +30,7 @@ From the repo. Free and open source (Apache-2.0), with no subscription and no Po
 From the repo.
 
 - A Windows 10 or 11 desktop app (Tauri: Rust engine, React UI in WebView2), installed from the Microsoft Store (ID 9MVFK1RFMD2X) or the GitHub installer. It runs from the system tray and starts with Windows if the user allows it.
-- Four surfaces: the floating pill (recording, processing, success and error states, with a mode label above it), the Quick Switcher (Ctrl+Shift+M), the first-run setup assistant, and the main window (History, Modes, Snippets, Dictionary, Test, Stats, Settings, Account).
+- Four surfaces: the floating pill (recording, processing, success and error states, with a mode label above it), the Quick Switcher (Ctrl+Shift+M), the first-run setup assistant, and the main window (History, Modes, Snippets, Dictionary, Test, Stats, Settings).
 - Default hotkey Ctrl+Shift+Space, push-to-talk or toggle. Escape cancels.
 - Requires the user's own Google Cloud project with billing and an internet connection. Transcription: Gemini 3.5 Transcribe Live (a Preview model). Mode rewriting: Gemini 3.5 Flash-Lite on Vertex AI or Google AI Studio.
 
@@ -42,7 +42,7 @@ From the repo.
 - 86 languages with automatic detection and mid-sentence switching. A chosen language is a hint, not a filter.
 - Dictations up to two hours; a crash-safe copy can be recovered from History.
 - Snippets (spoken triggers that expand to saved text) and a Dictionary of up to 1,000 terms.
-- Optional Google sign-in syncs history, modes, snippets, the dictionary and settings through Firebase. "Keep sessions local" keeps dictations on the PC; offline changes sync later.
+- Offline-only: no account, no sign-in, no sync. History, recordings, modes, snippets, the dictionary and settings stay on the PC. Audio goes to the user's own Google Cloud project to be transcribed, and text to Vertex AI or AI Studio for formatting. Settings → Privacy can export history or delete everything on the PC.
 - Constraints: no analytics; the Google Cloud key file never leaves the PC; the Gemini API key is stored DPAPI-encrypted on the PC and sent only to Google's API with each request; rewritten text comes from generative AI, so users are told to check it before sending.
 
 ## Brand Personality

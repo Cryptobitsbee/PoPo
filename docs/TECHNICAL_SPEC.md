@@ -60,9 +60,8 @@ Mandated by the brief. Noteworthy implementation constraints:
   (First-Last-Invert-Play) which is GPU-accelerated and guarantees
   velocity-matched animations when state changes interrupt each other.
 - **Zustand stores** are thin — no middleware, no persistence layer, no
-  async side effects. All data lives in Rust; Zustand is only a render
-  cache. Firebase calls are in a small `services/` module that writes to
-  Zustand after completing.
+  async side effects. Stores persist to localStorage (or, for History,
+  through Rust commands) by hand.
 - **Tailwind v4** (config-less, CSS-vars-native) matches the design
   system's CSS-variable vocabulary cleanly. We add no plugins.
 
@@ -369,6 +368,8 @@ dynamic; decide based on Phase 3 testing).
 
 ## 10. Persistence
 
+> **Superseded (offline-only PoPo).** PoPo has no sign-in, Firebase or cloud sync. History is one JSON file per session in `local-sessions\` (`commands/sessions.rs`); settings, modes, snippets and the dictionary are in the webview's localStorage. The original decision is kept below for history.
+
 ### Decision: SQLite local primary, Firestore cloud mirror best-effort
 
 - **SQLite** via `rusqlite`, bundled (`features = ["bundled"]` so we don't
@@ -428,6 +429,8 @@ dynamic; decide based on Phase 3 testing).
 
 ## 11. Authentication
 
+> **Superseded (offline-only PoPo).** PoPo has no sign-in, Firebase or cloud sync. The only credentials are the user's Google Cloud service-account key and optional AI Studio key. The original decision is kept below for history.
+
 ### Decision: Firebase Auth (Google OAuth) from the React main-window webview only
 
 - Main-window webview imports the Firebase JS SDK.
@@ -476,8 +479,8 @@ recording UI, contradicting the pill-is-ambient principle).
 - Local log: `%APPDATA%\popo\logs\popo.log`, rotated at 5MB, keep 3 files.
 - `tracing` + `tracing-subscriber` with `tracing-appender`.
 - No Sentry, no PostHog, no analytics service in v0.1. We do not collect
-  audio, transcripts, device identifiers, or any user data outside the
-  user's own Firebase project.
+  audio, transcripts, device identifiers, or any user data; it stays on
+  the user's PC.
 - Settings offers an "Export logs" button (v0.3+) that zips the log file
   for email bug reports.
 

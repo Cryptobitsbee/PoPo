@@ -72,7 +72,7 @@ From the [SignPath Foundation terms](https://signpath.org/terms), and what each 
 | A manual approval for every signing request | Comes with the SignPath setup. |
 | A "Code signing policy" section on the project home page, with the text "Free code signing provided by SignPath.io, certificate by SignPath Foundation", the team roles (authors, reviewers, approvers) and a link to the privacy policy | To do. Add it to the README after acceptance. |
 | Product name and version set in every signed binary | Done. `productName` is PoPo and the version comes from `tauri.conf.json`. |
-| Software that sends data to systems the user did not specify must say so during installation and let the user turn it off | Review needed. Audio goes to the user's own Google Cloud project, but optional sign-in and sync use PoPo's Firebase project. The installer should show or link the privacy policy. |
+| Software that sends data to systems the user did not specify must say so during installation and let the user turn it off | Met: PoPo has no sign-in or sync. Audio goes only to the user's own Google Cloud project, and text for AI formatting to Vertex AI or the user's AI Studio key. The installer should still show or link the privacy policy. |
 
 Apply at [signpath.org/apply](https://signpath.org/apply). SignPath reviews the project before issuing anything.
 
