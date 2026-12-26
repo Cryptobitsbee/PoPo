@@ -7,10 +7,10 @@ import Tooltip from "../shared/Tooltip";
  * NavItem — a single sidebar navigation zone.
  *
  * Per brief §3 Sidebar:
- *   Zone per icon: 44×44px · icon 18px Phosphor regular
+ *   Zone per icon: 44×44px · icon 22px Phosphor fill
  *   Active:   bg --bg-elevated · radius --radius-button · icon --text-primary
- *   Inactive: icon --text-ghost
- *   Hover:    icon --text-secondary (120ms transition)
+ *   Inactive: icon --text-secondary
+ *   Hover:    icon --text-primary (120ms transition)
  *   Tooltip floats right on hover (label is passed as prop)
  *
  * Uses react-router's NavLink for the active state. The NavLink's
@@ -56,8 +56,8 @@ export default function NavItem({
             }}
           >
             <Icon
-              size={18}
-              weight="regular"
+              size={22}
+              weight="fill"
               // Session 55 retune: was ghost → secondary → primary
               // (default → hover → active). Default ghost was 1.7:1
               // contrast — invisible. Now: default secondary (~4.5:1,

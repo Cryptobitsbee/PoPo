@@ -1,6 +1,6 @@
 import {
-  ClockCounterClockwise,
-  Sliders,
+  Clock,
+  Stack,
   Microphone,
   ChartBar,
   Gear,
@@ -72,12 +72,12 @@ export default function Sidebar() {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: 4,
+          gap: 6,
           width: "100%",
         }}
       >
-        <NavItem to="/history" label="History" icon={ClockCounterClockwise} />
-        <NavItem to="/modes" label="Modes" icon={Sliders} />
+        <NavItem to="/history" label="History" icon={Clock} />
+        <NavItem to="/modes" label="Modes" icon={Stack} />
         <NavItem to="/snippets" label="Snippets" icon={TextAa} />
         <NavItem to="/dictionary" label="Dictionary" icon={BookOpenText} />
         <NavItem to="/test" label="Test" icon={Microphone} />

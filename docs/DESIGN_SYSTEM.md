@@ -150,10 +150,10 @@ Letter-spacing:
 pnpm add @phosphor-icons/react
 ```
 
-- Default weight: `regular`.
+- Default weight: `regular`. Sidebar navigation uses `fill`.
 - Primary CTA buttons (e.g., "Save Mode" footer button): `bold`.
 - Size defaults:
-  - Sidebar icons: 18px
+  - Sidebar icons: 22px, `fill`
   - Inline row action icons (history row Copy/Play/Delete): 14px
   - Pill state icons (Check, Warning): 12px
   - Button icons: 14px
@@ -406,9 +406,9 @@ Drag region: the top 40px of both sidebar and content area carry the
 - Top: 24px from window top, popo glyph (16px wide, 3-bar SVG,
   `--text-ghost`).
 - Nav items:
-  - Zone: 44×44px; icon 18px Phosphor regular
+  - Zone: 44×44px; icon 22px Phosphor fill
   - Active: bg `--bg-elevated`, radius `--radius-button`, icon `--text-primary`
-  - Inactive: icon `--text-ghost`
+  - Inactive: icon `--text-secondary`
   - Hover (inactive): icon `--text-secondary` (120ms ease)
 - Tooltip on hover: 8px gap right of icon; bg `--bg-elevated`, border
   `--border-subtle`, radius `--radius-badge`, `GeistPixelSquare`
@@ -586,7 +586,7 @@ From **design-taste-frontend**:
 - [ ] No flexbox percentage math (`w-[calc(33%-1rem)]`). Use CSS Grid.
 - [ ] No `h-screen` on full-height sections — use `min-h-[100dvh]` (desktop-only, but recorded for discipline).
 - [ ] Monospace (`GeistPixelGrid`) for every numeric datum in Stats/History — timestamps, durations, counts.
-- [ ] Icons standardized at Phosphor `regular` (default) + `bold` for primary CTA only.
+- [ ] Icons standardized at Phosphor `regular` (default), `fill` in the sidebar, `bold` for primary CTA only.
 - [ ] Every async surface has three states: loading (DotMatrix), empty (DotMatrix + ghost label), error (inline, not toast).
 
 From **minimalist-ui** (spirit, not palette):
