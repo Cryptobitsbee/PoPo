@@ -116,7 +116,7 @@ export default function Sidebar() {
           // Feels balanced without cramping the nav items below.
         }}
       >
-        <PopoMark size={40} />
+        <PopoMark size={30} />
       </div>
 
       {/* Top nav group — vertically centered in remaining space */}

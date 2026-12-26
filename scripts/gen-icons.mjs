@@ -17,6 +17,10 @@
  * layer and a little larger: at taskbar size the dots and echo blur into
  * a faint grey, which is what made the mark hard to see.
  *
+ * December 2026: the outputs below now come from the "patch" master in
+ * apps/desktop/brand/patch-02 (see main()); the drawing code above is
+ * kept for gen-installer-images.mjs.
+ *
  * Outputs:
  *   apps/desktop/src-tauri/icons/
  *     32x32.png, 128x128.png, 128x128@2x.png (256), icon.png (64)
@@ -185,51 +189,45 @@ function write(file, data) {
   fs.writeFileSync(file, data);
 }
 
-async function main() {
-  const mark = readMark();
+/**
+ * The "patch" tile (apps/desktop/brand/patch-02), December 2026. One
+ * 1024 px master, resized with Lanczos; the mark already fills 72% of
+ * the width, so no extra tile or padding is added. The vector drawing
+ * above stays for scripts/gen-installer-images.mjs until the installer
+ * art is redone.
+ */
+const PATCH = path.join(ROOT, "apps/desktop/brand/patch-02");
+const MASTER = path.join(PATCH, "patch-icon-large.png");
 
+function patchPng(size) {
+  return sharp(MASTER)
+    .resize(size, size, { kernel: "lanczos3" })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer();
+}
+
+async function main() {
   for (const [name, size] of [
     ["32x32.png", 32],
     ["128x128.png", 128],
     ["128x128@2x.png", 256],
     ["icon.png", 64],
   ]) {
-    write(path.join(ICONS, name), await iconPng(mark, size));
+    write(path.join(ICONS, name), await patchPng(size));
   }
 
-  const frames = [];
-  for (const size of ICO_SIZES) frames.push({ size, data: await iconPng(mark, size) });
-  write(path.join(ICONS, "icon.ico"), buildIco(frames));
+  // The handoff ships a hand-checked multi-size .ico; use it as is.
+  write(path.join(ICONS, "icon.ico"), fs.readFileSync(path.join(PATCH, "patch.ico")));
 
   for (const size of MSIX_SIZES) {
-    write(path.join(ICONS, "msix", `${size}.png`), await iconPng(mark, size));
+    write(path.join(ICONS, "msix", `${size}.png`), await patchPng(size));
   }
 
-  write(path.join(ROOT, "docs/assets/store/logo-300.png"), await iconPng(mark, 300));
-
-  // The sign-in page draws the icon inline (its CSP blocks images).
-  const page = 64;
-  write(
-    path.join(ROOT, "apps/desktop/src-tauri/assets/oauth/popo-icon.svg"),
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${page}" height="${page}" viewBox="0 0 ${page} ${page}" role="img" aria-label="PoPo">${tileShapes(page, "popo")}${markShapes(mark, page, { width: 0.652 })}</svg>\n`,
-  );
-
-  // The bare mark, cropped to its grid, for the app itself.
-  const w = mark.columns * 10;
-  const h = mark.rows * 10;
-  // Whole `y` / `cy` attributes only: `fill-opacity="0.31"` ends in `y="`.
-  const bare = markShapes(mark, w, { width: 1 }).replace(/(\s)(c?y)="(-?[\d.]+)"/g, (all, space, name, value) => {
-    const shift = (w - h) / 2;
-    return `${space}${name}="${+(Number(value) - shift).toFixed(3)}"`;
-  });
-  write(
-    path.join(ROOT, "apps/desktop/public/popo-mark.svg"),
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${bare}</svg>\n`,
-  );
-
+  // Not written any more: the Store listing logo (marketing, redone
+  // later), the sign-in page icon (sign-in is being removed) and
+  // public/popo-mark.svg (the in-app mark is PopoMark.tsx).
   console.log(
-    `[gen-icons] icons in ${path.relative(ROOT, ICONS)} (ICO ${ICO_SIZES.join(", ")}; MSIX ${MSIX_SIZES.length} sizes), ` +
-      "the Store logo, the sign-in page icon and popo-mark.svg",
+    `[gen-icons] patch icons in ${path.relative(ROOT, ICONS)} (icon.ico from the handoff; MSIX ${MSIX_SIZES.length} sizes)`,
   );
 }
 

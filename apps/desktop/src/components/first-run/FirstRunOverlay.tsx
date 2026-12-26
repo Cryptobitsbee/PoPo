@@ -209,7 +209,7 @@ export default function FirstRunOverlay({
             pointerEvents: "none",
           }}
         >
-          <PopoMark size={40} />
+          <PopoMark size={30} />
         </div>
       </div>
 
