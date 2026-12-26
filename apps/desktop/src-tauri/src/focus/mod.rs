@@ -25,6 +25,9 @@ pub mod paste;
 #[cfg(target_os = "windows")]
 pub mod app_icon;
 
+#[cfg(target_os = "windows")]
+pub mod selection;
+
 // focus/app_enum — enumerate top-level running apps for the picker UI.
 // Powers `cmd_list_running_apps` which Settings (paste overrides) and
 // Modes (per-mode app bindings) both consume.

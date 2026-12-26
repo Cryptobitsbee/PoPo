@@ -19,6 +19,7 @@ A person or organization that builds and distributes a modified PoPo is responsi
 - The microphone is used for an active dictation or test recording, not while idle.
 - Speech audio goes directly from the app to the Google Cloud project you configured, to be transcribed.
 - With AI formatting on, transcript text and the mode's prompt go to Vertex AI (your Google Cloud project) or Google AI Studio (your API key).
+- If text is selected when you dictate, the selected text and what you said go to the same provider, to edit the selection.
 - Keeping recordings (**Store audio**) is off by default. When on, recordings are saved on this PC only.
 - The dictation in progress is copied to disk so it survives a crash or a failed transcription. That copy stays on this PC and is deleted when the dictation completes, or within 7 days.
 - PoPo does not sell personal information or use it for targeted advertising.
