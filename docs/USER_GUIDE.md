@@ -76,7 +76,9 @@ Experimental.
 Select text in any app, hold the usual shortcut and say what to do with it, for example "turn this into numbered steps", "fix the grammar" or "make it more polite". The result replaces the selection. If you say new wording instead of an instruction, that wording replaces it.
 
 - Editing uses Gemini 3.5 Flash-Lite, so it needs your Google Cloud key or AI Studio key. It works with AI formatting off.
-- If the edit fails, your text is left as it was.
+- Turn it off in **Settings → Dictation → Edit by voice**.
+- Edits aren't saved to History or counted in Stats. <kbd>Ctrl</kbd> + <kbd>Z</kbd> in the app brings the old text back.
+- If the edit fails, or what you said wasn't about the text, your text is left as it was.
 - With nothing selected, the shortcut dictates as usual. It also dictates as usual in Windows Terminal, PowerShell and Command Prompt.
 - To find a selection, PoPo presses <kbd>Ctrl</kbd> + <kbd>Insert</kbd> (copy) in the app after you release the shortcut, then puts back the text that was on your clipboard. An image or file on the clipboard is not put back when something was selected.
 

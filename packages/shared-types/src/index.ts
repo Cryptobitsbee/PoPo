@@ -96,6 +96,9 @@ export interface Settings {
    */
   autoFormat: boolean;
 
+  /** Selected text plus the hotkey edits the selection by voice. */
+  voiceEdit: boolean;
+
   // Paste
   /** Restore the user's previous clipboard contents after paste. */
   restoreClipboard: boolean;
@@ -162,6 +165,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModeId: "mode-auto",
   autoFormat: false,
   restoreClipboard: false,
+  voiceEdit: true,
   pasteOverrides: [],
   storeAudio: false,
   soundEffects: true,

@@ -234,6 +234,21 @@ pub fn cmd_set_restore_clipboard(state: State<'_, PopoState>, enabled: bool) -> 
     Ok(())
 }
 
+// ── cmd_set_voice_edit ────────────────────────────────────
+
+/// Toggle editing selected text by voice.
+#[tauri::command]
+pub fn cmd_set_voice_edit(state: State<'_, PopoState>, enabled: bool) -> Result<(), String> {
+    let mut slot = state
+        .inner()
+        .voice_edit
+        .lock()
+        .map_err(|_| "PopoState voice_edit mutex poisoned".to_string())?;
+    *slot = enabled;
+    tracing::info!("cmd_set_voice_edit: {enabled}");
+    Ok(())
+}
+
 // ── cmd_set_silence_detection ─────────────────────────────
 
 /// Store the silence-auto-stop threshold in seconds. 0 disables.

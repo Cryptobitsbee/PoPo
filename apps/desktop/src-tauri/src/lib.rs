@@ -207,6 +207,7 @@ pub fn run() {
                 settings_cmds::cmd_get_current_hotkey,
                 settings_cmds::cmd_set_recording_mode,
                 settings_cmds::cmd_set_restore_clipboard,
+                settings_cmds::cmd_set_voice_edit,
                 settings_cmds::cmd_set_silence_detection,
                 settings_cmds::cmd_set_store_audio,
                 settings_cmds::cmd_set_sound_effects,

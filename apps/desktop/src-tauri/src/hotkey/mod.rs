@@ -184,6 +184,8 @@ pub struct PopoState {
     /// clipboard after pasting the transcript. If false, the
     /// transcript stays on the clipboard.
     pub restore_clipboard: Mutex<bool>,
+    /// Selected text plus the hotkey edits the selection by voice.
+    pub voice_edit: Mutex<bool>,
     /// Silence-auto-stop threshold in seconds. Only honored in Toggle
     /// mode. 0 disables auto-stop.
     pub silence_detection_seconds: Mutex<u32>,
@@ -398,6 +400,7 @@ impl Default for PopoState {
             selected_mic_id: Mutex::new(None),
             recording_mode: Mutex::new(RecordingMode::PushToTalk),
             restore_clipboard: Mutex::new(false),
+            voice_edit: Mutex::new(true),
             silence_detection_seconds: Mutex::new(3),
             store_audio: Mutex::new(false),
             sound_effects: Mutex::new(true),
@@ -906,15 +909,13 @@ struct VoiceEdit {
     target_hwnd: Option<isize>,
     prev_clipboard: Option<String>,
     app_name: Option<String>,
-    app_icon_b64: Option<String>,
-    started_at_ms: u64,
-    language: String,
     mode_id: Option<String>,
 }
 
 /// Rewrite the selection as the spoken instruction says and paste it over.
 /// Unlike formatting this fails closed: on any error nothing is pasted, so
-/// the instruction can never overwrite the user's text.
+/// the instruction can never overwrite the user's text. Edits are not saved
+/// to History; Ctrl+Z in the app brings the old text back.
 async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
     let result = if edit.instruction.trim().is_empty() {
         Err("No speech detected")
@@ -923,13 +924,15 @@ async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
     } else {
         match gemini_credentials(app, &edit.provider).await {
             Ok(Some(creds)) => {
-                gcp::gemini::edit(creds.backend(), &edit.instruction, &edit.selected)
-                    .await
-                    .map_err(|e| {
+                match gcp::gemini::edit(creds.backend(), &edit.instruction, &edit.selected).await {
+                    Ok(Some(edited)) => Ok(edited),
+                    Ok(None) => Err("That didn't sound like an edit"),
+                    Err(e) => {
                         let detail: String = format!("{e:#}").chars().take(300).collect();
                         tracing::warn!("voice edit failed: {detail}");
-                        polish_failure_reason(&e, edit.provider != "aistudio")
-                    })
+                        Err(polish_failure_reason(&e, edit.provider != "aistudio"))
+                    }
+                }
             }
             Ok(None) => Err("Editing selected text needs your Google key"),
             Err(unusable) => Err(unusable),
@@ -958,7 +961,7 @@ async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
         .map(|g| g.clone())
         .unwrap_or_default();
     let outcome = focus::paste::execute(focus::paste::PasteContext {
-        text: edited.clone(),
+        text: edited,
         target_hwnd: edit.target_hwnd,
         prev_clipboard: edit.prev_clipboard,
         // The user didn't ask for new text on their clipboard.
@@ -967,36 +970,6 @@ async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
         paste_overrides,
     })
     .await;
-
-    let duration_ms = unix_now_ms().saturating_sub(edit.started_at_ms);
-    let cost = gcp::cost::stt_cost_usd(duration_ms, &edit.instruction)
-        + gcp::cost::polish_cost_usd(
-            gcp::gemini::EDIT_SYSTEM_PROMPT,
-            &format!("{}\n{}", edit.selected, edit.instruction),
-            &edited,
-        );
-    let _ = app.emit_to(
-        "main",
-        "session:created",
-        SessionPayload {
-            id: uuid::Uuid::new_v4().to_string(),
-            created_at: edit.started_at_ms,
-            duration_ms,
-            // Words spoken, so Stats doesn't count the edited text as dictated.
-            word_count: edit.instruction.split_whitespace().count(),
-            language: if edit.language.is_empty() {
-                "en-US".into()
-            } else {
-                edit.language
-            },
-            raw_transcript: edited,
-            gcp_cost_estimate: (cost * 10000.0).round() / 10000.0,
-            audio_storage_path: None,
-            app_name: edit.app_name,
-            app_icon: edit.app_icon_b64,
-            expanded_snippets: Vec::new(),
-        },
-    );
 
     match outcome {
         focus::paste::PasteOutcome::Ok { .. } => {
@@ -1025,7 +998,7 @@ async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
                 "pill:state:error",
                 ErrorPayload::error(
                     "paste_failed",
-                    format!("Couldn't paste. Press Ctrl+V, or copy it from History. {reason}"),
+                    format!("Couldn't paste. The new text is on your clipboard. {reason}"),
                 ),
             );
             tokio::time::sleep(Duration::from_millis(2000)).await;
@@ -1065,13 +1038,7 @@ async fn apply_mode_polish(
         Err(unusable) => return (transcript, Polish::Failed(unusable)),
     };
 
-    // Reinforce the output contract so Gemini never prepends "Here's the
-    // cleaned transcript:" or similar chatter.
-    let gemini_system = format!(
-        "{sys_prompt}\n\nOutput ONLY the cleaned transcript \
-         itself, as plain text. No preamble, no explanation, \
-         no quotes around the output."
-    );
+    let gemini_system = gcp::gemini::mode_system_prompt(sys_prompt);
 
     match gcp::gemini::polish(creds.backend(), &gemini_system, &transcript).await {
         Ok(polished) => {
@@ -3376,7 +3343,15 @@ async fn release_session(
 
     // Text selected in the target app turns this dictation into an
     // instruction about it. Read while transcription runs, so it adds no wait.
-    let selection_task = (relay.is_some() && !is_terminal(app_name.as_deref())).then(|| {
+    let voice_edit_on = app
+        .state::<PopoState>()
+        .inner()
+        .voice_edit
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(true);
+    let can_edit = voice_edit_on && relay.is_some() && !is_terminal(app_name.as_deref());
+    let selection_task = can_edit.then(|| {
         let prev = prev_clipboard.clone();
         tauri::async_runtime::spawn(async move {
             focus::selection::read(foreground_hwnd, prev.as_deref()).await
@@ -3603,9 +3578,6 @@ async fn release_session(
                 target_hwnd: foreground_hwnd,
                 prev_clipboard,
                 app_name,
-                app_icon_b64,
-                started_at_ms,
-                language: press_language,
                 mode_id: matched_mode_id,
             },
         )

@@ -57,6 +57,7 @@ export function useApplySettingsToRust() {
     (s) => s.settings.silenceDetectionSeconds,
   );
   const restoreClipboard = useSettingsStore((s) => s.settings.restoreClipboard);
+  const voiceEdit = useSettingsStore((s) => s.settings.voiceEdit);
   const storeAudio = useSettingsStore((s) => s.settings.storeAudio);
   const soundEffects = useSettingsStore((s) => s.settings.soundEffects);
   const language = useSettingsStore((s) => s.settings.language);
@@ -213,6 +214,9 @@ export function useApplySettingsToRust() {
     { enabled: restoreClipboard },
     [restoreClipboard],
   );
+  useDebouncedInvoke("cmd_set_voice_edit", { enabled: voiceEdit }, [
+    voiceEdit,
+  ]);
   useDebouncedInvoke("cmd_set_store_audio", { enabled: storeAudio }, [
     storeAudio,
   ]);

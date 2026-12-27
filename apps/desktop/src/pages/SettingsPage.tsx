@@ -386,6 +386,20 @@ export default function SettingsPage() {
         </SettingRow>
         </SettingsGroup>
 
+        <SettingsGroup label="Selected text">
+        <SettingRow
+          label="Edit by voice"
+          description="Select text in any app, use your shortcut and say what to change, like “make this a list”. Ctrl+Z undoes it. Needs your Google key."
+          last
+        >
+          <Toggle
+            checked={settings.voiceEdit}
+            onChange={(voiceEdit) => update({ voiceEdit })}
+            label="Edit selected text by voice"
+          />
+        </SettingRow>
+        </SettingsGroup>
+
         <SettingsGroup label="Paste">
         <SettingRow
           label="Leave on clipboard"
