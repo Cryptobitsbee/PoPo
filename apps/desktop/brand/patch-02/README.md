@@ -1,5 +1,7 @@
 # Patch 02 · Windows desktop handoff
 
+Current icons: `patch-mark.png` (the symbol with no tile, from `render-mark.mjs`) for the app, and `patch-sidebar.svg` for the tray. `node scripts/gen-icons.mjs` builds them. The tile files below (`patch-icon-large.png`, `patch.ico`) are no longer used.
+
 This folder is a handoff, not a live resource directory. No icon has been installed. Use these files rather than the older metallic sidebar preview.
 
 - [patch-icon-large.png](patch-icon-large.png): 1024×1024 metallic Windows tile. The symbol already fills 72% of the width. Do not add another tile or more padding. Use this master for external PNGs and MSIX sizes.

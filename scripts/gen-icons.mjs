@@ -189,20 +189,34 @@ function write(file, data) {
 }
 
 /**
- * The "patch" tile (apps/desktop/brand/patch-02), December 2026. One
- * 1024 px master, resized with Lanczos; the mark already fills 72% of
- * the width, so no extra tile or padding is added. The vector drawing
- * above stays for scripts/gen-installer-images.mjs until the installer
- * art is redone.
+ * The "patch" mark (apps/desktop/brand/patch-02), December 2026, with no
+ * tile behind it: the app icon is the silver mark (patch-mark.png, from
+ * render-mark.mjs) and the tray icon is the flat one used inside the app.
+ * The vector drawing above stays for scripts/gen-installer-images.mjs
+ * until the installer art is redone.
  */
 const PATCH = path.join(ROOT, "apps/desktop/brand/patch-02");
-const MASTER = path.join(PATCH, "patch-icon-large.png");
+const MASTER = path.join(PATCH, "patch-mark.png");
+const FLAT = path.join(PATCH, "patch-sidebar.svg");
 
-function patchPng(size) {
-  return sharp(MASTER)
-    .resize(size, size, { kernel: "lanczos3" })
+async function patchPng(size) {
+  const mark = await sharp(MASTER).resize(size, size, { kernel: "lanczos3" }).png().toBuffer();
+  if (size > 64) return mark;
+  // At taskbar sizes the soft shadow disappears, and silver vanishes on a
+  // light taskbar. A tight dark edge keeps the shape.
+  const edge = await sharp(mark).blur(0.7).linear([0, 0, 0, 1.5], [0, 0, 0, 0]).png().toBuffer();
+  return sharp(edge)
+    .composite([{ input: mark }])
     .png({ compressionLevel: 9, adaptiveFiltering: true })
     .toBuffer();
+}
+
+/** The flat in-app mark, cropped close so it fills the tray slot. */
+function trayPng(size) {
+  const svg = fs
+    .readFileSync(FLAT, "utf8")
+    .replace('width="100" height="100" viewBox="0 0 100 100"', 'width="512" height="512" viewBox="4 4 92 92"');
+  return sharp(Buffer.from(svg)).resize(size, size, { kernel: "lanczos3" }).png().toBuffer();
 }
 
 async function main() {
@@ -215,8 +229,11 @@ async function main() {
     write(path.join(ICONS, name), await patchPng(size));
   }
 
-  // The handoff ships a hand-checked multi-size .ico; use it as is.
-  write(path.join(ICONS, "icon.ico"), fs.readFileSync(path.join(PATCH, "patch.ico")));
+  const frames = [];
+  for (const size of ICO_SIZES) frames.push({ size, data: await patchPng(size) });
+  write(path.join(ICONS, "icon.ico"), buildIco(frames));
+
+  write(path.join(ICONS, "tray.png"), await trayPng(32));
 
   for (const size of MSIX_SIZES) {
     write(path.join(ICONS, "msix", `${size}.png`), await patchPng(size));
@@ -224,9 +241,7 @@ async function main() {
 
   // Not written any more: the Store listing logo (marketing, redone
   // later) and public/popo-mark.svg (the in-app mark is PopoMark.tsx).
-  console.log(
-    `[gen-icons] patch icons in ${path.relative(ROOT, ICONS)} (icon.ico from the handoff; MSIX ${MSIX_SIZES.length} sizes)`,
-  );
+  console.log(`[gen-icons] patch icons in ${path.relative(ROOT, ICONS)} (MSIX ${MSIX_SIZES.length} sizes)`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
