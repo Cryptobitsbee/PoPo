@@ -206,7 +206,7 @@ export default function DateRangePicker({
           padding: value ? "0 6px 0 12px" : "0 12px",
           background: value ? "var(--bg-elevated)" : "transparent",
           border: `1px solid ${value ? "var(--border-default)" : "var(--border-subtle)"}`,
-          borderRadius: "var(--radius-pill)",
+          borderRadius: "var(--radius-button)",
           fontFamily: "var(--font-pixel-line)",
           fontSize: "var(--text-sm)",
           color: value ? "var(--text-primary)" : "var(--text-secondary)",
@@ -228,7 +228,7 @@ export default function DateRangePicker({
               width: 18,
               height: 18,
               marginLeft: 2,
-              borderRadius: "var(--radius-pill)",
+              borderRadius: "var(--radius-micro)",
               color: "var(--text-ghost)",
               cursor: "pointer",
             }}
@@ -684,7 +684,7 @@ function PresetChip({
         padding: "4px 10px",
         background: hovered ? "var(--bg-high)" : "transparent",
         border: "1px solid var(--border-subtle)",
-        borderRadius: "var(--radius-pill)",
+        borderRadius: "var(--radius-badge)",
         fontFamily: "var(--font-pixel-grid)",
         fontSize: "var(--text-xs)",
         color:

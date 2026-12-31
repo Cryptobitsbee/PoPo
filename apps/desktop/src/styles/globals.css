@@ -337,10 +337,17 @@ a:hover {
   background: transparent;
 }
 
-/* Firefox fallback (if popo ever runs outside WebView2). */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-subtle) transparent;
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* Fallback outside Chromium only: in WebView2 these two properties would
+   override the rules above and bring back the arrow buttons. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-subtle) transparent;
+  }
 }
 
 /* popo-spin — used by small loading spinners. */

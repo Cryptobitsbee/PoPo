@@ -7,7 +7,7 @@ import AppFilter, { type AppOption } from "./AppFilter";
  *
  * Per brief §3 History + Session 30 polish:
  *   Left: "N sessions"  GeistPixelGrid --text-xs --text-secondary
- *   Right: search input (bg --bg-elevated, borderless, rounded-full) +
+ *   Right: search input (bg --bg-elevated, borderless, rounded) +
  *          themed date-range picker (calendar popover).
  */
 
@@ -88,7 +88,7 @@ export default function HistoryControls({
             height: 32,
             padding: "0 12px",
             background: "var(--bg-elevated)",
-            borderRadius: "var(--radius-pill)",
+            borderRadius: "var(--radius-button)",
             border: "1px solid transparent",
             transition: "border-color 120ms ease",
             // Compact — the row already reads as a search by virtue
