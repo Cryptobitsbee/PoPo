@@ -2495,21 +2495,18 @@ fn match_mode(
 /// could show these rules to users who want to understand what
 /// popo's doing to their transcript.
 pub const BASELINE_CORRECTION: &str = concat!(
-    "Before applying the mode-specific formatting below, clean up the ",
-    "raw transcript with these rules:\n\n",
+    "Read the raw transcript with these rules, then follow the mode's ",
+    "instructions below.\n\n",
     "1. Honor self-corrections. If the speaker overrides an earlier ",
     "statement (with cues like \"sorry\", \"actually\", \"no wait\", ",
-    "\"I meant\"), keep only the final corrected version and drop the ",
-    "earlier one entirely.\n\n",
-    "2. Remove stutters and immediate word / phrase repetitions caused ",
-    "by hesitation. Render each utterance once, cleanly.\n\n",
-    "3. Correct obvious mis-transcriptions only when surrounding context ",
-    "makes the intended word unambiguous. Never guess.\n\n",
-    "4. Fix basic grammar, capitalisation, and punctuation.\n\n",
-    "5. Preserve the speaker's voice, vocabulary, and level of ",
-    "formality. Never paraphrase beyond these rules. Never invent, ",
-    "add, or remove content.\n\n",
-    "Mode-specific formatting instructions:\n\n"
+    "\"I meant\"), keep only the final corrected version.\n",
+    "2. Remove filler words, stutters, repetitions and false starts.\n",
+    "3. Correct a mis-transcription only when the context makes the ",
+    "intended word unambiguous.\n",
+    "4. Fix grammar, capitalisation and punctuation.\n",
+    "5. Keep the meaning and every fact. Never add information the speaker ",
+    "did not give. The mode's instructions decide how much to reword.\n\n",
+    "Mode instructions:\n\n"
 );
 
 /// Prepend `BASELINE_CORRECTION` to a mode's system prompt, unless

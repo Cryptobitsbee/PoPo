@@ -91,7 +91,7 @@ Quick Switcher and pick one for the next dictation.
 | Mode | What it does |
 |---|---|
 | **Auto** | Removes filler words, resolves spoken corrections ("Tuesday, no, Wednesday"), and adds punctuation, lists and number formatting while it transcribes. No extra AI step. |
-| **Casual, Professional, Email, Code** | Transcribes word for word, then reformats with Gemini 3.5 Flash-Lite using the mode's prompt. |
+| **Casual, Professional, Email, Code** | Transcribes word for word, then Gemini 3.5 Flash-Lite rewrites it as the mode's prompt says. |
 | **Your own** | Write any prompt on the **Modes** page. |
 
 Formatting only runs when **Auto-format** is on in Settings; with it off,
