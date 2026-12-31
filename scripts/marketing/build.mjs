@@ -73,6 +73,13 @@ const sans = geistSansDir();
 for (const weight of ["Regular", "Medium", "SemiBold"]) {
   copyFileSync(join(sans, `Geist-${weight}.woff2`), join(site, "fonts", `Geist-${weight}.woff2`));
 }
+// The patch mark: flat in ink for light scenes, flat in off-white and the
+// silver app icon for dark ones.
+const mark = readFileSync(join(root, "apps", "desktop", "brand", "patch-02", "patch-sidebar.svg"), "utf8");
+for (const [name, fill] of [["mark-ink", "#1c1b19"], ["mark-light", "#edebe6"]]) {
+  writeFileSync(join(site, `${name}.svg`), mark.replace('fill="#9a978c"', `fill="${fill}"`));
+}
+copyFileSync(join(root, "apps", "desktop", "brand", "patch-02", "patch-mark.png"), join(site, "mark.png"));
 // The Store tile icon, as used outside the app.
 copyFileSync(
   join(root, "apps", "desktop", "src-tauri", "icons", "msix", "300.png"),
