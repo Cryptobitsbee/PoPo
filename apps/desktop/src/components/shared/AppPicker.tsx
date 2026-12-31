@@ -778,7 +778,7 @@ function EmptyLine({
         fontFamily: "var(--font-pixel-line)",
         fontSize: "var(--text-xs)",
         lineHeight: 1.4,
-        color: tone === "error" ? "var(--accent-error)" : "var(--text-ghost)",
+        color: tone === "error" ? "var(--accent-error-text)" : "var(--text-ghost)",
       }}
     >
       {children}

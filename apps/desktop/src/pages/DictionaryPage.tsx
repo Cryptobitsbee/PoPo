@@ -226,7 +226,7 @@ export default function DictionaryPage() {
               margin: "0 0 var(--sp-4)",
               fontFamily: "var(--font-pixel-line)",
               fontSize: "var(--text-xs)",
-              color: "var(--accent-error)",
+              color: "var(--accent-error-text)",
             }}
           >
             You've reached the limit of {MAX_ENTRIES.toLocaleString()} entries.
@@ -355,7 +355,7 @@ function PhraseChip({
         border: `1px solid ${
           isPinned ? "var(--border-default)" : "var(--border-subtle)"
         }`,
-        borderRadius: "var(--radius-pill)",
+        borderRadius: "var(--radius-button)",
         fontFamily: "var(--font-pixel-line)",
         fontSize: "var(--text-sm)",
         color: "var(--text-primary)",
@@ -381,7 +381,7 @@ function PhraseChip({
             opacity: showPin ? 1 : 0,
             background: "transparent",
             border: "none",
-            borderRadius: "var(--radius-pill)",
+            borderRadius: "var(--radius-micro)",
             color: isPinned ? "var(--text-primary)" : "var(--text-ghost)",
             cursor: "pointer",
             transition: "color 120ms ease",
@@ -407,7 +407,7 @@ function PhraseChip({
           justifyContent: "center",
           background: "transparent",
           border: "none",
-          borderRadius: "var(--radius-pill)",
+          borderRadius: "var(--radius-micro)",
           color: hovered ? "var(--text-secondary)" : "var(--text-ghost)",
           cursor: "pointer",
           transition: "color 120ms ease",

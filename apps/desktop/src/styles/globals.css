@@ -150,6 +150,8 @@
   /* ── Semantic — used ONLY by the pill's success and error states ─ */
   --accent-success: #2d6a4f;
   --accent-error: #8b2323;
+  /* For red text and icons: --accent-error is about 2:1 on dark. */
+  --accent-error-text: #e5706b;
   /* Focus ring color — a muted blue-violet that reads cleanly against
    * both the dark canvas (--bg-base) and the elevated surfaces
    * (--bg-elevated / --bg-high). Only surfaces for keyboard-only

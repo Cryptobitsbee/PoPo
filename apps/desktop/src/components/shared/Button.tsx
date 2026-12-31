@@ -159,7 +159,9 @@ function getVariantStyles(
         border: `1px solid ${
           states.hovered ? "var(--border-default)" : "var(--border-subtle)"
         }`,
-        color: states.hovered ? "var(--text-primary)" : "var(--text-secondary)",
+        // Primary text at rest: in secondary grey these actions read as
+        // disabled. Disabled is shown by opacity.
+        color: "var(--text-primary)",
       };
   }
 }

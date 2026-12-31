@@ -103,7 +103,7 @@ export default function DeleteLocalData() {
             gap: "var(--sp-2)",
           }}
         >
-          <Warning size={14} weight="regular" color="var(--accent-error)" />
+          <Warning size={14} weight="regular" color="var(--accent-error-text)" />
           <span
             style={{
               fontFamily: "var(--font-pixel-square)",
@@ -137,7 +137,7 @@ export default function DeleteLocalData() {
               fontFamily: "var(--font-pixel-line)",
               fontSize: "var(--text-xs)",
               lineHeight: 1.5,
-              color: "var(--accent-error)",
+              color: "var(--accent-error-text)",
             }}
           >
             {error}
@@ -164,7 +164,7 @@ export default function DeleteLocalData() {
             onClick={() => setConfirmOpen(true)}
             disabled={busy}
             style={{
-              color: "var(--accent-error)",
+              color: "var(--accent-error-text)",
               borderColor: "var(--accent-error)",
             }}
           >

@@ -6,7 +6,7 @@ import { useReducedMotion } from "framer-motion";
  *
  * Per brief §3 Stats:
  *   Card: bg --bg-surface, border 1px --border-subtle,
- *         radius --radius-card, padding --sp-6
+ *         radius --radius-card, padding --sp-6 by --sp-4
  *   Value: GeistPixelSquare --text-stat --text-primary
  *   Label: GeistPixelGrid --text-xs --text-secondary, mt --sp-2
  *   Numbers animate count-up on mount (600ms)
@@ -81,7 +81,7 @@ export default function StatCard({
         background: "var(--bg-surface)",
         border: "1px solid var(--border-subtle)",
         borderRadius: "var(--radius-card)",
-        padding: "var(--sp-6)",
+        padding: "var(--sp-6) var(--sp-4)",
         display: "flex",
         flexDirection: "column",
         gap: "var(--sp-2)",
