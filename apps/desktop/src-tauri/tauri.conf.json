@@ -16,7 +16,9 @@
         "url": "/",
         "title": "PoPo",
         "decorations": false,
-        "transparent": false,
+        "transparent": true,
+        "theme": "Dark",
+        "windowEffects": { "effects": ["acrylic"] },
         "width": 1080,
         "height": 680,
         "minWidth": 800,
@@ -24,8 +26,7 @@
         "resizable": true,
         "maximizable": false,
         "center": true,
-        "visible": false,
-        "backgroundColor": "#0D0D0D"
+        "visible": false
       },
       {
         "label": "pill",

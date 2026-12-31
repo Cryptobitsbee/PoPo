@@ -30,6 +30,9 @@
   --bg-surface: #131313;
   --bg-elevated: #1a1a1a;
   --bg-high: #222222;
+  /* --bg-void and --bg-base over the window's acrylic. */
+  --glass-void: rgb(8 8 8 / 0.45);
+  --glass-base: rgb(13 13 13 / 0.7);
 
   /* ── Text ───────────────────────────────────────────── */
   /*
@@ -240,10 +243,12 @@ body,
  * for any route that isn't /pill. This repaints the carved-from-darkness
  * canvas for History / Modes / Test / Stats / Settings.
  */
+/* The window has Windows' acrylic behind it, so the page stays see-through
+   and the two shell surfaces tint it. */
 html[data-window="main"],
 html[data-window="main"] body,
 html[data-window="main"] #root {
-  background: var(--bg-base);
+  background: transparent;
 }
 
 /*

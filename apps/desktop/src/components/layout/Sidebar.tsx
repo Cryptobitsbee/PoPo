@@ -35,7 +35,6 @@ export default function Sidebar() {
         width: 64,
         flexShrink: 0,
         height: "100%",
-        background: "var(--bg-void)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",

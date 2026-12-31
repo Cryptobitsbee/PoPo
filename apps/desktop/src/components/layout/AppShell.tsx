@@ -80,7 +80,7 @@ export default function AppShell() {
         height: "100%",
         overflow: "hidden",
         position: "relative", // anchors the window controls
-        background: "var(--bg-void)", // absorbs the sidebar bg behind everything
+        background: "var(--glass-void)", // the sidebar sits on this
       }}
     >
       {/* First stop for Tab: past the eight sidebar links to the page
@@ -135,7 +135,7 @@ export default function AppShell() {
             left: 0,
             right: 0,
             bottom: 0,
-            background: "var(--bg-base)",
+            background: "var(--glass-base)",
             borderTop: "1px solid var(--border-subtle)",
             borderLeft: "1px solid var(--border-subtle)",
             borderTopLeftRadius: "var(--radius-card)",
