@@ -43,7 +43,7 @@
 // far and return the whole document every time.
 //
 // The same planning is used offline (`transcribe_recording`) for crash
-// recovery and the Test page, which have the whole recording in hand.
+// recovery, which has the whole recording in hand.
 
 use std::ops::Range;
 use std::sync::Arc;

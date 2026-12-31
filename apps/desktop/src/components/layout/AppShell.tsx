@@ -135,7 +135,7 @@ export default function AppShell() {
             left: 0,
             right: 0,
             bottom: 0,
-            background: "var(--glass-base)",
+            background: "var(--bg-base)",
             borderTop: "1px solid var(--border-subtle)",
             borderLeft: "1px solid var(--border-subtle)",
             borderTopLeftRadius: "var(--radius-card)",

@@ -44,49 +44,10 @@ pub async fn authenticator_from_config(config: &GcpConfig) -> Result<Authenticat
     Authenticator::from_service_account_file(&config.service_account_path).await
 }
 
-/// Transcribe a finished buffer of audio.
-///
-/// Used by the Test page, which has all its audio in hand rather than
-/// streaming it. Runs over the same Gemini 3.5 Transcribe Live socket as
-/// real dictation so the Test page can never disagree with the hotkey
-/// path about what the engine does.
-///
-/// `pcm` is the whole recording as 16 kHz mono PCM-16. `language_codes`
-/// empty means automatic language identification. `custom_vocabulary`
-/// biases recognition and, unlike the old PhraseSet adaptation, works
-/// alongside auto-detection.
-pub async fn transcribe(
-    auth: &Authenticator,
-    config: &GcpConfig,
-    pcm: &[u8],
-    language_codes: &[String],
-    custom_vocabulary: &[String],
-) -> Result<String> {
-    // The Test page shows what the engine heard, so VERBATIM: no
-    // cleanup, no mode prompt. It is a microphone check, not a
-    // formatting demo.
-    let transcript = transcribe_pcm16(
-        auth,
-        config,
-        &pcm,
-        language_codes,
-        custom_vocabulary,
-        transcribe_live::TranscribeMode::Verbatim,
-    )
-    .await?;
-
-    if transcript.trim().is_empty() {
-        return Err(anyhow::anyhow!(
-            "No transcript returned (silence, or the wrong microphone?)"
-        ));
-    }
-    Ok(transcript)
-}
-
 /// Transcribe a recording already in hand: 16 kHz mono little-endian
 /// PCM-16, of any length.
 ///
-/// Shared by the Test page and crash recovery (ROADMAP #5). Goes through
+/// Used by crash recovery (ROADMAP #5). Goes through
 /// `relay::transcribe_recording`, which splits it into segments under the
 /// server's ~3:42 turn limit and sends them at 3x real time; sending a
 /// recording faster than ~4x makes the server close the connection

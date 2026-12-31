@@ -95,8 +95,6 @@ async fn prewarm_gemini_for_state(state: &crate::hotkey::PopoState) {
     }
 }
 use crate::commands::system as system_cmds;
-use crate::commands::test as test_cmds;
-use crate::commands::test::TestRecordingState;
 
 /// Custom Tauri commands are otherwise globally invokable by every webview.
 /// Keep each auxiliary webview's surface explicit. The pill gets exactly one
@@ -137,7 +135,6 @@ pub fn run() {
     tauri::Builder::default()
         // popo's runtime state (current recording session, future flags).
         .manage(state)
-        .manage(TestRecordingState::default())
         // Closing the main window (Alt+F4, the taskbar's Close window)
         // hides it, like its own X button. Destroying it would stop
         // settings reaching the engine and History saving, and leave the
@@ -251,8 +248,6 @@ pub fn run() {
                 crate::commands::recovery::cmd_list_recoveries,
                 crate::commands::recovery::cmd_recover_recording,
                 crate::commands::recovery::cmd_discard_recovery,
-                test_cmds::cmd_test_dictate_start,
-                test_cmds::cmd_test_dictate_stop,
                 system_cmds::cmd_launch_uninstaller,
                 system_cmds::cmd_open_mic_settings,
                 system_cmds::cmd_open_updates,

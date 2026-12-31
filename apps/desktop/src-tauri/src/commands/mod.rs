@@ -15,4 +15,3 @@ pub mod sessions;
 pub mod settings;
 pub mod switcher;
 pub mod system;
-pub mod test;

@@ -30,9 +30,8 @@
   --bg-surface: #131313;
   --bg-elevated: #1a1a1a;
   --bg-high: #222222;
-  /* --bg-void and --bg-base over the window's acrylic. */
-  --glass-void: rgb(8 8 8 / 0.45);
-  --glass-base: rgb(13 13 13 / 0.7);
+  /* The frame's tint over the window's acrylic. The page panel is solid. */
+  --glass-void: rgb(8 8 8 / 0.62);
 
   /* ── Text ───────────────────────────────────────────── */
   /*
@@ -244,7 +243,7 @@ body,
  * canvas for History / Modes / Test / Stats / Settings.
  */
 /* The window has Windows' acrylic behind it, so the page stays see-through
-   and the two shell surfaces tint it. */
+   and only the frame around the page panel lets it through. */
 html[data-window="main"],
 html[data-window="main"] body,
 html[data-window="main"] #root {
@@ -439,8 +438,20 @@ a:focus-visible {
  * Space), never on a disabled or busy one. The 150ms ease-out lives in
  * the Button's own transition. Opt out with <Button static>.
  */
-[data-popo-press]:not(:disabled):not([aria-disabled="true"]):active {
+[data-popo-press]:not(:disabled):not([aria-disabled="true"]):active,
+html[data-window="main"]
+  button:not(:disabled):not([aria-disabled="true"]):not([role="option"]):not([role="menuitem"]):not([data-popo-static]):active {
   scale: 0.96;
+}
+
+/* Large surfaces move less, or the press reads as a jump. */
+html[data-window="main"] button[data-popo-press="soft"]:not(:disabled):active {
+  scale: 0.99;
+}
+
+/* Buttons with their own inline transition still press, just without easing. */
+html[data-window="main"] button {
+  transition: scale 150ms ease-out;
 }
 
 /*

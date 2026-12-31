@@ -70,7 +70,7 @@ const STEPS: { id: StepId; label: string }[] = [
 ];
 
 /** Same as the main window's sidebar (Sidebar.tsx). */
-const RAIL_WIDTH = 64;
+const RAIL_WIDTH = 56;
 /** Width of the step column; centred in the panel on large windows. */
 const COLUMN_WIDTH = 600;
 const PANEL_INLINE = 48;

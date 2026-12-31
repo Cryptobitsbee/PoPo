@@ -152,6 +152,7 @@ export default function ModeCard({
           type="button"
           title={mode.name}
           aria-label={`Edit ${mode.name}`}
+          data-popo-static=""
           dir="auto"
           style={{
             display: "block",

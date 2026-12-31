@@ -301,7 +301,7 @@ fn first_words(text: &str, n: usize) -> String {
 /// `Relay`, as a dictation would, and reports the segments, how long
 /// release took, and the words on each side of every seam.
 /// `POPO_PROBE_OFFLINE=1`: runs `transcribe_recording` instead (the
-/// recovery and Test page path).
+/// recovery path).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "calls the paid Vertex AI Live API; see the header of gcp/probe.rs"]
 async fn relay_probe() {

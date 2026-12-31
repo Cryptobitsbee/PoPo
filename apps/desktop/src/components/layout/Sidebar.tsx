@@ -1,7 +1,6 @@
 import {
   Clock,
   Stack,
-  Microphone,
   ChartBar,
   Gear,
   TextAa,
@@ -11,10 +10,10 @@ import NavItem from "./NavItem";
 import PopoMark from "./PopoMark";
 
 /**
- * Sidebar — the 64px icon rail per brief §3 Sidebar.
+ * Sidebar — the 56px icon rail per brief §3 Sidebar.
  *
- *   Width 64px · bg --bg-void
- *   Top group (vertically centered): History / Modes / Test / Stats
+ *   Width 56px · no background of its own (the window frame shows)
+ *   Top group (vertically centered): History / Modes / Snippets / Dictionary / Stats
  *   Bottom group (pinned bottom):    Settings
  *   Top glyph 16px PopoMark · bottom version string "v0.2" GeistPixelGrid 9px
  *
@@ -32,7 +31,7 @@ export default function Sidebar() {
     <aside
       style={{
         position: "relative", // for drag-region child absolute positioning
-        width: 64,
+        width: 56,
         flexShrink: 0,
         height: "100%",
         display: "flex",
@@ -79,7 +78,6 @@ export default function Sidebar() {
         <NavItem to="/modes" label="Modes" icon={Stack} />
         <NavItem to="/snippets" label="Snippets" icon={TextAa} />
         <NavItem to="/dictionary" label="Dictionary" icon={BookOpenText} />
-        <NavItem to="/test" label="Test" icon={Microphone} />
         <NavItem to="/stats" label="Stats" icon={ChartBar} />
       </nav>
 

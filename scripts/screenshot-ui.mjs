@@ -212,6 +212,9 @@ listeners.push((msg) => {
 
 try {
   await send("Page.enable");
+  // The app window has no background of its own (acrylic on Windows), so
+  // stand in for the dark backdrop.
+  await send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 16, g: 16, b: 18, a: 1 } });
   await send("Runtime.enable");
   await applyViewport();
   // Same media the app sees in WebView2 unless a step overrides it.

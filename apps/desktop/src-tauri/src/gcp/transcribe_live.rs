@@ -98,7 +98,7 @@ pub fn live_finish_timeout(audio_ms: u64) -> Duration {
 }
 
 /// How long to wait for a turn whose audio was sent in one burst
-/// (recovery, the Test page, a relay segment being retried).
+/// (recovery, a relay segment being retried).
 ///
 /// The server may process a burst no faster than real time, so the
 /// allowance covers the whole audio length plus setup slack. Like

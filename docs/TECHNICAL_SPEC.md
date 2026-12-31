@@ -69,7 +69,7 @@ Mandated by the brief. Noteworthy implementation constraints:
 
 - `/pill` — `PillPage.tsx`, rendered in the pill webview, listens to
   `pill:state:*` and `pill:waveform` events.
-- `/` (and nested `/history`, `/modes`, `/test`, `/stats`, `/settings`,
+- `/` (and nested `/history`, `/modes`, `/stats`, `/settings`,
   `/account`) — rendered in the main webview.
 
 Tauri's `url` field per window picks the right entry: `"/"` or `"/pill"`.

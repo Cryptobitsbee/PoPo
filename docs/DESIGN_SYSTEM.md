@@ -194,7 +194,6 @@ uses a DotMatrix component.
 Placements:
 - Pill processing state (centered inside the pill)
 - History empty state (centered with "No sessions yet" below)
-- Test page output empty/loading state
 - Stats page week heatmap cells
 - Any network-fetching panel before data arrives
 
@@ -406,8 +405,8 @@ Drag region: the top 40px of both sidebar and content area carry the
 - Top: 24px from window top, popo glyph (16px wide, 3-bar SVG,
   `--text-ghost`).
 - Nav items:
-  - Zone: 44×44px; icon 18px Phosphor bold, fill when active
-  - Active: bg `--bg-elevated`, radius `--radius-button`, icon `--text-primary`
+  - Zone: 44×40px hit area, 36×36px highlight; icon 18px Phosphor bold, fill when active
+  - Active: white 8% wash, a 3×16px `--text-secondary` bar on the left that slides between items, icon `--text-primary`
   - Inactive: icon `--text-secondary`
   - Hover (inactive): icon `--text-secondary` (120ms ease)
 - Tooltip on hover: 8px gap right of icon; bg `--bg-elevated`, border
@@ -512,7 +511,6 @@ Shared by main window (for Test page):
 
 ### Test surface
 
-- `TestPage` — two-column grid, `gap --sp-8`.
 - `TestInput` — mic selector, mode selector, "Hold to Dictate" button
   (80px tall, embeds `WaveformCanvas` on hold).
 - `TestOutput` — bg `--bg-surface`, border `--border-subtle`, radius

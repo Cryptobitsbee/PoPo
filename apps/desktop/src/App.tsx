@@ -7,7 +7,6 @@ import HistoryPage from "./pages/HistoryPage";
 import ModesPage from "./pages/ModesPage";
 import SnippetsPage from "./pages/SnippetsPage";
 import DictionaryPage from "./pages/DictionaryPage";
-import TestPage from "./pages/TestPage";
 import StatsPage from "./pages/StatsPage";
 import SettingsPage from "./pages/SettingsPage";
 
@@ -49,7 +48,6 @@ export default function App() {
           <Route path="/modes" element={<ModesPage />} />
           <Route path="/snippets" element={<SnippetsPage />} />
           <Route path="/dictionary" element={<DictionaryPage />} />
-          <Route path="/test" element={<TestPage />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>

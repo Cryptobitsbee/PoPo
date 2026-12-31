@@ -23,6 +23,7 @@ export default function NewModeCard({ onClick }: NewModeCardProps) {
     <button
       type="button"
       onClick={onClick}
+      data-popo-press="soft"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       aria-label="New mode"
