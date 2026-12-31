@@ -1,0 +1,221 @@
+<!doctype html>
+<!--
+  Marketing scenes, v3: one dark surface, one short headline and one focal
+  object per image, with a lot of air around it. Rendered by build.mjs at
+  1920x1080 CSS pixels:
+
+    scenes-v3.html?scene=cover
+
+  ui/*.png are real app captures, logos/*.svg real app logos, and
+  mark-light.svg / mark.png the patch mark (all prepared by build.mjs).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>PoPo marketing scene v3</title>
+<style>
+  @font-face { font-family: "Geist Pixel Square"; src: url("fonts/GeistPixel-Square.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Regular.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Medium.woff2") format("woff2"); font-weight: 500; }
+
+  :root {
+    --pixel: "Geist Pixel Square", ui-monospace, monospace;
+    --sans: "Geist", "Nirmala UI", "Yu Gothic UI", "Malgun Gothic", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+    --ink: #edebe6;
+    --ink-2: #928f86;
+    --ink-3: #55534d;
+    --line: rgba(237, 235, 230, 0.09);
+    --fill: rgba(237, 235, 230, 0.035);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body { -webkit-font-smoothing: antialiased; color: var(--ink); }
+
+  /* A single soft light from above; nothing else on the backdrop. */
+  .canvas {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background:
+      radial-gradient(1300px 760px at 50% -18%, rgba(237, 235, 230, 0.085), transparent 70%),
+      #0e0e0f;
+  }
+  .abs { position: absolute; }
+  .brand { position: absolute; left: 88px; top: 72px; display: flex; align-items: center; gap: 16px; font: 500 30px/1 var(--pixel); color: var(--ink-2); }
+  .brand img { width: 34px; height: 34px; }
+
+  .head { position: absolute; left: 0; right: 0; top: 170px; text-align: center; }
+  h1 { margin: 0; font: 500 92px/1.08 var(--pixel); letter-spacing: -0.01em; }
+  .sub { margin: 26px 0 0; font: 400 32px/1.4 var(--sans); color: var(--ink-2); }
+
+  .panel { position: absolute; border-radius: 28px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--line); }
+
+  /* The recording pill, as the app draws it. */
+  .bars { display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    -webkit-mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent);
+    mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent); }
+  .bars span { display: block; flex-shrink: 0; background: currentColor; }
+  .pill { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 9999px; background: #050505; box-shadow: 0 0 0 1px rgba(237, 235, 230, 0.14), 0 30px 70px rgba(0, 0, 0, 0.55); }
+  .said { font: 400 36px/1.3 var(--sans); color: var(--ink-2); }
+  .spoken { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 36px; }
+
+  .big { font: 400 56px/1.35 var(--sans); }
+  .drop { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 3px; }
+  .caret { display: inline-block; width: 3px; height: 1.05em; background: currentColor; vertical-align: -0.18em; margin-left: 4px; }
+  .label { font: 500 24px/1 var(--pixel); color: var(--ink-2); }
+  .sel { background: rgba(237, 235, 230, 0.2); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 2px 4px; }
+  .row { display: grid; grid-template-columns: 330px 1fr; align-items: center; height: 128px; border-top: 1px solid var(--line); }
+  .row:last-child { border-bottom: 1px solid var(--line); }
+  .tile { width: 132px; height: 132px; border-radius: 32px; display: flex; align-items: center; justify-content: center; }
+  .tile img { width: 60px; height: 60px; object-fit: contain; }
+</style>
+</head>
+<body>
+<div class="canvas" id="canvas"></div>
+<script>
+  const scene = new URLSearchParams(location.search).get("scene") || "cover";
+
+  const LEVELS = [0.34, 0.7, 0.46, 0.9, 0.62, 0.82, 0.4, 1, 0.86, 0.52, 0.96, 0.58, 0.76, 0.36, 0.66, 0.3];
+  /** The 16-bar pill at `height` px (the app's is 132x40). */
+  function pill(height) {
+    const k = height / 40;
+    const spans = LEVELS.map((v, i) => {
+      const d = (i - 7.5) / 7.5;
+      const h = 3 + (1 - 0.35 * d * d) * v * 23;
+      return `<span style="width:${3 * k}px;height:${h * k}px;border-radius:${1.5 * k}px"></span>`;
+    }).join("");
+    return `<span class="pill" style="width:${132 * k}px;height:${height}px"><span class="bars" style="gap:${3 * k}px;height:${26 * k}px">${spans}</span></span>`;
+  }
+
+  const brand = `<div class="brand"><img src="mark-light.svg" alt=""><span>PoPo</span></div>`;
+  const head = (h1, sub) => `${brand}<div class="head"><h1>${h1}</h1><p class="sub">${sub}</p></div>`;
+  const spoken = (top, text, size = 84) => `<div class="spoken" style="top:${top}px">${pill(size)}<span class="said">&ldquo;${text}&rdquo;</span></div>`;
+
+  const scenes = {
+    cover: () => `
+      <img class="abs" src="mark.png" alt="" style="left:840px;top:96px;width:240px;height:240px">
+      <div class="head" style="top:388px">
+        <h1 style="font-size:132px">Hold. Talk. Let go.</h1>
+        <p class="sub" style="font-size:36px;margin-top:34px">Voice typing for Windows. Free and open source.</p>
+      </div>
+      <div class="spoken" style="top:756px">${pill(104)}</div>
+      <div class="spoken" style="top:902px;font:400 34px var(--sans)">Can we move the review to Friday?<span class="caret" style="margin-left:-30px"></span></div>
+    `,
+
+    anywhere: () => `
+      ${head("Types into any app", "Anywhere you can paste text, your words appear.")}
+      <div class="spoken" style="top:520px">${pill(96)}</div>
+      <div class="abs" style="left:0;right:0;top:744px;display:flex;justify-content:center;gap:36px">
+        ${["outlook", "slack", "teams", "word", "vscode", "notion", "chrome"].map((n) =>
+          `<div class="panel tile" style="position:static"><img src="logos/${n}.svg" alt=""></div>`).join("")}
+      </div>
+    `,
+
+    cleanup: () => `
+      ${head("Say it messy. Send it clean.", "Filler words go. Corrections are applied.")}
+      <div class="abs big" style="left:260px;right:260px;top:506px;text-align:center;color:var(--ink-2)">
+        <span class="drop">um so</span> can we move the design review to
+        <span class="drop">thursday, sorry,</span> friday <span class="drop">and uh</span> I'll send the deck before then
+      </div>
+      <div class="panel big" style="left:260px;width:1400px;top:770px;padding:52px 70px;text-align:center">
+        Can we move the design review to Friday? I'll send the deck before then.<span class="caret"></span>
+      </div>
+    `,
+
+    edit: () => `
+      ${head("Select. Speak. Rewritten.", "Select text in any app, hold the same keys and say what to change.")}
+      <div class="panel" style="left:150px;top:490px;width:740px;height:420px;padding:46px 54px">
+        <div class="label">Selected</div>
+        <div style="margin-top:38px;font:400 36px/1.8 var(--sans)"><span class="sel">we need to test the login, fix the crash on upload and then send the build to qa before friday</span></div>
+      </div>
+      <div class="panel" style="left:1030px;top:490px;width:740px;height:420px;padding:46px 54px">
+        <div class="label">After</div>
+        <div style="margin-top:38px;font:400 36px/1.95 var(--sans)">
+          <div>1. Test the login</div>
+          <div>2. Fix the crash on upload</div>
+          <div>3. Send the build to QA before Friday</div>
+        </div>
+      </div>
+      <div class="spoken" style="top:958px">${pill(64)}<span class="said" style="font-size:30px">&ldquo;make this a numbered list&rdquo;</span></div>
+    `,
+
+    modes: () => `
+      ${head("One voice, the right tone", "Pick a mode, or let each app choose its own.")}
+      ${spoken(466, "tell the team the build passed and we ship at five", 72)}
+      <div class="abs" style="left:330px;width:1260px;top:600px">
+        ${[
+          ["slack", "Casual", `<span style="font:400 40px var(--sans)">Build passed, we ship at 5!</span>`],
+          ["word", "Professional", `<span style="font:400 40px var(--sans)">The build has passed. We will ship at 5 PM.</span>`],
+          ["vscode", "Code", `<span style="font:400 34px var(--mono)">// Build passed. Ship at 5 PM.</span>`],
+        ].map(([logo, mode, text]) => `
+          <div class="row">
+            <div style="display:flex;align-items:center;gap:24px"><img src="logos/${logo}.svg" alt="" style="width:40px;height:40px;object-fit:contain"><span class="label" style="font-size:30px">${mode}</span></div>
+            <div>${text}</div>
+          </div>`).join("")}
+      </div>
+    `,
+
+    languages: () => `
+      ${brand}
+      <div class="abs" style="left:0;right:0;top:214px;text-align:center;font:500 380px/1 var(--pixel);letter-spacing:-0.03em">85+</div>
+      <div class="head" style="top:640px">
+        <h1 style="font-size:76px">Languages, auto-detected</h1>
+        <p class="sub">Switch mid-sentence. PoPo keeps up.</p>
+      </div>
+      <div class="abs" style="left:0;right:0;top:900px;display:flex;justify-content:center;gap:58px;font:400 38px var(--sans);color:var(--ink-2)">
+        ${["English", "हिन्दी", "తెలుగు", "Español", "Français", "Deutsch", "日本語", "한국어", "中文"].map((l) => `<span>${l}</span>`).join("")}
+      </div>
+    `,
+
+    snippets: () => `
+      ${head("Say less. Type more.", "A short phrase of your own pastes the whole thing.")}
+      ${spoken(520, "my address", 96)}
+      <div class="panel big" style="left:460px;width:1000px;top:712px;padding:56px 70px;text-align:center">
+        4th Floor, 12 Residency Road,<br>Bengaluru 560025<span class="caret"></span>
+      </div>
+    `,
+
+    history: () => `
+      ${head("Every word, searchable.", "Your dictations, with the app each one went to.")}
+      <div class="abs" style="left:310px;top:470px;width:1300px;height:818px;border-radius:24px;overflow:hidden;box-shadow:0 0 0 1px rgba(237,235,230,.14),0 50px 120px rgba(0,0,0,.6)">
+        <img src="ui/history.png" alt="" style="width:100%;display:block">
+      </div>
+    `,
+
+    yours: () => `
+      ${head("Yours. And free.", "Open source, with no account and no subscription.")}
+      <div class="panel" style="left:270px;top:500px;width:660px;height:470px;padding:56px 64px">
+        <div class="label">Your data</div>
+        <div style="margin-top:58px;font:500 92px/1.14 var(--pixel)">Stays on<br>your PC</div>
+        <div style="margin-top:38px;font:400 28px/1.45 var(--sans);color:var(--ink-2)">History and recordings are never synced.</div>
+      </div>
+      <div class="panel" style="left:990px;top:500px;width:660px;height:470px;padding:56px 64px">
+        <div class="label">Speech, billed by Google</div>
+        <div style="margin-top:56px;font:500 150px/1.1 var(--pixel)">$0.009</div>
+        <div style="margin-top:58px;font:400 28px/1.45 var(--sans);color:var(--ink-2)">A minute, in your own Google Cloud project.</div>
+      </div>
+      <div class="abs" style="left:0;right:0;top:1010px;text-align:center;font:400 24px var(--sans);color:var(--ink-2)">Your voice goes to your Google Cloud project to be transcribed.</div>
+    `,
+
+    social: () => `
+      <img class="abs" src="mark.png" alt="" style="left:560px;top:74px;width:160px;height:160px">
+      <div class="abs" style="left:0;width:1280px;top:290px;text-align:center;font:500 88px/1 var(--pixel);letter-spacing:-0.02em">Hold. Talk. Let go.</div>
+      <div class="abs" style="left:0;width:1280px;top:420px;text-align:center;font:400 28px var(--sans);color:var(--ink-2)">PoPo. Voice typing for Windows, free and open source.</div>
+      <div class="abs" style="left:0;width:1280px;top:512px;display:flex;justify-content:center">${pill(64)}</div>
+    `,
+  };
+
+  const canvas = document.getElementById("canvas");
+  if (scene === "social") {
+    for (const el of [document.documentElement, document.body, canvas]) {
+      el.style.width = "1280px";
+      el.style.height = "640px";
+    }
+  }
+  canvas.innerHTML = scenes[scene]();
+  document.title = `scene ${scene}`;
+</script>
+</body>
+</html>

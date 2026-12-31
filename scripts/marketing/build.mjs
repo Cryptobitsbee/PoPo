@@ -2,7 +2,7 @@
 // Builds the marketing images in docs/assets/marketing/.
 //
 //   pnpm --filter desktop build             (captures use the real UI)
-//   node scripts/marketing/build.mjs [--skip-capture] [--set v1|v2]
+//   node scripts/marketing/build.mjs [--skip-capture] [--set v1|v2|v3]
 //
 // 1. Captures app screens with demo data (capture.json + demo-app.js)
 //    into scripts/marketing/.cache/site/ui/ at 3x.
@@ -15,8 +15,10 @@
 //    store/   3840x2160, headline and visual in the image
 //    github/  the same images at 1920x1080
 //    social-preview.png  1280x640, for the GitHub repo settings
+// v3 (scenes-v3.html) -> docs/assets/marketing/v3/
+//    the same layout as v2, a quieter all-dark design
 //
-// Without --set, both sets are built.
+// Without --set, every set is built.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -62,7 +64,7 @@ function geistSansDir() {
 
 // ── Site folder: scene pages, fonts, logo, captures ─────────────────
 mkdirSync(join(site, "fonts"), { recursive: true });
-for (const page of ["scenes.html", "scenes-v2.html"]) {
+for (const page of ["scenes.html", "scenes-v2.html", "scenes-v3.html"]) {
   copyFileSync(join(here, page), join(site, page));
 }
 copyFileSync(
@@ -239,10 +241,36 @@ const sets = {
     );
     run([join(cache, "v2-social-steps.json"), "--root", site, "--out", join(marketing, "v2"), "--scale", "1"]);
   },
+  v3() {
+    const scenes = [
+      "cover",
+      "anywhere",
+      "cleanup",
+      "edit",
+      "modes",
+      "languages",
+      "snippets",
+      "history",
+      "yours",
+    ];
+    const shots = scenes.map((s, i) => ({ path: `/scenes-v3.html?scene=${s}`, shot: `${number(i)}-${s}` }));
+    render("v3-store", shots, join(marketing, "v3", "store"), 2);
+    render("v3-github", shots, join(marketing, "v3", "github"), 1);
+    writeFileSync(
+      join(cache, "v3-social-steps.json"),
+      JSON.stringify([
+        { viewport: [1280, 640] },
+        { goto: "/scenes-v3.html?scene=social" },
+        { wait: 500 },
+        { shot: "social-preview" },
+      ]),
+    );
+    run([join(cache, "v3-social-steps.json"), "--root", site, "--out", join(marketing, "v3"), "--scale", "1"]);
+  },
 };
 
 if (setArg && !sets[setArg]) {
-  console.error(`Unknown set "${setArg}". Use v1 or v2.`);
+  console.error(`Unknown set "${setArg}". Use v1, v2 or v3.`);
   process.exit(2);
 }
 for (const [name, build] of Object.entries(sets)) {
