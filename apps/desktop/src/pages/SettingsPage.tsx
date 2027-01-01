@@ -175,7 +175,7 @@ export default function SettingsPage() {
       // approved .json/.txt extension and performs the write itself.
       const payload = {
         exportedAt: new Date().toISOString(),
-        appVersion: "0.2.1",
+        appVersion: "0.3.0",
         sessionCount: sessions.length,
         sessions: sessions.map((s) => ({
           id: s.id,

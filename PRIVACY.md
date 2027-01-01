@@ -1,6 +1,6 @@
 # PoPo privacy notice
 
-_Last updated: December 26, 2026_
+_Last updated: January 1, 2027_
 
 This notice describes the current PoPo desktop application's technical behavior. It is intended to provide a clear global privacy baseline; it is not legal advice and does not claim that PoPo or a distributor complies with every law in every jurisdiction.
 

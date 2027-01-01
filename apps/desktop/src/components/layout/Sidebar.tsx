@@ -15,7 +15,7 @@ import PopoMark from "./PopoMark";
  *   Width 56px · no background of its own (the window frame shows)
  *   Top group (vertically centered): History / Modes / Snippets / Dictionary / Stats
  *   Bottom group (pinned bottom):    Settings
- *   Top glyph 16px PopoMark · bottom version string "v0.2" GeistPixelGrid 9px
+ *   Top glyph 16px PopoMark · bottom version string "v0.3" GeistPixelGrid 9px
  *
  * The content panel beside it draws the dividing hairline and rounded
  * corner (see AppShell); the sidebar itself has no border.
@@ -24,7 +24,7 @@ import PopoMark from "./PopoMark";
  * it are regular clickable children.
  */
 
-const APP_VERSION = "v0.2";
+const APP_VERSION = "v0.3";
 
 export default function Sidebar() {
   return (

@@ -27,21 +27,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use windows::core::{w, Result, HSTRING, PCWSTR};
+use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, BOOL, COLORREF, ERROR_ALREADY_EXISTS, HANDLE, HINSTANCE, HWND,
     LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
-use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
     D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Factory, ID2D1HwndRenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE,
+    D2D1CreateFactory, ID2D1Factory, ID2D1HwndRenderTarget, ID2D1PathGeometry,
+    ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
+    D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE, D2D1_QUADRATIC_BEZIER_SEGMENT,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_QUADRATIC_BEZIER_SEGMENT, D2D1_ROUNDED_RECT, ID2D1PathGeometry,
+    D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
@@ -1119,11 +1120,12 @@ impl App {
             M32: top + size / 2.0 - 50.0 * scale,
         });
 
-        let rounded = |left: f32, top: f32, right: f32, bottom: f32, radius: f32| D2D1_ROUNDED_RECT {
-            rect: rect(left, top, right, bottom),
-            radiusX: radius,
-            radiusY: radius,
-        };
+        let rounded =
+            |left: f32, top: f32, right: f32, bottom: f32, radius: f32| D2D1_ROUNDED_RECT {
+                rect: rect(left, top, right, bottom),
+                radiusX: radius,
+                radiusY: radius,
+            };
         brush.SetColor(&color(INK, appear));
         target.FillGeometry(&self.mark, brush, None);
         // The eyes are the window's colour over the body.
@@ -1598,7 +1600,14 @@ unsafe fn mark_geometry(factory: &ID2D1Factory) -> Result<ID2D1PathGeometry> {
     curve(6.0, 8.0, 34.0, 8.0);
     sink.AddLine(point(66.0, 8.0));
     curve(94.0, 8.0, 94.0, 36.0);
-    for (x, y) in [(94.0, 48.0), (66.0, 48.0), (66.0, 65.0), (48.0, 65.0), (48.0, 92.0), (34.0, 92.0)] {
+    for (x, y) in [
+        (94.0, 48.0),
+        (66.0, 48.0),
+        (66.0, 65.0),
+        (48.0, 65.0),
+        (48.0, 92.0),
+        (34.0, 92.0),
+    ] {
         sink.AddLine(point(x, y));
     }
     curve(6.0, 92.0, 6.0, 64.0);
