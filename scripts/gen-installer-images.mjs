@@ -27,7 +27,6 @@ import sharp from "sharp";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { iconShapes, readMark } from "./gen-icons.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(
@@ -36,15 +35,16 @@ const OUT_DIR = path.resolve(
 );
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-// ─── The app icon (scripts/gen-icons.mjs) ───────────────────────────
+// ─── The app icon ──────────────────────────────────────────────────
 //
-// The same tile and mark as popo.exe and PoPo Setup, so the installer
-// pages match the icon the user just double-clicked.
+// The same silver mark as popo.exe and PoPo Setup (scripts/gen-icons.mjs).
 
-const mark = readMark();
+const mark = fs
+  .readFileSync(path.resolve(__dirname, "../apps/desktop/brand/patch-02/patch-mark.png"))
+  .toString("base64");
 
-function popoIconMarkup(x, y, size, id) {
-  return `<g transform="translate(${x}, ${y})">${iconShapes(mark, size, id)}</g>`;
+function popoIconMarkup(x, y, size) {
+  return `<image x="${x}" y="${y}" width="${size}" height="${size}" href="data:image/png;base64,${mark}"/>`;
 }
 
 // ─── header SVG — 150×57px ─────────────────────────────────────────────
@@ -53,7 +53,7 @@ const headerSvg = `<svg width="150" height="57" xmlns="http://www.w3.org/2000/sv
   <rect width="150" height="57" fill="#0D0D0D"/>
 
   <!-- PopoIcon at 40×40, vertically centred (y = 8 → 48) -->
-  ${popoIconMarkup(10, 8, 40, "header")}
+  ${popoIconMarkup(10, 8, 40)}
 
   <!-- "popo" wordmark -->
   <text x="60" y="35" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="600" fill="#EDEBE6" letter-spacing="1">PoPo</text>
@@ -82,7 +82,7 @@ const sidebarSvg = `<svg width="164" height="314" xmlns="http://www.w3.org/2000/
   <rect width="164" height="314" fill="url(#glow)"/>
 
   <!-- PopoIcon hero at 72×72, centred horizontally at x = (164-72)/2 = 46 -->
-  ${popoIconMarkup(46, 54, 72, "sidebar")}
+  ${popoIconMarkup(46, 54, 72)}
 
   <!-- "popo" wordmark -->
   <text x="82" y="170" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="600" fill="#EDEBE6" text-anchor="middle" letter-spacing="2">PoPo</text>

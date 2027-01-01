@@ -1,14 +1,14 @@
 // ui.rs — the Setup window.
 //
 // One small borderless window in PoPo's dark palette: the PoPo mark
-// drawn from its grid cells (logo.rs), a status line and a thin progress
+// drawn as vectors, a status line and a thin progress
 // bar, like the setup windows of current desktop apps. Drawn with
 // Direct2D and DirectWrite, so it is sharp at any DPI, and it keeps
 // Windows' rounded corners and shadow.
 //
 // Motion, all of it tied to state:
-//   - the mark assembles cell by cell when the window opens;
-//   - while installing, a light band sweeps across the echo cells;
+//   - the mark settles into place when the window opens;
+//   - while installing, its small square blinks like a typing cursor;
 //   - the bar eases toward an estimate (silent NSIS reports no progress)
 //     and fills when the installer exits.
 // With "Animation effects" off in Windows, the mark is static and the
@@ -31,15 +31,17 @@ use windows::Win32::Foundation::{
     CloseHandle, GetLastError, BOOL, COLORREF, ERROR_ALREADY_EXISTS, HANDLE, HINSTANCE, HWND,
     LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
+use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
+    D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+    D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Factory, ID2D1HwndRenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
     D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
     D2D1_FEATURE_LEVEL_DEFAULT, D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_ROUNDED_RECT,
+    D2D1_QUADRATIC_BEZIER_SEGMENT, D2D1_ROUNDED_RECT, ID2D1PathGeometry,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
@@ -86,19 +88,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::install::{self, Failure};
-use crate::logo;
 use crate::uninstall;
 
 // ── Layout (device-independent pixels) ──────────────────────────────
 const WIDTH: f32 = 440.0;
 const HEIGHT: f32 = 320.0;
-/// Cell pitch of the mark: larger in Setup, smaller in Uninstall, where
-/// the question and the choice need the room.
-const CELL: f32 = 5.0;
-const UNINSTALL_CELL: f32 = 3.4;
+/// Side of the mark: larger in Setup, smaller in Uninstall, where the
+/// question and the choice need the room.
+const MARK: f32 = 92.0;
+const UNINSTALL_MARK: f32 = 68.0;
 const STATUS_TOP: f32 = 212.0;
 /// Centres the mark in the space above the status line.
-const LOGO_TOP: f32 = (STATUS_TOP - 24.0 - logo::ROWS as f32 * CELL) / 2.0 + 12.0;
+const LOGO_TOP: f32 = (STATUS_TOP - 24.0 - MARK) / 2.0 + 12.0;
 /// Uninstall: the mark above the question (and a failure), and its place
 /// while removing, where it sits like Setup's, centred above the status.
 /// It glides between the two when the phase changes.
@@ -127,15 +128,11 @@ const BUTTON_FILL: (u8, u8, u8) = (0x22, 0x22, 0x22); // --bg-high
 const BUTTON_EDGE: (u8, u8, u8) = (0x3d, 0x3a, 0x36); // --border-strong
 const BUTTON_EDGE_HOVER: (u8, u8, u8) = (0x62, 0x60, 0x5a); // --border-control
 const WINDOW_EDGE: COLORREF = COLORREF(0x0027_2a2c); // --border-default as 0x00BBGGRR
-/// Opacity of the echo cells, as in the logo artwork.
-const ECHO_ALPHA: f32 = 0.31;
 
 // ── Timing ──────────────────────────────────────────────────────────
-const CELL_STAGGER: f32 = 0.012; // seconds per diagonal step
-const CELL_DURATION: f32 = 0.32;
-const ECHO_DELAY: f32 = 0.12;
+const INTRO_FADE: f32 = 0.45; // seconds for the mark to settle
 const INTRO_TOTAL: f32 = 1.0;
-const WAVE_PERIOD: f32 = 1.7;
+const BLINK_PERIOD: f32 = 1.1;
 const FILL_DURATION: f32 = 0.35;
 const HOLD_AFTER_FRESH: f32 = 0.9;
 const HOLD_AFTER_UPDATE: f32 = 2.2;
@@ -213,6 +210,8 @@ struct Fonts {
 struct App {
     hwnd: HWND,
     factory: ID2D1Factory,
+    /// The mark's body, built once.
+    mark: ID2D1PathGeometry,
     fonts: Fonts,
     target: Option<ID2D1HwndRenderTarget>,
     brush: Option<ID2D1SolidColorBrush>,
@@ -422,6 +421,7 @@ pub fn run(mode: Mode, demo: Option<Demo>) -> Result<()> {
         };
         let app = App {
             hwnd,
+            mark: mark_geometry(&factory)?,
             factory,
             fonts,
             target: None,
@@ -1088,82 +1088,68 @@ impl App {
         Ok(())
     }
 
+    /// The patch mark, as in apps/desktop/brand/patch-02/patch-sidebar.svg:
+    /// drawn in its 100-unit box, then scaled into place.
     unsafe fn draw_logo(
         &self,
         target: &ID2D1HwndRenderTarget,
         brush: &ID2D1SolidColorBrush,
         t: f32,
     ) {
-        let (cell, top) = match self.mode {
-            Mode::Install => (CELL, LOGO_TOP),
-            Mode::Uninstall => (UNINSTALL_CELL, self.logo_top),
+        let (size, top) = match self.mode {
+            Mode::Install => (MARK, LOGO_TOP),
+            Mode::Uninstall => (UNINSTALL_MARK, self.logo_top),
         };
-        let width = logo::COLUMNS as f32 * cell;
-        let left = (WIDTH - width) / 2.0;
-        let offset = logo::ECHO_OFFSET as f32;
         let animate = !self.reduce_motion;
-
-        // The light band only means "working", so it runs only while
-        // installing and fades out over the fill when the install ends.
-        let wave_strength = match &self.phase {
-            Phase::Installing { .. } if animate => ((t - INTRO_TOTAL) / 0.4).clamp(0.0, 1.0),
-            Phase::Finishing { since, .. } if animate => {
-                1.0 - (since.elapsed().as_secs_f32() / FILL_DURATION).clamp(0.0, 1.0)
-            }
-            _ => 0.0,
+        let appear = if animate {
+            ease_out_quart(t / INTRO_FADE)
+        } else {
+            1.0
         };
-
-        // Echo layer first: the squares are drawn over it.
-        for &(c, r) in logo::SQUARES.iter() {
-            let (c, r) = (c as f32, r as f32);
-            let appear = if animate {
-                ease_out_quart((t - ECHO_DELAY - (c + r) * CELL_STAGGER) / CELL_DURATION)
-            } else {
-                1.0
-            };
-            if appear <= 0.0 {
-                continue;
-            }
-            let phase = (c + r) / 32.0 - t / WAVE_PERIOD;
-            let band = (0.5 + 0.5 * (phase * std::f32::consts::TAU).cos()).powi(8);
-            let alpha = (ECHO_ALPHA + 0.42 * band * wave_strength) * appear;
-            let radius = cell * 0.47 * (0.5 + 0.5 * appear);
-            brush.SetColor(&color(INK, alpha));
-            target.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F {
-                        x: left + (c + offset + 0.5) * cell,
-                        y: top + (r + offset + 0.5) * cell,
-                    },
-                    radiusX: radius,
-                    radiusY: radius,
-                },
-                brush,
-            );
+        if appear <= 0.0 {
+            return;
         }
+        let scale = size / 100.0 * (0.92 + 0.08 * appear);
+        target.SetTransform(&Matrix3x2 {
+            M11: scale,
+            M12: 0.0,
+            M21: 0.0,
+            M22: scale,
+            M31: WIDTH / 2.0 - 50.0 * scale,
+            M32: top + size / 2.0 - 50.0 * scale,
+        });
 
-        for &(c, r) in logo::SQUARES.iter() {
-            let (c, r) = (c as f32, r as f32);
-            let appear = if animate {
-                ease_out_quart((t - (c + r) * CELL_STAGGER) / CELL_DURATION)
-            } else {
-                1.0
-            };
-            if appear <= 0.0 {
-                continue;
-            }
-            let half = cell * logo::SQUARE_SIZE * (0.5 + 0.5 * appear) / 2.0;
-            let (cx, cy) = (left + (c + 0.5) * cell, top + (r + 0.5) * cell);
-            brush.SetColor(&color(INK, appear));
-            target.FillRoundedRectangle(
-                &D2D1_ROUNDED_RECT {
-                    rect: rect(cx - half, cy - half, cx + half, cy + half),
-                    radiusX: cell * 0.08,
-                    radiusY: cell * 0.08,
-                },
-                brush,
-            );
-        }
+        let rounded = |left: f32, top: f32, right: f32, bottom: f32, radius: f32| D2D1_ROUNDED_RECT {
+            rect: rect(left, top, right, bottom),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        brush.SetColor(&color(INK, appear));
+        target.FillGeometry(&self.mark, brush, None);
+        // The eyes are the window's colour over the body.
+        brush.SetColor(&color(BG, 1.0));
+        target.FillRoundedRectangle(&rounded(23.0, 27.0, 35.0, 56.0, 6.0), brush);
+        target.FillRoundedRectangle(&rounded(46.0, 30.0, 58.0, 53.0, 6.0), brush);
+
+        // The detached square is the cursor: it blinks while PoPo installs.
+        let working = matches!(self.phase, Phase::Installing { .. }) && animate && t > INTRO_TOTAL;
+        let blink = if working {
+            let phase = (t - INTRO_TOTAL) / BLINK_PERIOD;
+            0.6 + 0.4 * (phase * std::f32::consts::TAU).cos()
+        } else {
+            1.0
+        };
+        brush.SetColor(&color(INK, appear * blink));
+        target.FillRoundedRectangle(&rounded(71.0, 70.0, 93.0, 92.0, 4.0), brush);
+
+        target.SetTransform(&Matrix3x2 {
+            M11: 1.0,
+            M12: 0.0,
+            M21: 0.0,
+            M22: 1.0,
+            M31: 0.0,
+            M32: 0.0,
+        });
     }
 
     unsafe fn draw_progress(
@@ -1595,6 +1581,30 @@ fn color(rgb: (u8, u8, u8), alpha: f32) -> D2D1_COLOR_F {
         b: rgb.2 as f32 / 255.0,
         a: alpha.clamp(0.0, 1.0),
     }
+}
+
+/// The body of the patch mark, without its eyes and square.
+unsafe fn mark_geometry(factory: &ID2D1Factory) -> Result<ID2D1PathGeometry> {
+    let point = |x: f32, y: f32| D2D_POINT_2F { x, y };
+    let geometry = factory.CreatePathGeometry()?;
+    let sink = geometry.Open()?;
+    let curve = |x1: f32, y1: f32, x2: f32, y2: f32| {
+        sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+            point1: point(x1, y1),
+            point2: point(x2, y2),
+        });
+    };
+    sink.BeginFigure(point(6.0, 36.0), D2D1_FIGURE_BEGIN_FILLED);
+    curve(6.0, 8.0, 34.0, 8.0);
+    sink.AddLine(point(66.0, 8.0));
+    curve(94.0, 8.0, 94.0, 36.0);
+    for (x, y) in [(94.0, 48.0), (66.0, 48.0), (66.0, 65.0), (48.0, 65.0), (48.0, 92.0), (34.0, 92.0)] {
+        sink.AddLine(point(x, y));
+    }
+    curve(6.0, 92.0, 6.0, 64.0);
+    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+    sink.Close()?;
+    Ok(geometry)
 }
 
 fn ease_out_quart(x: f32) -> f32 {
