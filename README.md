@@ -5,8 +5,10 @@
   <img src="docs/assets/readme/hero.svg" alt="PoPo, voice typing for Windows. Hold, talk, let go: 'Um, let's meet on Thursday, sorry, Friday at four' is typed as 'Let's meet on Friday at four.'" width="100%">
 </picture>
 
+<p>
 <a href="https://apps.microsoft.com/detail/9MVFK1RFMD2X"><img src="docs/assets/readme/button-store.svg" alt="Get it from Microsoft Store" height="44"></a>&nbsp;
 <a href="https://github.com/Cryptobitsbee/PoPo/releases/latest"><img src="docs/assets/readme/button-download.svg" alt="Download for Windows 10" height="44"></a>
+</p>
 
 Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, talk, and let go. Your words appear at the cursor, in any app.
 
