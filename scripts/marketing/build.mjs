@@ -5,7 +5,7 @@
 //   node scripts/marketing/build.mjs [--skip-capture] [--set v1|v2|v3]
 //
 // 1. Captures app screens with demo data (capture.json + demo-app.js)
-//    into scripts/marketing/.cache/site/ui/ at 3x.
+//    into scripts/marketing/.cache/site/ui/ at 3x (5x for v3 History).
 // 2. Renders the scene pages in headless Edge (scripts/screenshot-ui.mjs).
 //
 // v1 (scenes.html) -> docs/assets/marketing/
@@ -16,7 +16,7 @@
 //    github/  the same images at 1920x1080
 //    social-preview.png  1280x640, for the GitHub repo settings
 // v3 (scenes-v3.html) -> docs/assets/marketing/v3/
-//    the same layout as v2, a quieter all-dark design
+//    graphite and ivory campaign, plus overview.png for side-by-side review
 //
 // Without --set, every set is built.
 
@@ -107,6 +107,9 @@ for (const [name, url] of Object.entries(logos)) {
   console.log(`logo ${name}`);
 }
 
+const capture = JSON.parse(readFileSync(join(here, "capture.json"), "utf8"));
+const captureClassic = setArg !== "v3";
+const captureV3 = !setArg || setArg === "v3";
 if (!skipCapture) {
   // Real app icons for the History rows and the Apps filter. A small
   // init script draws each logo to a PNG, and demo-app.js attaches it to
@@ -155,7 +158,6 @@ if (!skipCapture) {
 `,
   );
 
-  const capture = JSON.parse(readFileSync(join(here, "capture.json"), "utf8"));
   const inits = capture
     .filter((s) => s.initScript)
     .map((s) => ({ initScript: resolve(here, s.initScript) }));
@@ -165,18 +167,27 @@ if (!skipCapture) {
     { initScript: iconsScript },
     ...rest,
   ];
-  const captureSteps = join(cache, "capture-steps.json");
-  writeFileSync(captureSteps, JSON.stringify(steps, null, 2));
-  // 3x so crops stay sharp when zoomed in the 2x Store renders.
-  run([captureSteps, "--out", join(site, "ui"), "--scale", "3"]);
+  function captureScreens(name, sequence, scale) {
+    const file = join(cache, `${name}-steps.json`);
+    writeFileSync(file, JSON.stringify(sequence, null, 2));
+    run([file, "--out", join(site, "ui"), "--scale", String(scale)]);
+  }
+  if (captureClassic) captureScreens("capture", steps, 3);
+  if (captureV3) {
+    // The magnified search control is 2.5x at CSS size, so 5x at Store size.
+    // Capture only this window; keep the other sets' viewport and cache intact.
+    const search = steps.findIndex(step => step.shot === "history-search");
+    if (search < 0) throw new Error("Expected a history-search step in capture.json");
+    const history = steps.slice(0, search).filter(step => !step.shot)
+      .map(step => step.viewport ? { viewport: [1040, 660] } : step);
+    captureScreens("capture-v3", [...history, { shot: "history-v3" }], 5);
+  }
 } else {
   // Every capture, not just the first: an interrupted run leaves the
   // later ones missing, and rendering from them gives broken images.
-  const capture = JSON.parse(readFileSync(join(here, "capture.json"), "utf8"));
-  const missing = capture
-    .filter((s) => s.shot)
-    .map((s) => s.shot)
-    .filter((shot) => !existsSync(join(site, "ui", `${shot}.png`)));
+  const required = captureClassic ? capture.filter(s => s.shot).map(s => s.shot) : [];
+  if (captureV3) required.push("history-v3");
+  const missing = required.filter(shot => !existsSync(join(site, "ui", `${shot}.png`)));
   if (missing.length > 0) {
     console.error(`Captures missing (${missing.join(", ")}); run without --skip-capture first.`);
     process.exit(2);
@@ -241,7 +252,7 @@ const sets = {
     );
     run([join(cache, "v2-social-steps.json"), "--root", site, "--out", join(marketing, "v2"), "--scale", "1"]);
   },
-  v3() {
+  async v3() {
     const scenes = [
       "cover",
       "anywhere",
@@ -265,7 +276,17 @@ const sets = {
         { shot: "social-preview" },
       ]),
     );
-    run([join(cache, "v3-social-steps.json"), "--root", site, "--out", join(marketing, "v3"), "--scale", "1"]);
+    const out = join(marketing, "v3");
+    run([join(cache, "v3-social-steps.json"), "--root", site, "--out", out, "--scale", "1"]);
+
+    const { default: sharp } = await import("sharp");
+    const tiles = await Promise.all(shots.map(async ({ shot }, i) => ({
+      input: await sharp(join(out, "github", `${shot}.png`)).resize(640, 360).png().toBuffer(),
+      left: 12 + (i % 3) * 652,
+      top: 12 + Math.floor(i / 3) * 372,
+    })));
+    await sharp({ create: { width: 1968, height: 1128, channels: 3, background: "#777570" } })
+      .composite(tiles).png().toFile(join(out, "overview.png"));
   },
 };
 
@@ -274,6 +295,6 @@ if (setArg && !sets[setArg]) {
   process.exit(2);
 }
 for (const [name, build] of Object.entries(sets)) {
-  if (!setArg || setArg === name) build();
+  if (!setArg || setArg === name) await build();
 }
 console.log(`Done: ${marketing}`);
