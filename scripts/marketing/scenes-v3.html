@@ -294,6 +294,8 @@ const scenes={cover:()=>cover(false),anywhere,cleanup,edit,modes,languages,snipp
 page.className=scene==='social'?'cover social':scene;
 if(['anywhere','edit','languages','yours'].includes(scene))page.classList.add('dark');
 page.style.setProperty('--grain',grain());
+// Only the scenes above: the name comes from the URL.
+if(!Object.hasOwn(scenes,scene))throw new Error('unknown scene');
 page.innerHTML=scenes[scene]();
 if(scene==='languages')document.fonts.load('500 57px Geist').then(()=>{document.getElementById('type-world').innerHTML=globe()});
 </script>
