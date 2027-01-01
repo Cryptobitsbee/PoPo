@@ -67,13 +67,19 @@ const STILL = (hide, show) =>
   `@media (prefers-reduced-motion:reduce){*{animation:none!important}${hide}{opacity:0}${show}{opacity:1}}`;
 
 // ── Hero: say it messy, get it clean ────────────────────────────────
-function hero() {
+// `narrow` is the phone layout: a smaller canvas, so text stays readable.
+function hero(narrow) {
   const LOOP = 10;
+  const [w, h, cx] = narrow ? [640, 520, 320] : [1200, 470, 600];
   // [word, filler]
   const said = [["Um,", 1], ["let’s", 0], ["meet", 0], ["on", 0], ["Thursday,", 1], ["sorry,", 1], ["Friday", 0], ["at", 0], ["four.", 0]];
-  const words = said
-    .map(([word, filler], i) => `<tspan class="w w${i}${filler ? " filler" : ""}">${word} </tspan>`)
-    .join("");
+  const word = ([text, filler], i) => `<tspan class="w w${i}${filler ? " filler" : ""}">${text} </tspan>`;
+  // The narrow canvas wraps the sentence after "sorry,".
+  const raw = narrow
+    ? [said.slice(0, 6), said.slice(6)]
+        .map((line, l) => `<text class="raw" x="${cx}" y="${428 + l * 44}" font-size="32" text-anchor="middle">${line.map((entry, i) => word(entry, i + l * 6)).join("")}</text>`)
+        .join("")
+    : `<text class="raw" x="${cx}" y="418" font-size="32" text-anchor="middle">${said.map(word).join("")}</text>`;
   const wordCss = said
     .map((_, i) => {
       const at = 9 + i * 4;
@@ -93,20 +99,21 @@ ${shown("clean", 60, 93)}
 .caret{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}
 .clean,.rec{opacity:0}
 ${STILL(".raw,.rec", ".clean,.rest")}`;
+  const [top, title, titleSize, sub, pillY] = narrow ? [46, 190, 60, 242, 328] : [44, 176, 76, 224, 312];
   const body = `
-<g transform="translate(531 56) scale(.44)">${MARK}</g>
-<text class="pixel" x="590" y="89" font-size="34">PoPo</text>
-<text class="pixel" x="600" y="196" font-size="76" text-anchor="middle">Hold. Talk. Let go.</text>
-<text class="dim" x="600" y="246" font-size="24" text-anchor="middle">Voice typing for Windows</text>
-<rect class="rest" x="552" y="344" width="96" height="16" rx="8" fill="#2c2a27"/>
-${pill(600, 352, "rec")}
-<text class="raw" x="600" y="462" font-size="32" text-anchor="middle">${words}</text>
-<g class="clean"><text x="600" y="462" font-size="36" text-anchor="middle">Let’s meet on Friday at four.<tspan class="caret">▏</tspan></text></g>`;
-  return card(1200, 520, css, body);
+<g transform="translate(${cx - 69} ${top}) scale(.44)">${MARK}</g>
+<text class="pixel" x="${cx - 10}" y="${top + 33}" font-size="34">PoPo</text>
+<text class="pixel" x="${cx}" y="${title}" font-size="${titleSize}" text-anchor="middle">Hold. Talk. Let go.</text>
+<text class="dim" x="${cx}" y="${sub}" font-size="24" text-anchor="middle">Voice typing for Windows</text>
+<rect class="rest" x="${cx - 48}" y="${pillY - 8}" width="96" height="16" rx="8" fill="#2c2a27"/>
+${pill(cx, pillY, "rec")}
+${raw}
+<g class="clean"><text x="${cx}" y="${narrow ? 448 : 418}" font-size="${narrow ? 34 : 36}" text-anchor="middle">Let’s meet on Friday at four.<tspan class="caret">▏</tspan></text></g>`;
+  return card(w, h, css, body);
 }
 
 // ── Edit by voice: select, speak, replaced ──────────────────────────
-function edit() {
+function edit(narrow) {
   const LOOP = 10;
   const css = `${BARS}
 .select,.before,.after,.rec{animation:${LOOP}s infinite}
@@ -116,25 +123,33 @@ function edit() {
 .after{animation-name:after;opacity:0}${shown("after", 60, 92)}
 .rec{animation-name:rec;opacity:0}${shown("rec", 22, 54)}
 ${STILL(".before,.select,.rec", ".after")}`;
-  const body = `
-<text class="pixel" x="80" y="112" font-size="52">Edit by voice.</text>
-<text class="dim" x="80" y="160" font-size="24">Select text, hold the same</text>
-<text class="dim" x="80" y="194" font-size="24">shortcut, say what to change.</text>
-${pill(212, 296, "rec")}
-<text class="rec" x="80" y="372" font-size="24">“Make it a numbered list.”</text>
-<rect x="580" y="56" width="540" height="308" rx="18" fill="#171716" stroke="#2c2a27" stroke-width="2"/>
-<rect class="select" x="624" y="141" width="438" height="44" rx="4" fill="#3d3a36"/>
-<rect class="select" x="624" y="191" width="328" height="44" rx="4" fill="#3d3a36"/>
-<g class="before">
-<text x="628" y="173" font-size="30">book the room, print the menus</text>
-<text x="628" y="223" font-size="30">and then call the florist</text>
+  // The text box: to the right on the wide canvas, below on the narrow one.
+  const [bx, by] = narrow ? [50, 188] : [580, 40];
+  const tx = bx + 48;
+  const intro = narrow
+    ? `<text class="pixel" x="320" y="90" font-size="50" text-anchor="middle">Edit by voice.</text>
+<text class="dim" x="320" y="140" font-size="25" text-anchor="middle">Select text and say what to change.</text>
+${pill(320, 532, "rec")}
+<text class="rec" x="320" y="606" font-size="26" text-anchor="middle">“Make it a numbered list.”</text>`
+    : `<text class="pixel" x="80" y="100" font-size="52">Edit by voice.</text>
+<text class="dim" x="80" y="148" font-size="24">Select text, hold the same</text>
+<text class="dim" x="80" y="182" font-size="24">shortcut, say what to change.</text>
+${pill(212, 266, "rec")}
+<text class="rec" x="80" y="342" font-size="24">“Make it a numbered list.”</text>`;
+  const body = `${intro}
+<rect x="${bx}" y="${by}" width="540" height="${narrow ? 274 : 308}" rx="18" fill="#171716" stroke="#2c2a27" stroke-width="2"/>
+<rect class="select" x="${tx - 4}" y="${by + 85}" width="438" height="44" rx="4" fill="#3d3a36"/>
+<rect class="select" x="${tx - 4}" y="${by + 135}" width="328" height="44" rx="4" fill="#3d3a36"/>
+<g class="before" font-size="30">
+<text x="${tx}" y="${by + 117}">book the room, print the menus</text>
+<text x="${tx}" y="${by + 167}">and then call the florist</text>
 </g>
 <g class="after" font-size="30">
-<text x="628" y="163">1. Book the room.</text>
-<text x="628" y="223">2. Print the menus.</text>
-<text x="628" y="283">3. Call the florist.</text>
+<text x="${tx}" y="${by + 87}">1. Book the room.</text>
+<text x="${tx}" y="${by + 147}">2. Print the menus.</text>
+<text x="${tx}" y="${by + 207}">3. Call the florist.</text>
 </g>`;
-  return card(1200, 420, css, body);
+  return narrow ? card(640, 650, css, body) : card(1200, 388, css, body);
 }
 
 // ── Link buttons ────────────────────────────────────────────────────
@@ -149,8 +164,10 @@ function button(label, width, primary) {
 }
 
 for (const [name, svg] of Object.entries({
-  hero: hero(),
-  edit: edit(),
+  hero: hero(false),
+  "hero-narrow": hero(true),
+  edit: edit(false),
+  "edit-narrow": edit(true),
   "button-store": button("Get it from Microsoft Store", 300, true),
   "button-download": button("Download for Windows 10", 270),
 })) {

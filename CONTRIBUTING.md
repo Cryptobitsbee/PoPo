@@ -26,7 +26,7 @@ pnpm dev
 ```
 
 Transcription needs your own Google Cloud project; see the
-[Getting started](README.md#getting-started) section. PoPo needs no other
+[Install](README.md#install) section. PoPo needs no other
 configuration; see
 [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md).
 
