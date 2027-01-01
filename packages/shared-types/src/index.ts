@@ -96,6 +96,9 @@ export interface Settings {
    */
   autoFormat: boolean;
 
+  /** Selected text plus the hotkey edits the selection by voice. */
+  voiceEdit: boolean;
+
   // Paste
   /** Restore the user's previous clipboard contents after paste. */
   restoreClipboard: boolean;
@@ -117,10 +120,8 @@ export interface Settings {
   pasteOverrides: PasteOverride[];
 
   // Privacy
-  /** If on, the raw PCM is retained alongside the transcript. Default OFF. */
+  /** If on, each recording is kept on this PC with its transcript. Default OFF. */
   storeAudio: boolean;
-  /** If on, skip Firestore sync for sessions (settings still sync). */
-  privacyMode: boolean;
 
   // Sound
   /** Ping on record start / soft chime on paste. */
@@ -164,9 +165,9 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModeId: "mode-auto",
   autoFormat: false,
   restoreClipboard: false,
+  voiceEdit: true,
   pasteOverrides: [],
   storeAudio: false,
-  privacyMode: false,
   soundEffects: true,
   // A background daemon should start with Windows by default. On first
   // install, lib.rs also turns it on (startup::set_enabled) before the
@@ -192,8 +193,7 @@ export interface GCPSettings {
    * Google AI Studio API key (separate from the GCP service account).
    * When set AND `Settings.autoFormat` is on, transcripts are polished
    * through Gemini 3.5 Flash-Lite using the active mode's prompt.
-   * Get one free at ai.dev. Stored locally on this machine only —
-   * never synced to Firestore (each machine configures its own).
+   * Get one free at ai.dev. Stored on this PC only.
    *
    * `null` / empty with the AI Studio provider: modes with a prompt use
    * Auto (SMART transcription) instead, and the pill says so.
@@ -212,7 +212,7 @@ export interface GCPSettings {
    *   Vertex, which is why Vertex goes through the service-account OAuth.
    * - "aistudio": uses `geminiApiKey` above (free key from ai.dev).
    *
-   * Machine-local like the rest of GCPSettings — never synced.
+   * Kept on this PC like the rest of GCPSettings.
    */
   geminiProvider: "aistudio" | "vertex";
 
@@ -251,8 +251,7 @@ export interface Mode {
   language?: string;
   /**
    * Legacy and unused: nothing reads it, and the editor no longer shows
-   * it. Still written because `firestore.rules` requires it on every
-   * mode; a mode's prompt decides its shape.
+   * it. A mode's prompt decides its shape.
    */
   outputFormat: "paragraph" | "bullets" | "raw";
   isDefault: boolean;
@@ -350,11 +349,8 @@ export interface Session {
   modeId?: string;
   rawTranscript: string;
   formattedTranscript?: string;
+  /** Where this session's recording is on this PC (Store audio on). */
   audioStoragePath?: string;
-  /** Firebase Storage object path resolved on demand with the signed-in SDK. */
-  audioCloudPath?: string;
-  /** Legacy bearer download URL retained only for pre-hardening sessions. */
-  audioDownloadUrl?: string;
   gcpCostEstimate?: number;
   /**
    * Human-readable name of the app the transcript was pasted into
@@ -366,7 +362,7 @@ export interface Session {
   /**
    * Base64-encoded PNG of the target app's icon. Rendered as a small
    * circle on each SessionRow for at-a-glance context. Typically ~2–5
-   * KB; stored inline on the session doc. Missing when icon extraction
+   * KB; stored inline on the session. Missing when icon extraction
    * failed (very rare) — UI falls back to just the app name label.
    */
   appIcon?: string;
@@ -512,8 +508,8 @@ export interface DictionaryEntry {
   phrase: string;
   /**
    * Legacy Chirp PhraseSet boost (0–20). **Ignored since Session 65**:
-   * `customVocabulary` has no weight. Kept optional so older stored and
-   * synced entries still type-check; never set it on new entries.
+   * `customVocabulary` has no weight. Kept optional so older stored
+   * entries still type-check; never set it on new entries.
    */
   boost?: number;
   createdAt: number;
@@ -564,8 +560,8 @@ export interface MicDevice {
 export type RecoveryReason = "interrupted" | "failed" | "damaged";
 
 /**
- * One unfinished recording, from `cmd_list_recoveries`. Local only:
- * these never sync, and are deleted once transcribed or discarded.
+ * One unfinished recording, from `cmd_list_recoveries`. Kept on this
+ * PC and deleted once transcribed or discarded.
  */
 export interface RecoveryItem {
   id: string;

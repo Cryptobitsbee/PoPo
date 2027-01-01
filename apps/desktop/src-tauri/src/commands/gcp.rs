@@ -185,7 +185,7 @@ pub async fn cmd_gcp_test_connection(state: State<'_, PopoState>) -> Result<GcpT
 /// backend the user picked:
 ///   - "aistudio": uses `GCPSettings.geminiApiKey` (pushed via
 ///     `cmd_set_gemini_api_key`).
-///   - "vertex":   reuses the GCP service-account OAuth token + project
+///   - "vertex":   reuses the GCP service-account access token + project
 ///     id (same credential as transcription), region from `vertex_location`.
 ///
 /// Sends a 1-token `generateContent` request and reports the result so
@@ -229,7 +229,7 @@ pub async fn cmd_gemini_test_connection(
             Err(e) => {
                 return Ok(GcpTestResult {
                     ok: false,
-                    message: format!("Could not mint OAuth token: {e}"),
+                    message: format!("Could not get a Google Cloud access token: {e}"),
                 });
             }
         };

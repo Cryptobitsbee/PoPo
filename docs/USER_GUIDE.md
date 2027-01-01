@@ -8,7 +8,7 @@ How to set up PoPo and get the most out of it. For an overview, see the
 - [Modes](#modes)
 - [Dictionary and snippets](#dictionary-and-snippets)
 - [History, recordings and recovery](#history-recordings-and-recovery)
-- [Sync and privacy](#sync-and-privacy)
+- [Your data and privacy](#your-data-and-privacy)
 - [Troubleshooting](#troubleshooting)
 - [Uninstall](#uninstall)
 
@@ -71,6 +71,18 @@ language is a hint, not a filter: Google's model still transcribes other
 languages it hears. 29 languages are rated Supported by Google and 57
 Experimental.
 
+### Editing selected text
+
+Select text in any app, hold the usual shortcut and say what to do with it, for example "turn this into numbered steps", "fix the grammar" or "make it more polite". The result replaces the selection. If you say new wording instead of an instruction, that wording replaces it.
+
+- Editing uses Gemini 3.5 Flash-Lite, so it needs your Google Cloud key or AI Studio key. It works with AI formatting off.
+- Turn it off in **Settings → Dictation → Edit by voice**.
+- Edits aren't saved to History or counted in Stats. <kbd>Ctrl</kbd> + <kbd>Z</kbd> in the app brings the old text back.
+- If the edit fails, or what you said wasn't about the text, your text is left as it was.
+- With nothing selected, the shortcut dictates as usual.
+- It also dictates as usual in terminals, in JetBrains IDEs (their terminal can't be told apart from the editor) and in apps run as administrator (Windows may block the paste there; press Ctrl+V). In VS Code, Cursor and Zed, only text selected in an editor or input box is edited, never their terminal.
+- To find a selection, PoPo presses <kbd>Ctrl</kbd> + <kbd>Insert</kbd> (copy) in the app after you release the shortcut, then puts back the text that was on your clipboard. An image or file on the clipboard is not put back when something was selected.
+
 ## Modes
 
 A mode decides how your words are formatted. Pick the default in
@@ -80,7 +92,7 @@ Quick Switcher and pick one for the next dictation.
 | Mode | What it does |
 |---|---|
 | **Auto** | Removes filler words, resolves spoken corrections ("Tuesday, no, Wednesday"), and adds punctuation, lists and number formatting while it transcribes. No extra AI step. |
-| **Casual, Professional, Email, Code** | Transcribes word for word, then reformats with Gemini 3.5 Flash-Lite using the mode's prompt. |
+| **Casual, Professional, Email, Code** | Transcribes word for word, then Gemini 3.5 Flash-Lite rewrites it as the mode's prompt says. |
 | **Your own** | Write any prompt on the **Modes** page. |
 
 Formatting only runs when **Auto-format** is on in Settings; with it off,
@@ -114,7 +126,7 @@ ignoring case.
 **History** lists every dictation, newest first. Search it, copy a
 transcript, edit it, or delete it. Filter by day or by app.
 
-**Recordings** are kept only if you turn on **Settings → Privacy & account →
+**Recordings** are kept only if you turn on **Settings → Privacy →
 Store audio**. They're saved as compact Ogg Opus files in
 `%APPDATA%\ai.popo.desktop\audio\` and play back in History.
 
@@ -124,18 +136,20 @@ of History with **Transcribe** and **Discard** buttons. Unused copies are
 deleted after 7 days. If a paste fails, the text is still in History and on
 the clipboard.
 
-## Sync and privacy
+## Your data and privacy
 
-Signing in with Google is optional. When signed in, PoPo syncs your
-history, modes, snippets, dictionary and settings to Firebase, and your
-recordings if Store audio is on. **Keep sessions local** keeps new
-dictations and their recordings on this machine while settings still sync.
-Changes made offline are saved and sync when you're back online. Dictations
-made while signed out are uploaded the next time you sign in; their
-recordings stay on this machine.
+PoPo has no account and no sync. Your history, recordings, modes,
+snippets, dictionary and settings stay on this PC. To transcribe, PoPo
+sends your voice to your own Google Cloud project; with Auto-format on,
+the text goes to Vertex AI or Google AI Studio for formatting. Nothing
+goes to the people who make PoPo.
 
-**Settings → Privacy & account → Delete all my data** removes everything from Firebase
-and from this machine, then deletes the account.
+**Settings → Privacy → Export history** saves every transcript to a JSON
+or text file, for a backup or to move to another PC.
+
+**Settings → Privacy → Delete all my data on this PC** removes your
+history, recordings, modes, snippets, dictionary, settings and Google
+Cloud setup from this PC. Your key file stays where it is.
 
 PoPo has no analytics, ads or crash reporters, and the microphone is only
 open while you dictate. Full details: [`PRIVACY.md`](../PRIVACY.md).
@@ -164,10 +178,6 @@ Location**.
 code-signed yet. Click **More info → Run anyway**, after checking the
 download's SHA-256 against the release notes.
 
-**Recordings don't reach my other computer.** If you run your own Firebase
-project, deploy the Storage Rules from this repository
-(`firebase deploy --only storage`).
-
 **Logs.** `%APPDATA%\popo\popo.log`. They're designed never to contain
 transcripts or keys, but read them before sharing.
 
@@ -175,5 +185,4 @@ transcripts or keys, but read them before sharing.
 
 Uninstall from **Settings → Apps → Installed apps** (or right-click PoPo in
 the Start menu → **Uninstall**). The uninstaller asks whether to delete
-local data too. It never deletes your service-account key, and it doesn't
-touch cloud data: use **Delete all my data** first if you want that gone.
+local data too. It never deletes your service-account key.

@@ -11,7 +11,7 @@
 // overwrote its newer values.
 //
 // `engine-settings.json` in the app data folder. It holds snippets and
-// mode prompts, so "Delete everything" removes it (commands/account.rs).
+// mode prompts, so "Delete all my data" removes it (commands/local_data.rs).
 //
 // Every save numbers its capture, and a capture older than the newest one
 // written is dropped, so two saves finishing out of order cannot leave
@@ -50,6 +50,7 @@ struct Snapshot {
     mic_id: Option<String>,
     silence_seconds: Option<u32>,
     restore_clipboard: Option<bool>,
+    voice_edit: Option<bool>,
     store_audio: Option<bool>,
     sound_effects: Option<bool>,
     auto_format: Option<bool>,
@@ -90,6 +91,7 @@ fn capture(state: &PopoState) -> Snapshot {
         mic_id: read(&state.selected_mic_id).flatten(),
         silence_seconds: read(&state.silence_detection_seconds),
         restore_clipboard: read(&state.restore_clipboard),
+        voice_edit: read(&state.voice_edit),
         store_audio: read(&state.store_audio),
         sound_effects: read(&state.sound_effects),
         auto_format: read(&state.auto_format_enabled),
@@ -231,6 +233,7 @@ pub fn restore(identifier: &str, state: &PopoState) -> bool {
     set(&state.selected_mic_id, Some(snapshot.mic_id));
     set(&state.silence_detection_seconds, snapshot.silence_seconds);
     set(&state.restore_clipboard, snapshot.restore_clipboard);
+    set(&state.voice_edit, snapshot.voice_edit);
     set(&state.store_audio, snapshot.store_audio);
     set(&state.sound_effects, snapshot.sound_effects);
     set(&state.auto_format_enabled, snapshot.auto_format);

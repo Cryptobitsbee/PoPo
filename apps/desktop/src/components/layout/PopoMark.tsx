@@ -1,69 +1,47 @@
+import type { CSSProperties } from "react";
+
 /**
- * PopoMark — the sidebar's brand glyph.
+ * PopoMark — the brand glyph inside the app (sidebar, setup rail, tray
+ * cue on the Finish step).
  *
- * Session 56: switched from an inline-SVG of three pill bars to an
- * <img> tag pointing at the user-provided 512×512 logo PNG at
- * `/popo-mark.png` (i.e. `apps/desktop/public/popo-mark.png`).
+ * The "patch" mark from `apps/desktop/brand/patch-02/patch-sidebar.svg`:
+ * flat, square, transparent, drawn in --text-secondary. No metal, tile
+ * or shadow inside the app; the metallic tile (`patch-icon-large.png`)
+ * is only for the Windows icon outside it (scripts/gen-icons.mjs).
  *
- * The image is white-on-transparent so it sits naturally on the
- * dark sidebar canvas (`--bg-void`). We render at 16 px (matches
- * the previous SVG dimensions) so the rest of the sidebar layout
- * stays unchanged. `image-rendering: pixelated` would NOT help here
- * because the source is high-resolution; default smooth scaling is
- * correct.
- *
- * Important: this is INTENTIONALLY DIFFERENT from `PopoIcon`. The
- * latter is the canonical app-icon tile (black rounded square with
- * rim glow + white logo) used for taskbar / splash / installer.
- * Inside the app the warm sidebar canvas already provides the
- * "tile" — adding another would feel busy.
- *
- * To replace the source asset later, just overwrite
- * `apps/desktop/public/popo-mark.png` with a new white-on-
- * transparent square PNG; this component picks it up automatically.
+ * Inline SVG, so it is crisp at every size and takes its colour from
+ * CSS. The sidebar renders it at 30 px.
  */
 
 export interface PopoMarkProps {
-  /** Box size in px; with `tight`, the mark's height. */
+  /** Edge length in CSS px. */
   size?: number;
-  /**
-   * Draw the mark cropped to its own outline, from `/popo-mark.svg`
-   * (scripts/gen-icons.mjs), so it stays crisp and readable at small
-   * sizes. The PNG keeps the padding it was drawn with, which leaves a
-   * 24 px box with a mark about 16 px wide.
-   */
-  tight?: boolean;
-  /**
-   * Optional CSS filter for tinting. Default: leaves the white logo
-   * white. If you ever need the mark in a different tone (e.g. a
-   * marketing surface), pass something like `brightness(0.6)`.
-   */
-  filter?: string;
+  /** Fill colour. Default: --text-secondary. */
+  color?: string;
+  style?: CSSProperties;
 }
 
-/** Width over height of the mark's grid (30 × 22 cells). */
-const TIGHT_ASPECT = 30 / 22;
-
-export default function PopoMark({ size = 16, filter, tight = false }: PopoMarkProps) {
+export default function PopoMark({
+  size = 30,
+  color = "var(--text-secondary)",
+  style,
+}: PopoMarkProps) {
   return (
-    <img
-      src={tight ? "/popo-mark.svg" : "/popo-mark.png"}
-      width={tight ? Math.round(size * TIGHT_ASPECT) : size}
+    <svg
+      width={size}
       height={size}
-      alt="PoPo"
-      style={{
-        display: "block",
-        // Slight selectability hint — block-display + no drag-image
-        // so this glyph doesn't get accidentally dragged into other
-        // apps. Tauri also disables this at the window level for
-        // most contexts but belt-and-suspenders is cheap.
-        userSelect: "none",
-        pointerEvents: "none",
-        filter,
-      }}
-      // No-op draggable=false to prevent the browser's native
-      // image-drag affordance.
-      draggable={false}
-    />
+      viewBox="0 0 100 100"
+      role="img"
+      aria-label="PoPo"
+      style={{ display: "block", flexShrink: 0, pointerEvents: "none", ...style }}
+    >
+      <g transform="translate(1 0)" fill={color}>
+        <path
+          fillRule="evenodd"
+          d="M5 36Q5 8 33 8H65Q93 8 93 36V48H65V65H47V92H33Q5 92 5 64Z M22 33a6 6 0 0 1 12 0v17a6 6 0 0 1 -12 0ZM45 36a6 6 0 0 1 12 0v11a6 6 0 0 1 -12 0Z"
+        />
+        <rect x="70" y="70" width="22" height="22" rx="4" />
+      </g>
+    </svg>
   );
 }

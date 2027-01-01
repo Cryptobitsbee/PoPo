@@ -9,33 +9,25 @@ import {
  *
  * Problem this solves:
  *   Every dictation captures the target app's icon (~2–5 KB base64).
- *   If the user dictates 50 times into Chrome, we'd otherwise store 50
- *   copies of the same Chrome icon on Firestore session docs. That
- *   bloats cloud storage and every Session snapshot by ~250 KB for no
- *   user value — the icon for "Chrome" is one thing, not fifty.
+ *   If the user dictates 50 times into Chrome, we'd otherwise hold 50
+ *   copies of the same Chrome icon for no user value — the icon for
+ *   "Chrome" is one thing, not fifty.
  *
  * Persistence (Session 41):
  *   - localStorage at `popo:app-icons`. Hydrated on first store
  *     access. Without this, the Quick switcher webview's
- *     appIconsStore was permanently empty (`useAppIconsSync` only
- *     runs in AppShell / main window) and ModeRow's app-icon row
+ *     appIconsStore was permanently empty and ModeRow's app-icon row
  *     never rendered. Now every webview reads the same persisted
  *     map at startup and gets live updates via the cross-webview
  *     event channel.
  *   - Cap: roughly 30–80 small PNGs at ~3 KB each → 100–250 KB. Well
  *     under localStorage's 5–10 MB origin quota.
  *
- * Sync (full architecture):
- *   - Rust still emits `session.appIcon` on every dictation.
+ * Flow:
+ *   - Rust emits `session.appIcon` on every dictation.
  *   - `useSessionSave` upserts the icon into this store (which
- *     persists + emits cross-webview), AND into Firestore
- *     `users/{uid}/appIcons/{name}`.
- *   - Before writing the Firestore session doc, the per-session
- *     `appIcon` is stripped (kept in the in-memory history as a
- *     fallback until the icons store catches up from Firestore).
- *   - `useAppIconsSync` subscribes to Firestore and hydrates this
- *     store via `setAll()` so the user's icon library follows them
- *     across devices.
+ *     persists + emits cross-webview). The Mode editor's app picker
+ *     does the same for apps it picks.
  *   - Other webviews (switcher, pill) read via localStorage
  *     hydration + `popo:app-icons-changed` event listener (see
  *     `useCrossWebviewSync` and `QuickSwitcherPage`).
@@ -43,11 +35,10 @@ import {
  * Public API:
  *   - `iconFor(name)` — lookup helper; returns undefined if we have no
  *     icon for this app yet.
- *   - `upsert(name, iconBase64)` — called by useSessionSave and by the
- *     Firestore subscription.
- *   - `setAll(map)` — replace the whole store (used on initial sync).
- *   - `setAllFromCrossWebview(map)` — like `setAll` but skips the
- *     emit (used by the cross-webview rehydrate to avoid loops).
+ *   - `upsert(name, iconBase64)` — called by useSessionSave and the
+ *     Mode editor.
+ *   - `setAllFromCrossWebview(map)` — replace the whole map without
+ *     an emit (used by the cross-webview rehydrate to avoid loops).
  */
 
 const POPO_APP_ICONS_KEY = "popo:app-icons";
@@ -83,13 +74,11 @@ interface AppIconsState {
   iconsByName: Record<string, string>;
   iconFor: (name: string | undefined) => string | undefined;
   upsert: (name: string, iconBase64: string) => void;
-  setAll: (map: Record<string, string>) => void;
   /**
    * Replace the whole map WITHOUT emitting a cross-webview event.
    * Used exclusively by the cross-webview rehydrate path to avoid
-   * a notify→rehydrate→notify loop. Product code should use
-   * `setAll`. Also bypasses persist when source is already
-   * localStorage (the rehydrate already read from it).
+   * a notify→rehydrate→notify loop. Also bypasses persist: the
+   * rehydrate already read from localStorage.
    */
   setAllFromCrossWebview: (map: Record<string, string>) => void;
   /**
@@ -99,7 +88,7 @@ interface AppIconsState {
    * rows continue to render correctly.
    */
   remove: (name: string) => void;
-  /** Drop every icon (used when the user signs out). */
+  /** Drop every icon ("Delete all my data on this PC"). */
   clear: () => void;
 }
 
@@ -114,12 +103,6 @@ export const useAppIconsStore = create<AppIconsState>((set, get) => ({
     const current = get().iconsByName[name];
     if (current === iconBase64) return; // no-op if unchanged
     const next = { ...get().iconsByName, [name]: iconBase64 };
-    persist(next);
-    set({ iconsByName: next });
-    void emitCrossWebview(APP_ICONS_CHANGED_EVENT);
-  },
-  setAll: (map) => {
-    const next = { ...map };
     persist(next);
     set({ iconsByName: next });
     void emitCrossWebview(APP_ICONS_CHANGED_EVENT);

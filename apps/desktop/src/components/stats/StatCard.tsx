@@ -6,14 +6,14 @@ import { useReducedMotion } from "framer-motion";
  *
  * Per brief §3 Stats:
  *   Card: bg --bg-surface, border 1px --border-subtle,
- *         radius --radius-card, padding --sp-6
+ *         radius --radius-card, padding --sp-6 by --sp-4
  *   Value: GeistPixelSquare --text-stat --text-primary
  *   Label: GeistPixelGrid --text-xs --text-secondary, mt --sp-2
  *   Numbers animate count-up on mount (600ms)
  *
  * The count-up runs once, on the first Stats visit in a window
  * (`animate`), and never under the OS reduced-motion setting. Values that
- * change afterwards, as new sessions sync in, show at once rather than
+ * change afterwards, as new sessions come in, show at once rather than
  * counting up from zero again.
  *
  * Uses requestAnimationFrame for the count-up (not Framer Motion's
@@ -81,7 +81,7 @@ export default function StatCard({
         background: "var(--bg-surface)",
         border: "1px solid var(--border-subtle)",
         borderRadius: "var(--radius-card)",
-        padding: "var(--sp-6)",
+        padding: "var(--sp-6) var(--sp-4)",
         display: "flex",
         flexDirection: "column",
         gap: "var(--sp-2)",
@@ -90,7 +90,8 @@ export default function StatCard({
       <div
         style={{
           fontFamily: "var(--font-pixel-square)",
-          fontSize: "var(--text-stat)",
+          // Shrinks in a narrow window so large totals stay inside the card.
+          fontSize: "clamp(24px, 3.2vw, var(--text-stat))",
           lineHeight: 1.1,
           color: "var(--text-primary)",
           fontVariantNumeric: "tabular-nums",

@@ -20,7 +20,6 @@
 #![windows_subsystem = "windows"]
 
 mod install;
-mod logo;
 mod ui;
 mod uninstall;
 

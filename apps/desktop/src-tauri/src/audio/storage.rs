@@ -11,11 +11,11 @@
 // whose engine is the WebView2 runtime PoPo's windows run in.
 //
 // Recordings saved by earlier versions are `{sessionId}.wav` and stay
-// readable everywhere (playback, waveform peaks, upload, deletion).
+// readable everywhere (playback, waveform peaks, deletion).
 //
-// The file path is returned in the `session:created` event payload as
-// `audioStoragePath`; `useAudioUpload` then backs it up to Firebase
-// Storage under the same extension.
+// The file path is sent to the main window in the `session:audio` event
+// as `audioStoragePath`; History plays it from there. It never leaves
+// this PC.
 
 use anyhow::{Context, Result};
 use std::io::Read;

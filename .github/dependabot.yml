@@ -4,8 +4,8 @@ version: 2
 # updates. Security updates still arrive as soon as an advisory is
 # published.
 #
-# Major upgrades are not proposed automatically: each one (React,
-# Firebase, the Windows and audio crates) needs code changes and a test on
+# Major upgrades are not proposed automatically: each one (React, the
+# Windows and audio crates) needs code changes and a test on
 # a real machine, so they are planned in docs/ROADMAP.md instead.
 #
 # Tauri: the npm packages (@tauri-apps/*) and the Rust crates (tauri,

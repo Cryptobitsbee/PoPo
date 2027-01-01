@@ -1,5 +1,4 @@
-// lib/cross-webview-sync.ts — keep separate Tauri webviews in sync
-// without going through Firestore.
+// lib/cross-webview-sync.ts — keep separate Tauri webviews in sync.
 //
 // The problem (Session 39 + this turn):
 //   Tauri runs each webview in its own JS context. The pill, the
@@ -17,11 +16,6 @@
 //   re-hydrates its store from localStorage. The event is the
 //   "something changed, pull the latest" notification; localStorage
 //   is the actual data channel.
-//
-// Why not Firestore real-time listeners?
-//   Works only when the user is signed in. We need cross-webview
-//   sync to work offline too (and immediately, without round-trip
-//   latency).
 //
 // Self-rehydration is a no-op:
 //   The source webview also receives its own emit. The rehydrate

@@ -9,7 +9,7 @@ import Button from "./Button";
  *
  *   - Delete a mode
  *   - Delete a snippet / dictionary entry
- *   - Delete all my account data (danger zone)
+ *   - Delete all my data on this PC (Settings → Privacy)
  *   - Reset modes to factory defaults
  *   - ...anywhere else a user might regret a click
  *

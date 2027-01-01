@@ -22,7 +22,7 @@ export default function StatGrid({ children }: StatGridProps) {
       style={{
         marginTop: "var(--sp-6)",
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
         gap: "var(--sp-4)",
       }}
     >

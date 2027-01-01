@@ -13,10 +13,6 @@ import type { Session } from "@popo/shared-types";
 import Textarea from "../shared/Textarea";
 import FieldError from "../shared/FieldError";
 import { useHistoryStore } from "../../store/historyStore";
-import { useAuthStore } from "../../store/authStore";
-import { lacksServerCreatedAt, saveSessionEdit } from "../../lib/firestore";
-import { trackSync } from "../../store/syncLogStore";
-import { resolveCloudAudioUrl } from "../../lib/cloudAudio";
 import { computeWavPeaks } from "../../lib/wav-peaks";
 import {
   audioFormatOfPath,
@@ -27,19 +23,6 @@ import { findCorrections } from "../../lib/vocab-learning";
 import { useVocabularyCandidatesStore } from "../../store/vocabularyCandidatesStore";
 import { useVocabularySuggestions } from "../../hooks/useVocabularySuggestions";
 import VocabularySuggestions from "../shared/VocabularySuggestions";
-
-/**
- * Resolved cloud download URLs, cached for the window's lifetime.
- *
- * `resolveCloudAudioUrl` calls Firebase `getDownloadURL`, a network round
- * trip. Session 61 replaced durable stored URLs with this on-demand
- * resolution for security, which is correct, but it means every expand of
- * the same row paid that round trip again. That is the visible "Loading
- * recording" delay. Caching in memory keeps the security property (no
- * durable bearer URL is written to disk or Firestore) while making repeat
- * opens instant.
- */
-const cloudUrlCache = new Map<string, string>();
 
 /**
  * SessionDetail — expanded panel shown below a selected SessionRow.
@@ -61,10 +44,10 @@ const cloudUrlCache = new Map<string, string>();
  *     thumb was coming from).
  *
  * Audio source resolution:
- *   1. session.audioDownloadUrl (Firebase Storage, cross-device)
- *   2. Bytes read via Rust `cmd_read_audio_bytes` → Blob URL
- *      (local-only WAV at %APPDATA%\popo\audio\{id}.wav)
- *   3. Nothing — render a single-line helper instead of the player.
+ *   1. Bytes read via Rust `cmd_read_audio_bytes` → Blob URL
+ *      (the recording on this PC, `audio\{id}.opus` under the app data
+ *      folder, or `.wav` from older builds)
+ *   2. Nothing — render a single-line helper instead of the player.
  */
 
 export interface SessionDetailProps {
@@ -149,45 +132,7 @@ export default function SessionDetail({
     let cancelled = false;
 
     async function resolve() {
-      // Priority 1: authenticated cloud object path (or legacy URL).
-      //
-      // NOTE: we deliberately do NOT `fetch()` this URL to grab bytes for
-      // the waveform. Firebase Storage does not send
-      // `Access-Control-Allow-Origin`, so a cross-origin fetch from the
-      // webview is blocked by CORS. Media elements are exempt from CORS,
-      // which is why playback works from the same URL while fetch fails.
-      // Peaks for cloud-only recordings therefore need either bucket CORS
-      // configuration or a validated Rust-side download; see the comment
-      // on the peaks effect below.
-      if (session.audioCloudPath || session.audioDownloadUrl) {
-        const cached = cloudUrlCache.get(session.id);
-        if (cached) {
-          setAudioSrc(cached);
-          return;
-        }
-        setLoadingAudio(true);
-        try {
-          const cloudUrl = await resolveCloudAudioUrl(session);
-          if (cancelled) return;
-          if (cloudUrl) {
-            cloudUrlCache.set(session.id, cloudUrl);
-            setAudioSrc(cloudUrl);
-            return;
-          }
-        } catch (error) {
-          if (cancelled) return;
-          // Fall through to the local file when this device has one.
-          if (!session.audioStoragePath) {
-            const message = error instanceof Error ? error.message : String(error);
-            setAudioError(`Couldn't load cloud recording. ${message}`);
-            return;
-          }
-        } finally {
-          if (!cancelled) setLoadingAudio(false);
-        }
-      }
-
-      // Priority 2: local path.
+      // The recording on this PC.
       // Session 56: ALWAYS load bytes via Rust command instead of the
       // convertFileSrc shortcut. The old shortcut set an asset://
       // URL that the <audio> element could play but that fetch()
@@ -225,7 +170,7 @@ export default function SessionDetail({
         return;
       }
 
-      // Priority 3: no audio stored for this session.
+      // No audio stored for this session.
       setAudioSrc(null);
     }
 
@@ -238,11 +183,7 @@ export default function SessionDetail({
         blobUrlRef.current = null;
       }
     };
-  }, [
-    session.audioCloudPath,
-    session.audioDownloadUrl,
-    session.audioStoragePath,
-  ]);
+  }, [session.audioStoragePath]);
 
   // ── Compute peaks for the waveform (Rust-side) ─────────────
   // Session 56: moved peak computation to Rust (`cmd_get_audio_peaks`)
@@ -265,10 +206,6 @@ export default function SessionDetail({
     //      subject to CORS. Only a legacy WAV parses here; Opus bytes
     //      return null and fall through to 2.
     //   2. The Rust peaks command, when a local path exists.
-    //   3. The Rust cloud peaks command, for recordings that exist only
-    //      in Firebase Storage. The webview cannot fetch those bytes
-    //      itself because the bucket sends no `Access-Control-Allow-Origin`
-    //      header (playback still works: media elements are exempt).
     void (async () => {
       const buffer = audioBytesRef.current;
       if (buffer) {
@@ -296,39 +233,11 @@ export default function SessionDetail({
             return;
           }
         } catch {
-          // The document records a local path but the file is gone on
-          // this machine (os error 2). Normal for sessions synced from
-          // another device, or after local data was cleared. Fall through
-          // to the cloud copy rather than reporting failure.
+          // The session records a path but the file is gone (os error
+          // 2), for example after the audio folder was cleared.
         }
       }
-
-      // Cloud fallback. Rust downloads the object because Firebase
-      // Storage sends no CORS header, so the webview cannot fetch it.
-      const cloudUrl = cloudUrlCache.get(session.id);
-      if (!cloudUrl) {
-        setPeaksState("unavailable");
-        return;
-      }
-      try {
-        const result = await invoke<number[]>("cmd_get_cloud_audio_peaks", {
-          url: cloudUrl,
-          barCount: BAR_COUNT,
-        });
-        if (cancelled) return;
-        if (result && result.length > 0) {
-          peaksCache.set(session.id, result);
-          setPeaks(result);
-          setPeaksState("ready");
-        } else {
-          setPeaksState("unavailable");
-        }
-      } catch (e) {
-        if (cancelled) return;
-        // eslint-disable-next-line no-console
-        console.warn("[popo] cloud waveform unavailable:", e);
-        setPeaksState("unavailable");
-      }
+      if (!cancelled) setPeaksState("unavailable");
     })();
 
     return () => {
@@ -426,45 +335,14 @@ export default function SessionDetail({
       setSuggestedTerms(new Set(ready.map((c) => c.term.toLowerCase())));
     }
 
-    const updated: Session = {
-      ...session,
-      rawTranscript: newText,
-      // Replace both so the displayed text always matches what's
-      // stored. Mirrors how Rust writes — formattedTranscript is
-      // the post-prompt output; both fields end up the same for
-      // non-prompt sessions.
-      formattedTranscript: newText,
-    };
+    // Replace both so the displayed text always matches what's stored.
+    // Mirrors how Rust writes — formattedTranscript is the post-prompt
+    // output; both fields end up the same for non-prompt sessions.
     useHistoryStore.getState().updateSession(session.id, {
       rawTranscript: newText,
       formattedTranscript: newText,
     });
 
-    // A session already in the cloud gets the edit there too, whatever
-    // "Keep sessions local" says now (deleting works the same way).
-    // A session kept on this PC was updated above; if it is waiting for
-    // its upload, the upload carries the edit.
-    const uid = useAuthStore.getState().user?.uid;
-    const cloudCopy = useHistoryStore
-      .getState()
-      .remote.find((s) => s.id === session.id);
-    if (uid && cloudCopy) {
-      trackSync("write", `users/${uid}/sessions/${session.id}`, () =>
-        saveSessionEdit(
-          uid,
-          session.id,
-          {
-            rawTranscript: updated.rawTranscript,
-            formattedTranscript: updated.formattedTranscript,
-          },
-          // Keep the creation time; only add one to an older session
-          // that has none, as the rules require.
-          lacksServerCreatedAt(cloudCopy),
-        ),
-      ).catch(() => {
-        /* already surfaced through trackSync */
-      });
-    }
     setEditing(false);
   };
 

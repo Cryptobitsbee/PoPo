@@ -184,6 +184,8 @@ pub struct PopoState {
     /// clipboard after pasting the transcript. If false, the
     /// transcript stays on the clipboard.
     pub restore_clipboard: Mutex<bool>,
+    /// Selected text plus the hotkey edits the selection by voice.
+    pub voice_edit: Mutex<bool>,
     /// Silence-auto-stop threshold in seconds. Only honored in Toggle
     /// mode. 0 disables auto-stop.
     pub silence_detection_seconds: Mutex<u32>,
@@ -289,7 +291,7 @@ pub struct PopoState {
     pub gemini_provider: Mutex<String>,
     /// Vertex AI location (`global`, `us`, or `eu`). Only consulted when
     /// `gemini_provider == "vertex"`. Vertex reuses the GCP service
-    /// account already in `gcp` for its OAuth token + project id.
+    /// account already in `gcp` for its access token + project id.
     pub vertex_location: Mutex<String>,
 
     /// Pill notices already shown (`FormatNotice::key`, polish failures).
@@ -398,6 +400,7 @@ impl Default for PopoState {
             selected_mic_id: Mutex::new(None),
             recording_mode: Mutex::new(RecordingMode::PushToTalk),
             restore_clipboard: Mutex::new(false),
+            voice_edit: Mutex::new(true),
             silence_detection_seconds: Mutex::new(3),
             store_audio: Mutex::new(false),
             sound_effects: Mutex::new(true),
@@ -489,7 +492,7 @@ pub struct RecordingSession {
 
 /// Serializable payload emitted as the `session:created` Tauri event
 /// after a successful dictation + paste. The frontend (main window)
-/// receives this and writes to Firestore.
+/// receives this and keeps the session on this PC (commands/sessions.rs).
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct SessionPayload {
@@ -811,6 +814,243 @@ fn polish_failure_reason(error: &anyhow::Error, vertex: bool) -> &'static str {
         "Gemini returned an error"
     }
 }
+/// Credentials for one Flash-Lite call.
+enum OwnedCreds {
+    AiStudio(String),
+    Vertex {
+        token: String,
+        project: String,
+        location: String,
+    },
+}
+
+impl OwnedCreds {
+    fn backend(&self) -> gcp::gemini::GeminiBackend<'_> {
+        match self {
+            OwnedCreds::AiStudio(key) => gcp::gemini::GeminiBackend::AiStudio { api_key: key },
+            OwnedCreds::Vertex {
+                token,
+                project,
+                location,
+            } => gcp::gemini::GeminiBackend::Vertex {
+                access_token: token,
+                project_id: project,
+                location,
+            },
+        }
+    }
+}
+
+/// The credentials for the chosen provider. `Ok(None)` when none are set
+/// up, `Err` with pill copy when they exist but can't be used.
+///
+/// Everything is copied out from under the mutexes before the await (minting
+/// a Vertex token is async), so no guard is held across the network call.
+async fn gemini_credentials(
+    app: &AppHandle,
+    provider: &str,
+) -> Result<Option<OwnedCreds>, &'static str> {
+    let st = app.state::<PopoState>();
+    if provider == "aistudio" {
+        let key = st
+            .inner()
+            .gemini_api_key
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        return Ok((!key.trim().is_empty()).then_some(OwnedCreds::AiStudio(key)));
+    }
+
+    // Vertex reuses the service account already configured for transcription.
+    let gcp_snap = st.inner().gcp.lock().ok().and_then(|g| g.clone());
+    let location = st
+        .inner()
+        .vertex_location
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "global".to_string());
+    match gcp_snap {
+        Some((config, auth)) if config.is_configured() => match auth.access_token().await {
+            Ok(token) => Ok(Some(OwnedCreds::Vertex {
+                token,
+                project: config.project_id.clone(),
+                location,
+            })),
+            Err(e) => {
+                tracing::warn!("gemini(vertex): could not get an access token ({e:#})");
+                Err("PoPo couldn't sign in to Google Cloud")
+            }
+        },
+        _ => {
+            tracing::warn!("gemini(vertex): GCP service account not configured");
+            Ok(None)
+        }
+    }
+}
+
+/// Selected text beyond this is refused rather than half-edited.
+const MAX_EDIT_CHARS: usize = 60_000;
+
+/// Apps where the selection may be a terminal's output, and a multi-line
+/// paste would run as commands: voice editing stays off. JetBrains IDEs are
+/// here because their terminal can't be told apart from the editor.
+fn is_terminal(app_name: &str) -> bool {
+    let name = app_name.to_ascii_lowercase();
+    matches!(
+        name.trim_end_matches("64"),
+        "windows terminal"
+            | "powershell"
+            | "command prompt"
+            | "conhost"
+            | "openconsole"
+            | "mintty"
+            | "alacritty"
+            | "wezterm-gui"
+            | "conemu"
+            | "cmder"
+            | "putty"
+            | "hyper"
+            | "tabby"
+            | "warp"
+            | "wsl"
+            | "bash"
+            | "intellij idea"
+            | "webstorm"
+            | "pycharm"
+            | "rider"
+            | "goland"
+            | "clion"
+            | "phpstorm"
+            | "rubymine"
+            | "datagrip"
+            | "rustrover"
+            | "studio"
+    )
+}
+
+/// Editors with a built-in terminal that mark what their text editor copies.
+/// Only a marked copy is edited in them.
+fn has_built_in_terminal(app_name: &str) -> bool {
+    matches!(
+        app_name.to_ascii_lowercase().as_str(),
+        "zed" | "vs code" | "vs code insiders" | "vscodium" | "cursor" | "windsurf" | "trae"
+    )
+}
+
+/// A dictation made while text was selected.
+struct VoiceEdit {
+    instruction: String,
+    selected: String,
+    provider: String,
+    target_hwnd: Option<isize>,
+    prev_clipboard: Option<String>,
+    app_name: Option<String>,
+    mode_id: Option<String>,
+}
+
+/// Rewrite the selection as the spoken instruction says and paste it over.
+/// Unlike formatting this fails closed: on any error nothing is pasted, so
+/// the instruction can never overwrite the user's text. Edits are not saved
+/// to History; Ctrl+Z in the app brings the old text back.
+async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
+    let result = if edit.instruction.trim().is_empty() {
+        Err("No speech detected")
+    } else if edit.selected.chars().count() > MAX_EDIT_CHARS {
+        Err("The selection is too long to edit at once")
+    } else {
+        match gemini_credentials(app, &edit.provider).await {
+            Ok(Some(creds)) => {
+                match gcp::gemini::edit(creds.backend(), &edit.instruction, &edit.selected).await {
+                    Ok(Some(edited)) => Ok(edited),
+                    Ok(None) => Err("That didn't sound like an edit"),
+                    Err(e) => {
+                        let detail: String = format!("{e:#}").chars().take(300).collect();
+                        tracing::warn!("voice edit failed: {detail}");
+                        Err(polish_failure_reason(&e, edit.provider != "aistudio"))
+                    }
+                }
+            }
+            Ok(None) => Err("Editing selected text needs your Google key"),
+            Err(unusable) => Err(unusable),
+        }
+    };
+
+    let edited = match result {
+        Ok(edited) => edited,
+        Err(reason) => {
+            let _ = app.emit_to(
+                "pill",
+                "pill:state:error",
+                ErrorPayload::error("edit_failed", format!("{reason}. Your text is unchanged.")),
+            );
+            tokio::time::sleep(Duration::from_millis(2000)).await;
+            let _ = app.emit_to("pill", "pill:state:sleep", ());
+            return;
+        }
+    };
+
+    let paste_overrides = app
+        .state::<PopoState>()
+        .inner()
+        .paste_overrides
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    let had_clipboard_text = edit.prev_clipboard.is_some();
+    let outcome = focus::paste::execute(focus::paste::PasteContext {
+        text: edited,
+        target_hwnd: edit.target_hwnd,
+        prev_clipboard: edit.prev_clipboard,
+        // The user didn't ask for new text on their clipboard.
+        restore_clipboard: true,
+        target_app_name: edit.app_name.clone(),
+        paste_overrides,
+    })
+    .await;
+
+    match outcome {
+        focus::paste::PasteOutcome::Ok { .. } => {
+            if !had_clipboard_text {
+                // Nothing to put back, so don't leave the new text there.
+                if let Err(e) = focus::clear_clipboard() {
+                    tracing::warn!("voice edit: could not clear the clipboard: {e}");
+                }
+            }
+            let sound_on = app
+                .state::<PopoState>()
+                .inner()
+                .sound_effects
+                .lock()
+                .map(|g| *g)
+                .unwrap_or(true);
+            if sound_on {
+                let preset =
+                    resolve_sound_preset(app.state::<PopoState>().inner(), edit.mode_id.as_deref());
+                let _ = app.emit_to(
+                    "pill",
+                    "pill:sound",
+                    serde_json::json!({ "kind": "paste", "preset": preset }),
+                );
+            }
+            let _ = app.emit_to("pill", "pill:state:success", ());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        focus::paste::PasteOutcome::Failed { reason } => {
+            let _ = app.emit_to(
+                "pill",
+                "pill:state:error",
+                ErrorPayload::error(
+                    "paste_failed",
+                    format!("Couldn't paste. The new text is on your clipboard. {reason}"),
+                ),
+            );
+            tokio::time::sleep(Duration::from_millis(2000)).await;
+        }
+    }
+    let _ = app.emit_to("pill", "pill:state:sleep", ());
+}
+
 /// Tier-3 formatting: run the transcript through Gemini 3.5 Flash-Lite
 /// with the resolved mode prompt. Returns the text and what happened.
 ///
@@ -829,98 +1069,22 @@ async fn apply_mode_polish(
     provider: &str,
     transcript: String,
 ) -> (String, Polish) {
-    let st = app.state::<PopoState>();
     let vertex = provider != "aistudio";
-    // Set when credentials exist but could not be used.
-    let mut unusable: Option<&'static str> = None;
 
-    // Resolve owned credentials for the chosen provider. Snapshot
-    // everything out from under the mutexes BEFORE any await (minting a
-    // Vertex token is async), and never hold a guard across the network
-    // call.
-    enum OwnedCreds {
-        AiStudio(String),
-        Vertex {
-            token: String,
-            project: String,
-            location: String,
-        },
-    }
-
-    let creds: Option<OwnedCreds> = if transcript.trim().is_empty() || sys_prompt.trim().is_empty()
-    {
-        None
-    } else if vertex {
-        // Vertex reuses the GCP service account already configured
-        // for transcription. Snapshot (config, auth) then mint a token.
-        let gcp_snap = st.inner().gcp.lock().ok().and_then(|g| g.clone());
-        let location = st
-            .inner()
-            .vertex_location
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_else(|_| "global".to_string());
-        match gcp_snap {
-            Some((config, auth)) if config.is_configured() => match auth.access_token().await {
-                Ok(token) => Some(OwnedCreds::Vertex {
-                    token,
-                    project: config.project_id.clone(),
-                    location,
-                }),
-                Err(e) => {
-                    tracing::warn!(
-                        "gemini(vertex): could not mint OAuth token ({e:#}); pasting raw"
-                    );
-                    unusable = Some("PoPo couldn't sign in to Google Cloud");
-                    None
-                }
-            },
-            _ => {
-                tracing::warn!("gemini(vertex): GCP service account not configured; pasting raw");
-                None
-            }
-        }
+    let creds = if transcript.trim().is_empty() || sys_prompt.trim().is_empty() {
+        Ok(None)
     } else {
-        let key = st
-            .inner()
-            .gemini_api_key
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_default();
-        if key.trim().is_empty() {
-            None
-        } else {
-            Some(OwnedCreds::AiStudio(key))
-        }
+        gemini_credentials(app, provider).await
+    };
+    let creds = match creds {
+        Ok(Some(creds)) => creds,
+        Ok(None) => return (transcript, Polish::Skipped),
+        Err(unusable) => return (transcript, Polish::Failed(unusable)),
     };
 
-    let Some(creds) = creds else {
-        return (transcript, unusable.map_or(Polish::Skipped, Polish::Failed));
-    };
+    let gemini_system = gcp::gemini::mode_system_prompt(sys_prompt);
 
-    // Reinforce the output contract so Gemini never prepends "Here's the
-    // cleaned transcript:" or similar chatter.
-    let gemini_system = format!(
-        "{sys_prompt}\n\nOutput ONLY the cleaned transcript \
-         itself, as plain text. No preamble, no explanation, \
-         no quotes around the output."
-    );
-
-    let backend = match &creds {
-        OwnedCreds::AiStudio(key) => gcp::gemini::GeminiBackend::AiStudio { api_key: key },
-        OwnedCreds::Vertex {
-            token,
-            project,
-            location,
-        } => gcp::gemini::GeminiBackend::Vertex {
-            access_token: token,
-            project_id: project,
-            location,
-        },
-    };
-
-    match gcp::gemini::polish(backend, &gemini_system, &transcript).await {
+    match gcp::gemini::polish(creds.backend(), &gemini_system, &transcript).await {
         Ok(polished) => {
             tracing::info!("gemini: smart-cleanup applied");
             (polished, Polish::Applied)
@@ -1354,7 +1518,7 @@ async fn on_press(app: &AppHandle, forced_mode_id: Option<String>) -> anyhow::Re
             let token = match auth.access_token().await {
                 Ok(t) => t,
                 Err(e) => {
-                    tracing::error!("transcribe_live: could not mint OAuth token: {e:#}");
+                    tracing::error!("transcribe_live: could not get an access token: {e:#}");
                     return;
                 }
             };
@@ -1709,9 +1873,8 @@ pub fn forget_shown_notices(state: &PopoState) {
 /// server ends a turn by itself after ~3:42 and a connection after 10
 /// minutes. The cap is a guard against a hotkey left on by mistake, and
 /// it keeps everything downstream inside known bounds: the journal
-/// (~230 MB), the stored Opus file (~22 MB, under the Storage Rules'
-/// 24 MiB), and the transcript (~120k characters, under the Firestore
-/// Rules' 300k).
+/// (~230 MB), the stored Opus file (~22 MB), and the transcript (~120k
+/// characters, well under the 2 MiB a saved session may take).
 const MAX_DICTATION: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// How long before `MAX_DICTATION` the pill warns.
@@ -1744,7 +1907,7 @@ struct SessionAudioPayload {
 }
 
 /// Encode and store a session's recording off the dictation path, then
-/// emit `session:audio` so History and the cloud upload pick it up.
+/// emit `session:audio` so History picks it up.
 ///
 /// Source: the journal's complete 16 kHz copy, streamed from disk (a
 /// two-hour journal is ~230 MB). Falls back to the capture ring, which
@@ -2376,21 +2539,18 @@ fn match_mode(
 /// could show these rules to users who want to understand what
 /// popo's doing to their transcript.
 pub const BASELINE_CORRECTION: &str = concat!(
-    "Before applying the mode-specific formatting below, clean up the ",
-    "raw transcript with these rules:\n\n",
+    "Read the raw transcript with these rules, then follow the mode's ",
+    "instructions below.\n\n",
     "1. Honor self-corrections. If the speaker overrides an earlier ",
     "statement (with cues like \"sorry\", \"actually\", \"no wait\", ",
-    "\"I meant\"), keep only the final corrected version and drop the ",
-    "earlier one entirely.\n\n",
-    "2. Remove stutters and immediate word / phrase repetitions caused ",
-    "by hesitation. Render each utterance once, cleanly.\n\n",
-    "3. Correct obvious mis-transcriptions only when surrounding context ",
-    "makes the intended word unambiguous. Never guess.\n\n",
-    "4. Fix basic grammar, capitalisation, and punctuation.\n\n",
-    "5. Preserve the speaker's voice, vocabulary, and level of ",
-    "formality. Never paraphrase beyond these rules. Never invent, ",
-    "add, or remove content.\n\n",
-    "Mode-specific formatting instructions:\n\n"
+    "\"I meant\"), keep only the final corrected version.\n",
+    "2. Remove filler words, stutters, repetitions and false starts.\n",
+    "3. Correct a mis-transcription only when the context makes the ",
+    "intended word unambiguous.\n",
+    "4. Fix grammar, capitalisation and punctuation.\n",
+    "5. Keep the meaning and every fact. Never add information the speaker ",
+    "did not give. The mode's instructions decide how much to reword.\n\n",
+    "Mode instructions:\n\n"
 );
 
 /// Prepend `BASELINE_CORRECTION` to a mode's system prompt, unless
@@ -2459,7 +2619,7 @@ pub(crate) fn unregister_cancel_hotkey(app: &AppHandle) {
 ///   - Restores the user's original clipboard (nothing new to paste).
 ///   - Shows a brief "Cancelled" hint above the pill, then sleeps.
 ///   - Aborts the in-flight turn so Google stops billing.
-async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
+pub(crate) async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
     // Take the session. If there's nothing to cancel, just make sure
     // ESC is no longer registered and return.
     let session_opt = {
@@ -3222,6 +3382,27 @@ async fn release_session(
     // Pill: processing
     let _ = app.emit_to("pill", "pill:state:processing", ());
 
+    // Text selected in the target app turns this dictation into an
+    // instruction about it. Read while transcription runs, so it adds no wait.
+    let voice_edit_on = app
+        .state::<PopoState>()
+        .inner()
+        .voice_edit
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(true);
+    // An app that can't be identified (an elevated one, say) is treated as a
+    // terminal.
+    let editable_app = app_name.as_deref().filter(|name| !is_terminal(name));
+    let editor_only = editable_app.is_some_and(has_built_in_terminal);
+    let can_edit = voice_edit_on && relay.is_some() && editable_app.is_some();
+    let selection_task = can_edit.then(|| {
+        let prev = prev_clipboard.clone();
+        tauri::async_runtime::spawn(async move {
+            focus::selection::read(foreground_hwnd, prev.as_deref(), editor_only).await
+        })
+    });
+
     // ── Transcribe ───────────────────────────────────────────────────────
     //
     // Two paths, and no batch fallback (Session 65):
@@ -3419,6 +3600,33 @@ async fn release_session(
         );
         tokio::time::sleep(Duration::from_millis(900)).await;
         let _ = app.emit_to("pill", "pill:state:sleep", ());
+        return Ok(true);
+    }
+
+    let selected = match selection_task {
+        Some(task) => task.await.ok().flatten(),
+        None => None,
+    };
+    if let Some(selected) = selected {
+        // The audio is an instruction, not a dictation worth keeping.
+        finish_journal(
+            app,
+            stored_journal.take(),
+            audio::recovery::JournalOutcome::Discard,
+        );
+        finish_voice_edit(
+            app,
+            VoiceEdit {
+                instruction: transcript,
+                selected,
+                provider: format_plan_provider,
+                target_hwnd: foreground_hwnd,
+                prev_clipboard,
+                app_name,
+                mode_id: matched_mode_id,
+            },
+        )
+        .await;
         return Ok(true);
     }
 
@@ -3655,6 +3863,30 @@ async fn release_session(
     }
 
     Ok(true)
+}
+
+#[cfg(test)]
+mod voice_edit_app_tests {
+    use super::{has_built_in_terminal, is_terminal};
+
+    #[test]
+    fn terminals_are_never_edited_and_editors_need_a_marked_copy() {
+        for name in [
+            "Windows Terminal",
+            "PowerShell",
+            "Mintty",
+            "Clion64",
+            "IntelliJ IDEA",
+        ] {
+            assert!(is_terminal(name), "{name}");
+        }
+        for name in ["Notepad", "Chrome", "Telegram", "Word"] {
+            assert!(!is_terminal(name) && !has_built_in_terminal(name), "{name}");
+        }
+        for name in ["Zed", "VS Code", "Cursor"] {
+            assert!(!is_terminal(name) && has_built_in_terminal(name), "{name}");
+        }
+    }
 }
 
 #[cfg(test)]

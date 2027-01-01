@@ -15,7 +15,6 @@ import { useMemo } from "react";
  *
  * Used in:
  *   - PillOverlay (ready + active states) via WaveformContent
- *   - Test page "Hold to Dictate" button (Phase 4 item [14])
  *
  * Reduced-motion: when the user prefers reduced motion, the idle-flat
  * noise is disabled and bars snap to their driven heights without easing.
@@ -27,7 +26,7 @@ export interface WaveformCanvasProps {
   /** Drives color + subtle opacity. */
   tone: "flat" | "active";
   /**
-   * Absolute size. Defaults match brief spec. Test page may override.
+   * Absolute size. Defaults match brief spec. Callers may override.
    */
   barCount?: number;
   barWidth?: number;

@@ -30,6 +30,8 @@
   --bg-surface: #131313;
   --bg-elevated: #1a1a1a;
   --bg-high: #222222;
+  /* The frame's tint over the window's acrylic. The page panel is solid. */
+  --glass-void: rgb(8 8 8 / 0.62);
 
   /* ── Text ───────────────────────────────────────────── */
   /*
@@ -146,10 +148,14 @@
   --pill-bg: rgba(8, 8, 8, 0.93);
   --pill-border: rgba(237, 235, 230, 0.07);
   --pill-blur: 20px;
+  --pill-surface-bg: var(--pill-bg);
+  --pill-surface-sleep-bg: var(--pill-sleep-bg);
 
   /* ── Semantic — used ONLY by the pill's success and error states ─ */
   --accent-success: #2d6a4f;
   --accent-error: #8b2323;
+  /* For red text and icons: --accent-error is about 2:1 on dark. */
+  --accent-error-text: #e5706b;
   /* Focus ring color — a muted blue-violet that reads cleanly against
    * both the dark canvas (--bg-base) and the elevated surfaces
    * (--bg-elevated / --bg-high). Only surfaces for keyboard-only
@@ -236,12 +242,23 @@ body,
 /*
  * Main window opt-in: main.tsx sets html[data-window="main"] on mount
  * for any route that isn't /pill. This repaints the carved-from-darkness
- * canvas for History / Modes / Test / Stats / Settings / Account.
+ * canvas for History / Modes / Test / Stats / Settings.
  */
+/* The blurred desktop is showing behind the pill (data-glass), so its own
+   colour becomes a see-through tint. Dark enough for the white waveform to
+   read over a white window. */
+html[data-glass] {
+  --pill-surface-bg: rgb(10 10 10 / 0.55);
+  --pill-surface-sleep-bg: rgb(26 26 24 / 0.4);
+  --wave-flat: rgb(237 235 230 / 0.4);
+}
+
+/* The window has Windows' acrylic behind it, so the page stays see-through
+   and only the frame around the page panel lets it through. */
 html[data-window="main"],
 html[data-window="main"] body,
 html[data-window="main"] #root {
-  background: var(--bg-base);
+  background: transparent;
 }
 
 /*
@@ -337,13 +354,20 @@ a:hover {
   background: transparent;
 }
 
-/* Firefox fallback (if popo ever runs outside WebView2). */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-subtle) transparent;
+::-webkit-scrollbar-button {
+  display: none;
 }
 
-/* popo-spin — used by small loading spinners (e.g. sync log pending rows). */
+/* Fallback outside Chromium only: in WebView2 these two properties would
+   override the rules above and bring back the arrow buttons. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-subtle) transparent;
+  }
+}
+
+/* popo-spin — used by small loading spinners. */
 @keyframes popo-spin {
   from {
     transform: rotate(0deg);
@@ -389,7 +413,7 @@ textarea:focus-visible,
   outline-offset: 1px;
 }
 
-/* Links (inside the app — CloudHint, OAuth deep links). */
+/* Links inside the app. */
 a:focus-visible {
   outline: 2px solid var(--accent-focus, #9a978c);
   outline-offset: 2px;
@@ -425,8 +449,20 @@ a:focus-visible {
  * Space), never on a disabled or busy one. The 150ms ease-out lives in
  * the Button's own transition. Opt out with <Button static>.
  */
-[data-popo-press]:not(:disabled):not([aria-disabled="true"]):active {
+[data-popo-press]:not(:disabled):not([aria-disabled="true"]):active,
+html[data-window="main"]
+  button:not(:disabled):not([aria-disabled="true"]):not([role="option"]):not([role="menuitem"]):not([data-popo-static]):active {
   scale: 0.96;
+}
+
+/* Large surfaces move less, or the press reads as a jump. */
+html[data-window="main"] button[data-popo-press="soft"]:not(:disabled):active {
+  scale: 0.99 !important;
+}
+
+/* Buttons with their own inline transition still press, just without easing. */
+html[data-window="main"] button {
+  transition: scale 150ms ease-out;
 }
 
 /*

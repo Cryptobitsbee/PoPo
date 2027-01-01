@@ -1,25 +1,21 @@
 import {
-  ClockCounterClockwise,
-  Sliders,
-  Microphone,
+  Clock,
+  Stack,
   ChartBar,
   Gear,
-  User,
   TextAa,
   BookOpenText,
 } from "@phosphor-icons/react";
-import { useState } from "react";
 import NavItem from "./NavItem";
 import PopoMark from "./PopoMark";
-import { useAuthStore } from "../../store/authStore";
 
 /**
- * Sidebar — the 64px icon rail per brief §3 Sidebar.
+ * Sidebar — the 56px icon rail per brief §3 Sidebar.
  *
- *   Width 64px · bg --bg-void
- *   Top group (vertically centered): History / Modes / Test / Stats
- *   Bottom group (pinned bottom):    Settings / Account
- *   Top glyph 16px PopoMark · bottom version string "v0.2" GeistPixelGrid 9px
+ *   Width 56px · no background of its own (the window frame shows)
+ *   Top group (vertically centered): History / Modes / Snippets / Dictionary / Stats
+ *   Bottom group (pinned bottom):    Settings
+ *   Top glyph 30px PopoMark · bottom version string "v0.3" in --text-xs
  *
  * The content panel beside it draws the dividing hairline and rounded
  * corner (see AppShell); the sidebar itself has no border.
@@ -28,70 +24,16 @@ import { useAuthStore } from "../../store/authStore";
  * it are regular clickable children.
  */
 
-const APP_VERSION = "v0.2";
-
-/** The signed-in Google account's photo, drawn where the Account icon is. */
-function AccountPhoto({
-  url,
-  highlighted,
-  onError,
-}: {
-  url: string;
-  highlighted: boolean;
-  onError: () => void;
-}) {
-  return (
-    <img
-      src={url}
-      alt=""
-      width={22}
-      height={22}
-      referrerPolicy="no-referrer"
-      draggable={false}
-      onError={onError}
-      style={{
-        display: "block",
-        borderRadius: "50%",
-        objectFit: "cover",
-        // Visible while the photo loads, so the button is never blank.
-        background: "var(--bg-high)",
-        // A ring that brightens like the icons do on hover and when active.
-        outline: `1px solid ${highlighted ? "var(--text-secondary)" : "var(--border-strong)"}`,
-        outlineOffset: 1,
-        transition: "outline-color 120ms ease",
-        userSelect: "none",
-      }}
-    />
-  );
-}
+const APP_VERSION = "v0.3";
 
 export default function Sidebar() {
-  // Signed in with a Google photo: the photo. Signed out, no photo, or a
-  // photo that cannot load (offline): the Account icon, as before.
-  // `*.googleusercontent.com` is allowed by the CSP's img-src.
-  const photoURL = useAuthStore((s) =>
-    s.status === "signed-in" ? (s.user?.photoURL ?? null) : null,
-  );
-  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
-  const accountPhoto =
-    photoURL && photoURL !== failedPhoto
-      ? ({ active, hovered }: { active: boolean; hovered: boolean }) => (
-          <AccountPhoto
-            url={photoURL}
-            highlighted={active || hovered}
-            onError={() => setFailedPhoto(photoURL)}
-          />
-        )
-      : undefined;
-
   return (
     <aside
       style={{
         position: "relative", // for drag-region child absolute positioning
-        width: 64,
+        width: 56,
         flexShrink: 0,
         height: "100%",
-        background: "var(--bg-void)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -116,7 +58,7 @@ export default function Sidebar() {
           // Feels balanced without cramping the nav items below.
         }}
       >
-        <PopoMark size={40} />
+        <PopoMark size={30} />
       </div>
 
       {/* Top nav group — vertically centered in remaining space */}
@@ -128,15 +70,14 @@ export default function Sidebar() {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: 4,
+          gap: 6,
           width: "100%",
         }}
       >
-        <NavItem to="/history" label="History" icon={ClockCounterClockwise} />
-        <NavItem to="/modes" label="Modes" icon={Sliders} />
+        <NavItem to="/history" label="History" icon={Clock} />
+        <NavItem to="/modes" label="Modes" icon={Stack} />
         <NavItem to="/snippets" label="Snippets" icon={TextAa} />
         <NavItem to="/dictionary" label="Dictionary" icon={BookOpenText} />
-        <NavItem to="/test" label="Test" icon={Microphone} />
         <NavItem to="/stats" label="Stats" icon={ChartBar} />
       </nav>
 
@@ -152,12 +93,6 @@ export default function Sidebar() {
         }}
       >
         <NavItem to="/settings" label="Settings" icon={Gear} />
-        <NavItem
-          to="/account"
-          label="Account"
-          icon={User}
-          renderIcon={accountPhoto}
-        />
       </nav>
 
       {/* Version footer */}

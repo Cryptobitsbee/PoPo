@@ -86,6 +86,7 @@ export default function Button({
       // The loader is hidden, so this says an operation is in progress.
       aria-busy={busy || undefined}
       data-popo-press={isStatic ? undefined : ""}
+      data-popo-static={isStatic ? "" : undefined}
       onClick={handleClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => {
@@ -159,7 +160,9 @@ function getVariantStyles(
         border: `1px solid ${
           states.hovered ? "var(--border-default)" : "var(--border-subtle)"
         }`,
-        color: states.hovered ? "var(--text-primary)" : "var(--text-secondary)",
+        // Primary text at rest: in secondary grey these actions read as
+        // disabled. Disabled is shown by opacity.
+        color: "var(--text-primary)",
       };
   }
 }

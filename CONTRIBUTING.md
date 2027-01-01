@@ -26,10 +26,9 @@ pnpm dev
 ```
 
 Transcription needs your own Google Cloud project; see the
-[Get started](README.md#get-started) section. To work on sync, use your own
-Firebase project as described in
-[`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md),
-never the production one.
+[Install](README.md#install) section. PoPo needs no other
+configuration; see
+[`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md).
 
 ## Making a change
 
@@ -70,8 +69,10 @@ fix(paste): restore the clipboard after a failed paste
 - **Speech engine:** read [`docs/GEMINI_TRANSCRIBE_LIVE.md`](docs/GEMINI_TRANSCRIBE_LIVE.md)
   before changing `gcp/`. `gcp/relay.rs` carries every dictation; its limits
   were measured against the real service.
-- **Data:** a new Firestore collection must be added to `firestore.rules`,
-  `apps/desktop/src/lib/cloudDeletion.ts` and `PRIVACY.md` in the same change.
+- **Data:** PoPo is offline-only. Anything new it keeps on the PC must be
+  removed by `commands/local_data.rs` ("Delete all my data on this PC") and
+  listed in `PRIVACY.md` in the same change. Nothing may be sent anywhere but
+  the user's own Google Cloud project or AI Studio key.
 - **Logs** must never contain transcripts, prompts, tokens, keys or
   service-account contents.
 

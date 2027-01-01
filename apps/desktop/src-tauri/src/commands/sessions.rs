@@ -1,16 +1,12 @@
 // commands/sessions.rs — sessions kept on this PC.
 //
-// History lives in Firestore. A session that is not there yet would
-// otherwise exist only in the webview's memory and vanish on restart:
-//
-//   - dictated while signed out, or with "Keep sessions local" on;
-//   - waiting for its first upload (the write failed, or PoPo closed).
-//
-// Each one is a JSON file `local-sessions/<id>.json` under the app data
-// folder, written by the main window (hooks/useSessionSave) and removed
-// once the session is in Firestore or deleted. The file holds the
-// frontend's entry ({ session, owner, upload }) as-is; Rust only checks
-// the id and the size.
+// History lives here. Each session is a JSON file
+// `local-sessions/<id>.json` under the app data folder, written by the
+// main window (hooks/useSessionSave, store/historyStore) and removed when
+// the session is deleted. The file holds the frontend's entry
+// ({ session }) as-is; Rust only checks the id and the size. Files from
+// older builds also carry `owner` and `upload` fields, which the
+// frontend ignores.
 //
 // Saves, deletes and "Delete all my data" run one at a time (`LOCK`):
 // a delete answered before a pending save reached its rename would
@@ -61,7 +57,7 @@ pub(crate) fn local_sessions_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(base.join("local-sessions"))
 }
 
-/// Session ids are uuids; the same pattern the Firestore rules accept.
+/// Session ids are uuids: letters, digits, `-` and `_`.
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128

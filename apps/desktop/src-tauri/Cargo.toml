@@ -1,6 +1,6 @@
 [package]
 name = "popo"
-version = "0.2.1"
+version = "0.3.0"
 description = "PoPo — system-wide AI voice dictation for Windows"
 authors = ["PoPo"]
 license = "Apache-2.0"
@@ -53,6 +53,8 @@ serde_json = "1"
 # Paste mechanic + clipboard. Wired in Phase 2 item [7].
 enigo   = "0.2"
 arboard = "3"
+# Already built as part of arboard; used to read editor markers on a copy.
+clipboard-win = "5.4"
 
 # Win32 bindings. Phase 2 [6,7] add more feature flags as needed.
 windows = { version = "0.58", features = [
@@ -72,6 +74,15 @@ windows = { version = "0.58", features = [
     "Win32_Storage_Packaging_Appx",
     "ApplicationModel",
     "Foundation",
+    # The blur behind the pill (src/glass.rs).
+    "Foundation_Numerics",
+    "System",
+    "UI_Composition",
+    "UI_Composition_Desktop",
+    "UI_ViewManagement",
+    "Win32_Graphics_Dwm",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Composition",
 ] }
 
 # WAV reader. Since Session 66 new recordings are Ogg Opus; hound stays
@@ -92,7 +103,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender   = "0.2"
 anyhow             = "1"
 uuid               = { version = "1", features = ["v4"] }
-once_cell          = "1"
 base64             = "0.23"
 
 # HTTP client for Gemini 3.5 Flash-Lite REST calls (post-transcription

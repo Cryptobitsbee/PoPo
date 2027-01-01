@@ -141,7 +141,7 @@ export default function GCPSetupWizard({ open, onClose }: GCPSetupWizardProps) {
     let cancelled = false;
     (async () => {
       // Push the candidate config to Rust, which validates the
-      // service-account JSON parses and mints a real OAuth2 token.
+      // service-account JSON parses and mints a real access token.
       try {
         await invoke("cmd_set_gcp_config", {
           args: {

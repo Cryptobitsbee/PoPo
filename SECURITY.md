@@ -33,25 +33,22 @@ You should receive an acknowledgement within 7 days. Investigation and release t
 
 Examples include:
 
-- OAuth state/PKCE or loopback-callback bypasses;
-- Firebase Security Rules authorization failures;
 - Tauri IPC, capability, CSP, path traversal, or arbitrary file access;
-- disclosure or plaintext persistence of Gemini keys, OAuth tokens, service-account private keys, transcripts, or audio;
+- disclosure or plaintext persistence of Gemini keys, Google Cloud access tokens, service-account private keys, transcripts, or audio;
 - installer/update/signing-chain compromise;
 - dependency vulnerabilities with a reachable PoPo exploit path.
 
 ## Usually not a vulnerability
 
-- Firebase web configuration values and desktop OAuth client IDs: these are public client identifiers, not secrets;
 - warnings caused only by an unsigned locally built executable;
 - attacks requiring a user to replace their own installed binary or source tree;
-- denial of service against only the reporter's own account with no cross-user or production-cost impact;
+- denial of service against only the reporter's own PC or Google Cloud project;
 - issues that apply only to React Server Components/server actions—PoPo is a static Vite/Tauri client and does not run either.
 
 ## Safe research
 
-Use your own Firebase/GCP projects and synthetic data. Do not access another person's account, incur costs against PoPo's production project, degrade service, upload malware, or publish private data. The project currently offers no bug bounty.
+Use your own Google Cloud project and synthetic data. Do not access another person's PC or account, incur costs against someone else's project, upload malware, or publish private data. The project currently offers no bug bounty.
 
 ## Security design notes
 
-See [Open-source configuration](docs/OPEN_SOURCE_CONFIGURATION.md) and the [release security checklist](docs/RELEASE_SECURITY_CHECKLIST.md). Security Rules and client checks are defense in depth; production quotas, API restrictions, signed releases, and private repository-owner credentials remain operator responsibilities.
+See [Open-source configuration](docs/OPEN_SOURCE_CONFIGURATION.md) and the [release security checklist](docs/RELEASE_SECURITY_CHECKLIST.md). PoPo runs no server; signed releases and private repository-owner credentials remain maintainer responsibilities, and each user's Google Cloud quotas and API restrictions are theirs.

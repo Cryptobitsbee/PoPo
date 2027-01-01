@@ -1,19 +1,11 @@
 import { useState, type MouseEvent } from "react";
-import { AnimatePresence } from "framer-motion";
 import { Outlet } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import WindowControls from "./WindowControls";
-import { useAuth } from "../../hooks/useAuth";
 import { useSessionSave } from "../../hooks/useSessionSave";
 import { useHistorySync } from "../../hooks/useHistorySync";
-import { useModesSync } from "../../hooks/useModesSync";
-import { useSettingsSync } from "../../hooks/useSettingsSync";
-import { useAppIconsSync } from "../../hooks/useAppIconsSync";
-import { useSnippetsSync } from "../../hooks/useSnippetsSync";
-import { useDictionarySync } from "../../hooks/useDictionarySync";
 import { useSnippetUsageEvents } from "../../hooks/useSnippetUsageEvents";
 import { useApplySettingsToRust } from "../../hooks/useApplySettingsToRust";
-import { useAudioUpload } from "../../hooks/useAudioUpload";
 import { useCrossWebviewSync } from "../../hooks/useCrossWebviewSync";
 import FirstRunOverlay, {
   shouldShowFirstRun,
@@ -53,35 +45,11 @@ export default function AppShell() {
     shouldShowFirstRun(),
   );
 
-  // Install the Firebase auth state listener once per main-window
-  // lifetime. Subsequent renders are cheap (hook is idempotent).
-  useAuth();
-
-  // Save every successful dictation to Firestore (if signed in) and
-  // immediately prepend it to the in-memory historyStore.
+  // Keep every successful dictation on this PC and add it to History.
   useSessionSave();
 
-  // Subscribe to Firestore sessions in real-time. Fires when the user
-  // signs in, populating History with all past dictations.
+  // Load the sessions kept on this PC into History at startup.
   useHistorySync();
-
-  // On sign-in, reconcile local modes with Firestore: push seeds if
-  // remote is empty, otherwise replace local with remote.
-  useModesSync();
-
-  // On sign-in, reconcile local Settings (non-GCP) with Firestore.
-  useSettingsSync();
-
-  // On sign-in, subscribe to the deduped app-icons collection so every
-  // machine sees icons for apps the user has dictated into from any
-  // device (see appIconsStore).
-  useAppIconsSync();
-
-  // On sign-in, subscribe to Snippets + Dictionary so the user's
-  // text-expansion shortcuts and speech vocabulary hints follow them
-  // across devices.
-  useSnippetsSync();
-  useDictionarySync();
 
   // Listen for Rust's `snippets:expanded` event and bump usageCount.
   useSnippetUsageEvents();
@@ -90,13 +58,10 @@ export default function AppShell() {
   // core (global-shortcut registration + cpal device pick).
   useApplySettingsToRust();
 
-  // Upload audio to Firebase Storage when storeAudio is on + signed in.
-  useAudioUpload();
-
   // Stay in sync with other Tauri webviews (the Quick switcher window
   // mutates settings + modes too). Without this, picking a mode in the
-  // switcher would update the switcher's own JS store + localStorage
-  // + Firestore, but the main window's Settings page would keep
+  // switcher would update the switcher's own JS store + localStorage,
+  // but the main window's Settings page would keep
   // displaying the old default until the next page reload. Symmetric
   // listener lives in QuickSwitcherPage. See `lib/cross-webview-sync.ts`
   // for the IPC-based bridge.
@@ -115,7 +80,7 @@ export default function AppShell() {
         height: "100%",
         overflow: "hidden",
         position: "relative", // anchors the window controls
-        background: "var(--bg-void)", // absorbs the sidebar bg behind everything
+        background: "var(--glass-void)", // the sidebar sits on this
       }}
     >
       {/* First stop for Tab: past the eight sidebar links to the page
@@ -191,14 +156,11 @@ export default function AppShell() {
 
       {/* First-run setup assistant — covers the entire main window on
           fresh installs. Dismissed by Skip setup or Finish. */}
-      <AnimatePresence>
-        {showFirstRun && (
-          <FirstRunOverlay
-            key="first-run"
-            onDismiss={() => setShowFirstRun(false)}
-          />
-        )}
-      </AnimatePresence>
+      {/* No AnimatePresence: the assistant fades itself out and then
+          calls onDismiss (see FirstRunOverlay `finish`). */}
+      {showFirstRun && (
+        <FirstRunOverlay onDismiss={() => setShowFirstRun(false)} />
+      )}
     </div>
   );
 }

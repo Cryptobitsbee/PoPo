@@ -3,9 +3,7 @@
 // Settings → Store audio used to write 16 kHz PCM-16 WAV: 32 KB/s, so an
 // 18.7 s dictation was 584 KB. Opus at 24 kb/s is about 3 KB/s, roughly a
 // tenth, and wideband speech at that rate is effectively transparent.
-// Smaller files mean faster cloud backup, less Firebase Storage spend,
-// and a 10 MiB Storage-rule cap that now covers ~55 minutes rather than
-// ~5.
+// Smaller files mean less disk space for the recordings kept on this PC.
 //
 // Codec: `opus-rs`, a pure-Rust port of libopus with `#![forbid(unsafe_code)]`,
 // tested bit-for-bit against it. Container: the `ogg` crate. No C

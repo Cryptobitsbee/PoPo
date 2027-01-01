@@ -23,6 +23,8 @@ mod audio;
 mod commands;
 mod focus;
 mod gcp;
+#[cfg(target_os = "windows")]
+mod glass;
 mod hotkey;
 mod startup;
 
@@ -43,12 +45,11 @@ const FIRST_RUN_MARKER: &str = ".installed";
 
 use crate::commands::audio as audio_cmds;
 use crate::commands::gcp as gcp_cmds;
-use crate::commands::oauth as oauth_cmds;
 use crate::commands::settings as settings_cmds;
 
 /// Prewarm whichever Gemini provider the user selected. Branches on
 /// `PopoState.gemini_provider`:
-///   - "vertex" (default): mints an OAuth token from the GCP service
+///   - "vertex" (default): mints an access token from the GCP service
 ///     account (the same credential transcription uses) and warms the
 ///     Vertex endpoint.
 ///   - "aistudio": warms the AI Studio endpoint with the stored API key.
@@ -96,12 +97,10 @@ async fn prewarm_gemini_for_state(state: &crate::hotkey::PopoState) {
     }
 }
 use crate::commands::system as system_cmds;
-use crate::commands::test as test_cmds;
-use crate::commands::test::TestRecordingState;
 
 /// Custom Tauri commands are otherwise globally invokable by every webview.
-/// Keep each auxiliary webview's surface explicit. The pill gets exactly one
-/// no-argument command that opens a compile-time Windows settings URI; unknown
+/// Keep each auxiliary webview's surface explicit. The pill can open a
+/// compile-time Windows settings URI and place the blur behind itself; unknown
 /// labels remain fully denied. Plugin/core capabilities are still governed by
 /// the capability JSON files.
 fn custom_command_allowed(window_label: &str, command: &str) -> bool {
@@ -119,7 +118,7 @@ fn custom_command_allowed(window_label: &str, command: &str) -> bool {
                 // to let that outrank a per-app binding.
                 | "cmd_set_pending_forced_mode"
         ),
-        "pill" => command == "cmd_open_mic_settings",
+        "pill" => matches!(command, "cmd_open_mic_settings" | "cmd_set_pill_glass"),
         _ => false,
     }
 }
@@ -138,7 +137,6 @@ pub fn run() {
     tauri::Builder::default()
         // popo's runtime state (current recording session, future flags).
         .manage(state)
-        .manage(TestRecordingState::default())
         // Closing the main window (Alt+F4, the taskbar's Close window)
         // hides it, like its own X button. Destroying it would stop
         // settings reaching the engine and History saving, and leave the
@@ -202,14 +200,15 @@ pub fn run() {
                 gcp_cmds::cmd_gcp_key_project_id,
                 gcp_cmds::cmd_gemini_test_connection,
                 gcp_cmds::cmd_update_language,
-                oauth_cmds::cmd_start_oauth_listener,
-                oauth_cmds::cmd_open_oauth_url,
                 settings_cmds::cmd_list_mics,
                 settings_cmds::cmd_set_mic,
                 settings_cmds::cmd_set_hotkey,
                 settings_cmds::cmd_get_current_hotkey,
                 settings_cmds::cmd_set_recording_mode,
                 settings_cmds::cmd_set_restore_clipboard,
+                settings_cmds::cmd_set_voice_edit,
+                #[cfg(target_os = "windows")]
+                glass::cmd_set_pill_glass,
                 settings_cmds::cmd_set_silence_detection,
                 settings_cmds::cmd_set_store_audio,
                 settings_cmds::cmd_set_sound_effects,
@@ -232,9 +231,9 @@ pub fn run() {
                 settings_cmds::cmd_set_gemini_provider,
                 // Running-apps enumeration for AppPicker UIs
                 crate::commands::apps::cmd_list_running_apps,
-                // Export + account management
+                // Export + "Delete all my data on this PC"
                 crate::commands::export::cmd_export_history,
-                crate::commands::account::cmd_clear_local_user_data,
+                crate::commands::local_data::cmd_clear_local_user_data,
                 // Quick Mode Switcher
                 crate::commands::switcher::cmd_show_mode_switcher,
                 crate::commands::switcher::cmd_hide_mode_switcher,
@@ -249,13 +248,10 @@ pub fn run() {
                 crate::commands::sessions::cmd_local_sessions_delete,
                 crate::commands::engine_snapshot::cmd_save_engine_snapshot,
                 audio_cmds::cmd_get_audio_peaks,
-                audio_cmds::cmd_get_cloud_audio_peaks,
                 // Unfinished-recording recovery (ROADMAP #5)
                 crate::commands::recovery::cmd_list_recoveries,
                 crate::commands::recovery::cmd_recover_recording,
                 crate::commands::recovery::cmd_discard_recovery,
-                test_cmds::cmd_test_dictate_start,
-                test_cmds::cmd_test_dictate_stop,
                 system_cmds::cmd_launch_uninstaller,
                 system_cmds::cmd_open_mic_settings,
                 system_cmds::cmd_open_updates,
@@ -286,7 +282,7 @@ pub fn run() {
 
             let _tray = TrayIconBuilder::with_id("main-tray")
                 .tooltip("PoPo")
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tauri::include_image!("icons/tray.png"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -521,7 +517,7 @@ pub fn run() {
                     // gRPC model instance after ~5 minutes idle.
 
                     // Gemini: branch on the selected provider. The
-                    // helper mints a Vertex OAuth token when needed,
+                    // helper mints a Vertex access token when needed,
                     // or uses the AI Studio key. No-op when unset.
                     {
                         let provider = state
@@ -1080,9 +1076,10 @@ mod ipc_origin_tests {
 
     #[test]
     fn pill_has_only_the_fixed_microphone_settings_action() {
+        assert!(custom_command_allowed("pill", "cmd_set_pill_glass"));
         assert!(custom_command_allowed("pill", "cmd_open_mic_settings"));
         assert!(!custom_command_allowed("pill", "cmd_get_gcp_config"));
-        assert!(!custom_command_allowed("pill", "cmd_open_oauth_url"));
+        assert!(!custom_command_allowed("pill", "cmd_open_updates"));
         assert!(!custom_command_allowed("pill", "cmd_launch_uninstaller"));
     }
 

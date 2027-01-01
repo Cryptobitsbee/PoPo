@@ -41,7 +41,6 @@
 //   - the live chunk forwarder and the release-time tail flush in
 //     `hotkey`, incrementally, through `new_samples_offset`
 //   - the crash-recovery journal (`audio::recovery`), incrementally
-//   - the Test page (`commands::test`), which drains it at the end
 //
 // It is a ring, not a recording: once full it drops the oldest audio.
 // The complete recording lives in the recovery journal.

@@ -7,14 +7,12 @@ import AppFilter, { type AppOption } from "./AppFilter";
  *
  * Per brief §3 History + Session 30 polish:
  *   Left: "N sessions"  GeistPixelGrid --text-xs --text-secondary
- *   Right: search input (bg --bg-elevated, borderless, rounded-full) +
+ *   Right: search input (bg --bg-elevated, borderless, rounded) +
  *          themed date-range picker (calendar popover).
  */
 
 export interface HistoryControlsProps {
   totalCount: number;
-  /** Older cloud sessions exist beyond the ones loaded. */
-  moreAvailable?: boolean;
   filteredCount: number;
   query: string;
   onQueryChange: (q: string) => void;
@@ -30,7 +28,6 @@ export interface HistoryControlsProps {
 
 export default function HistoryControls({
   totalCount,
-  moreAvailable = false,
   filteredCount,
   query,
   onQueryChange,
@@ -69,9 +66,7 @@ export default function HistoryControls({
       >
         {showingFiltered
           ? `${filteredCount} of ${totalCount} sessions`
-          : moreAvailable
-            ? `${totalCount} sessions loaded`
-            : `${totalCount} ${totalCount === 1 ? "session" : "sessions"}`}
+          : `${totalCount} ${totalCount === 1 ? "session" : "sessions"}`}
       </span>
 
       {/* Right: search + date filter */}
@@ -93,7 +88,7 @@ export default function HistoryControls({
             height: 32,
             padding: "0 12px",
             background: "var(--bg-elevated)",
-            borderRadius: "var(--radius-pill)",
+            borderRadius: "var(--radius-button)",
             border: "1px solid transparent",
             transition: "border-color 120ms ease",
             // Compact — the row already reads as a search by virtue

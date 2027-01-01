@@ -11,8 +11,8 @@ Do not call an official build release-ready until all are resolved:
 - [ ] Obtain qualified privacy/legal review for actual markets and users.
 - [x] Enable GitHub private vulnerability reporting, secret scanning/push protection, Dependabot alerts and security-fix PRs, and protected `main` with required CI/security reviews (December 2, 2026: ruleset "Require CI on main" requires a pull request and the CI, CodeQL, dependency review, OSV, RustSec and secret-scan checks).
 - [x] Microsoft Store publisher identity validated; PoPo is in the Store since December 4, 2026 (Store ID 9MVFK1RFMD2X). The GitHub installer still needs a code-signing service or trusted Authenticode CA. Options and their eligibility are compared in [`CODE_SIGNING.md`](CODE_SIGNING.md).
-- [ ] Deploy the reviewed Firebase Rules and complete disposable-account deletion tests using owner credentials. The Session 66 `storage.rules` and `firestore.rules` must be live **before** this client ships: earlier storage rules failed to evaluate and denied every audio upload, earlier Firestore rules reject an `.opus` cloud path, and their 10 MiB recording and 100,000-character transcript limits are too small for the 2-hour dictations this client allows (now 24 MiB and 200,000).
-- [x] `apps/desktop/src-tauri/Cargo.lock` is committed (Session 66; it was gitignored, so `--locked` had nothing to hold to and the scheduled RustSec job failed to load it). Compatible updates cleared all 17 RustSec vulnerabilities, and raising the `undici` and `@grpc/grpc-js` overrides cleared the OSV findings; both audits pass locally. Re-run them for every release.
+- [x] ~~Deploy the reviewed Firebase Rules and complete disposable-account deletion tests.~~ **Removed: PoPo is offline-only (no sign-in, sync or Firebase).** The rules files and Firebase configuration are gone from the repository.
+- [x] `apps/desktop/src-tauri/Cargo.lock` is committed (Session 66; it was gitignored, so `--locked` had nothing to hold to and the scheduled RustSec job failed to load it). Compatible updates cleared all 17 RustSec vulnerabilities. The `undici`, `protobufjs`, `websocket-driver` and `@grpc/grpc-js` overrides that cleared OSV findings in Firebase's dependencies were removed with Firebase. Re-run them for every release.
 - [x] Ship third-party license notices with the binary. `node scripts/gen-third-party-notices.mjs` writes `THIRD_PARTY_NOTICES.txt` (Rust crates via `cargo about`, npm production packages via `pnpm licenses`), and the NSIS installer and MSIX install it next to `popo.exe` with `LICENSE.txt` and `NOTICE.txt`. Regenerate and commit it for every release (section 1). BSD-3-Clause crates such as `opus-rs` and `ogg` require their copyright notice in the documentation of a binary distribution.
 - [ ] Complete the manual end-to-end matrix below on a clean supported Windows machine.
 - [ ] Decide and disclose the launch-stage risk of the core path. Dictation runs on `gemini-3.5-transcribe-live-preview`, a **Preview** model; language auto-detect and custom vocabulary are **Preview**; the `SMART` formatting mode used by the Auto mode is **Experimental**. Google may change or withdraw Preview/Experimental features without the notice given for GA. Release notes and the Store listing must not describe transcription as GA-backed, and there must be a plan for a model ID change (it is one constant, `MODEL_ID` in `gcp/transcribe_live.rs`).
@@ -20,7 +20,7 @@ Do not call an official build release-ready until all are resolved:
 ## 1. Source and dependency gate
 
 - [ ] Release from a protected tag/commit with reviewed changes only; do not build from an unexplained dirty tree.
-- [ ] Confirm no `.env.local`, service-account/Admin JSON, Gemini/API key, OAuth secret, PFX/P12/PVK/P8/JKS/keystore, password, token, or Store credential is tracked or present in the build context.
+- [ ] Confirm no `.env.local`, service-account JSON, Gemini/API key, PFX/P12/PVK/P8/JKS/keystore, password, token, or Store credential is tracked or present in the build context.
 - [ ] Review every dependency/lockfile change and any `pnpm.overrides` acceptance.
 - [ ] Regenerate the license notices and commit any change before tagging. The generator stops on a license that is not on its accepted list, and warns about a crate with no copyright line; resolve both rather than editing the output by hand:
 
@@ -49,24 +49,20 @@ Do not call an official build release-ready until all are resolved:
 - [x] ~~Review the explicit OSV acceptance for React Router.~~ Retired in Session 66: `react-router-dom` 7.18.7 includes the fix for `GHSA-qwww-vcr4-c8h2`, and `scripts/audit-osv.mjs` now accepts nothing. Any new acceptance needs a written reason tied to an exact version.
 - [ ] Ensure CI, CodeQL, dependency review, Gitleaks, and RustSec are green. Investigate failures; never bypass them just to ship.
 
-## 2. Firebase, OAuth, and privacy gate
+## 2. Privacy gate
 
-- [ ] Official artifacts contain only the intended production **public** Firebase web config, Firestore database ID, Storage bucket, and desktop OAuth client ID.
-- [ ] Fork/PR/dev builds use isolated projects or blank Firebase configuration; they do not consume production.
-- [ ] Firebase Google sign-in is enabled and the consent/branding configuration matches the publisher.
-- [ ] Deploy `firestore.rules` and `storage.rules` to the exact production project; preserve deployment output.
-- [ ] Verify API restrictions, Authentication/Firestore/Storage quotas, billing budgets/alerts, and monitoring. Desktop App Check is not treated as protection unless a real custom attestation backend exists.
-- [ ] Verify `PRIVACY.md`, in-app copy, Store privacy URL, and actual network behavior agree. Do not claim “local only” when signed-in sync, audio backup, transcription (Gemini 3.5 Transcribe Live), or Gemini formatting is enabled. Transcription always sends audio to Vertex AI; there is no offline path today.
-- [ ] Confirm logs contain no transcript/prompt text, tokens, API keys, service-account contents, or bearer download URLs.
-- [ ] On a disposable account, test cross-user denial and complete deletion of profile, sessions (including >200/remote-only), modes, settings, snippets, dictionary, app icons, diagnostics, Storage audio (`.opus` and legacy `.wav`), Auth user, local recordings, unfinished-recording copies, browser stores, GCP metadata, DPAPI key, and next-launch logs.
-- [ ] Confirm individual session deletion removes the local recording, Firestore record, and cloud recording (either format) even if privacy mode was enabled after the original sync.
+- [x] ~~Firebase web config, Firestore database ID, Storage bucket and desktop OAuth client ID in official artifacts; isolated Firebase projects for forks; Firebase sign-in/consent configuration; deploying `firestore.rules` and `storage.rules`; Firebase quotas and App Check.~~ **Removed: PoPo is offline-only (no sign-in, sync or Firebase).**
+- [ ] Confirm the built bundle contains no Firebase SDK and no `VITE_FIREBASE_*`/OAuth client values, and that the only network destinations are `aiplatform.googleapis.com` (and `us-`/`eu-aiplatform.googleapis.com` when that location is chosen), `oauth2.googleapis.com` (service-account token exchange) and `generativelanguage.googleapis.com`.
+- [ ] Verify `PRIVACY.md`, in-app copy, Store privacy URL, and actual network behavior agree. Data stays on the PC, but transcription always sends audio to the user's Vertex AI project, and AI formatting sends text to Vertex AI or AI Studio; do not describe PoPo as working without a network.
+- [ ] Confirm logs contain no transcript/prompt text, tokens, API keys, or service-account contents.
+- [ ] Test **Settings → Privacy → Delete all my data on this PC**: it removes sessions, local recordings (`.opus` and legacy `.wav`), unfinished-recording copies, saved dictation settings, modes, snippets, dictionary, app icons, browser stores, GCP metadata, the DPAPI key, and next-launch logs, and leaves the user's service-account JSON in place.
+- [ ] Confirm individual session deletion removes the session file and its local recording (either format).
 
 ## 3. Manual application smoke matrix
 
 Run against the exact release candidate, with DevTools disabled and production CSP/capabilities:
 
-- [ ] Google system-browser sign-in succeeds with the matched Desktop client ID/issued credential plus PKCE; cancellation, wrong state, spoofed loopback request, timeout, and concurrent sign-in fail safely. Confirm the embedded Desktop credential is treated as extractable metadata, never a confidential security boundary.
-- [ ] Sign-out/sign-in persistence and Firebase token refresh work.
+- [x] ~~Google system-browser sign-in (PKCE, loopback callback), sign-out and Firebase token refresh.~~ **Removed: PoPo is offline-only (no sign-in, sync or Firebase).**
 - [ ] Gemini 3.5 Transcribe Live dictation works on all three tiers (Auto-format off = VERBATIM, Auto mode = SMART, a prompted mode = VERBATIM + Flash-Lite), with auto-detect and with an explicit language, and with a Dictionary term under auto-detect.
 - [ ] A warm socket is reused for back-to-back dictations, and an idle of 11+ minutes forces a `goAway` reconnect without a failed dictation.
 - [ ] With Vertex AI API disabled or `roles/aiplatform.user` missing, dictation fails closed with the error naming both, not a silent empty paste.
@@ -74,18 +70,19 @@ Run against the exact release candidate, with DevTools disabled and production C
 - [ ] On a two-monitor setup, the pill appears on the monitor of the app being dictated into, and a dragged pill is not re-centred while it stays on that monitor.
 - [ ] AI Studio Gemini works and the key survives restart via DPAPI without appearing in local storage/logs.
 - [ ] Vertex Gemini works in `global`, `us`, and/or `eu` as configured.
-- [ ] Firestore session/settings/modes/snippets/dictionary/icon sync works across two devices/accounts as expected.
-- [ ] Optional audio local save, cloud upload, authenticated playback, legacy playback, and deletion work. With Store audio on, a new dictation saves `{id}.opus`, plays at the right speed with a waveform in History, uploads as `audio/ogg`, and plays from the cloud on a second signed-in device. A `.wav` saved by an earlier build still plays, shows its waveform, and deletes locally and from the cloud.
+- [x] ~~Firestore sync across devices/accounts; cloud audio upload and playback.~~ **Removed: PoPo is offline-only (no sign-in, sync or Firebase).**
+- [ ] History survives a restart: sessions, edits and deletions are read back from `local-sessions\`.
+- [ ] Optional audio save, playback, legacy playback, and deletion work. With Store audio on, a new dictation saves `{id}.opus` and plays at the right speed with a waveform in History. A `.wav` saved by an earlier build still plays, shows its waveform, and deletes.
 - [ ] Long dictation (segment relay): a 10-minute and a 30-minute dictation are transcribed in full (check the end of the text against the end of the recording), the log shows one `relay: segment N ends at …` line about every 2.5–3.25 minutes, and release to paste takes about a second. With Store audio on, the saved recording is full length, the pill is back to sleep right after the paste, and the recording appears in History a few seconds later. Unplug the network for ~20 s mid-dictation: the dictation still completes, or fails with "Recording saved. Transcribe it from History." At 1:59:00 the pill shows "1 minute left"; at 2:00:00 the dictation stops and pastes.
 - [ ] A paste that fails (focus moved to a window that rejects it) still saves the session to History.
-- [ ] With Privacy mode on, Store audio on and signed in, a new recording is saved locally but **not** uploaded to Firebase Storage.
+- [x] ~~Privacy mode ("Keep sessions local") blocks uploads.~~ **Removed: PoPo is offline-only (no sign-in, sync or Firebase).** Old saved settings that still carry `privacyMode` load without error.
 - [ ] Unfinished-recording recovery: end the process mid-dictation (Task Manager), relaunch, and History offers the recording; Transcribe adds it at its original time without pasting, Discard deletes it. A transcription that fails (for example offline) is offered the same way. Copies older than 7 days are gone after a relaunch.
 - [ ] Vocabulary suggestions: correcting the same word in History across three different sessions offers it for the Dictionary, both under the edit and on the Dictionary page under "Suggested from your corrections"; **Add** and **Don't suggest** both work by keyboard and with a screen reader.
 - [ ] History export permits only the user-approved `.json`/`.txt` save path.
-- [ ] Main, pill, and Quick Switcher behavior works under split capabilities; the pill can invoke only the fixed no-argument `cmd_open_mic_settings`, unknown webviews cannot invoke app commands, and OAuth/session/test events reach only their intended webviews.
+- [ ] Main, pill, and Quick Switcher behavior works under split capabilities; the pill can invoke only the fixed no-argument `cmd_open_mic_settings`, unknown webviews cannot invoke app commands, and session/test events reach only their intended webviews.
 - [ ] Push-to-talk, toggle, silence stop, clipboard restore, per-app paste overrides, mode hotkeys, tray, autostart, wake/single-instance behavior, uninstall, and the paste-target matrix pass.
-- [ ] CSP causes no unexpected blocked Firebase/OAuth/audio/font requests and permits no unexpected remote script/frame/object/form load.
-- [ ] Account deletion is retried after simulated network interruption and Firebase recent-login failure.
+- [ ] CSP causes no unexpected blocked audio/font requests and permits no unexpected remote script/frame/object/form load.
+- [ ] Delete all my data on this PC can be retried after a simulated failure (for example a recording held open by another program) and finishes the job.
 
 ## 4. Choose the Windows distribution path
 
@@ -102,7 +99,7 @@ The Store is the strongest path for reducing download warnings. Microsoft states
 - [ ] Decide packaged MSIX versus the Store's supported existing desktop-installer path. Validate the current Tauri/NSIS install, update, repair, and uninstall behavior against the chosen Store requirements.
 - [ ] Ensure versioning and publisher identity in the package/installer match Partner Center exactly.
 - [ ] Run Windows App Certification Kit/Partner Center preflight as applicable, submit a private flight, install from the Store, and repeat the smoke/deletion matrix.
-- [ ] Do not assume Store acceptance validates privacy, backend Rules, or all malware/security behavior; retain the independent gates above.
+- [ ] Do not assume Store acceptance validates privacy or all malware/security behavior; retain the independent gates above.
 
 ### Direct download: signing service or trusted Authenticode certificate
 
@@ -152,18 +149,16 @@ Authenticode proves publisher/integrity; it does **not** guarantee immediate Sma
 
 ## 6. Publish and rollback
 
-- [ ] Tag/version, in-app version, filename, release notes, Store listing, and Firebase/privacy documentation agree.
+- [ ] Tag/version, in-app version, filename, release notes, Store listing, and privacy documentation agree.
 - [ ] Release notes disclose security/privacy-impacting changes and known limitations without exposing exploit details before users can update.
 - [ ] Upload only verified signed artifacts from the protected release job; download them again and re-verify signature/hash.
 - [ ] Test the actual public URL/Store install, first run, update path, and uninstall/data-retention choices.
-- [ ] Retain private build provenance, SBOM/dependency locks, hashes, signing evidence, Firebase ruleset version, and test results.
-- [ ] Have a rollback/revocation plan: remove compromised downloads, revoke/disable credentials or signing access, rotate API/OAuth resources where appropriate, publish an advisory, and ship a newly signed fixed version. Never overwrite a released binary in place under the same version/hash.
+- [ ] Retain private build provenance, SBOM/dependency locks, hashes, signing evidence, and test results.
+- [ ] Have a rollback/revocation plan: remove compromised downloads, revoke/disable credentials or signing access, rotate API resources where appropriate, publish an advisory, and ship a newly signed fixed version. Never overwrite a released binary in place under the same version/hash.
 
 ## Residual risks to re-evaluate
 
-- Desktop code and public identifiers can be extracted; client-side checks cannot protect a backend without Rules/quotas/monitoring.
-- A static secret cannot provide meaningful desktop App Check attestation.
 - Direct-download SmartScreen reputation is not guaranteed by a valid signature.
 - User-selected service-account JSON remains a long-lived external private key outside PoPo's deletion boundary.
-- Firebase/Google provider retention and legal obligations are controlled partly by project configuration and provider terms.
-- CSP/capability/rule correctness still requires runtime/emulator testing; compilation alone is insufficient.
+- Google provider retention and legal obligations are controlled partly by the user's project configuration and provider terms.
+- CSP/capability correctness still requires runtime testing; compilation alone is insufficient.

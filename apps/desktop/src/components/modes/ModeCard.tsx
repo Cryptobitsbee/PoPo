@@ -152,6 +152,7 @@ export default function ModeCard({
           type="button"
           title={mode.name}
           aria-label={`Edit ${mode.name}`}
+          data-popo-static=""
           dir="auto"
           style={{
             display: "block",
@@ -217,9 +218,7 @@ export default function ModeCard({
           fontFamily: "var(--font-pixel-line)",
           fontSize: "var(--text-sm)",
           lineHeight: 1.4,
-          color: isSmartMode
-            ? "var(--text-secondary)"
-            : "var(--text-secondary)",
+          color: "var(--text-secondary)",
           display: "-webkit-box",
           WebkitBoxOrient: "vertical",
           WebkitLineClamp: 3,
@@ -234,7 +233,7 @@ export default function ModeCard({
       >
         {isSmartMode
           ? "Cleaned up during transcription: filler words removed, spoken corrections resolved, punctuation, capitalisation, and list, number and date formatting applied. No separate AI step, so it is the fastest mode."
-          : mode.systemPrompt}
+          : mode.systemPrompt.trim().split("\n")[0]}
       </p>
 
       {/* Footer */}

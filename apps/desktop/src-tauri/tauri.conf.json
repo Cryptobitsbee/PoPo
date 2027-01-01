@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2.0.0",
   "productName": "PoPo",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "identifier": "ai.popo.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -16,15 +16,17 @@
         "url": "/",
         "title": "PoPo",
         "decorations": false,
-        "transparent": false,
+        "transparent": true,
+        "theme": "Dark",
+        "windowEffects": { "effects": ["acrylic"] },
         "width": 1080,
         "height": 680,
         "minWidth": 800,
         "minHeight": 520,
         "resizable": true,
+        "maximizable": false,
         "center": true,
-        "visible": false,
-        "backgroundColor": "#0D0D0D"
+        "visible": false
       },
       {
         "label": "pill",
@@ -59,8 +61,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' ipc: http://ipc.localhost https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com; media-src 'self' blob: https://firebasestorage.googleapis.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'none'",
-      "devCsp": "default-src 'self'; script-src 'self' http://localhost:1420; style-src 'self' 'unsafe-inline' http://localhost:1420; font-src 'self' data: http://localhost:1420; img-src 'self' data: blob: http://localhost:1420 https://*.googleusercontent.com; connect-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com; media-src 'self' blob: https://firebasestorage.googleapis.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://aiplatform.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' http://localhost:1420; style-src 'self' 'unsafe-inline' http://localhost:1420; font-src 'self' data: http://localhost:1420; img-src 'self' data: blob: http://localhost:1420; connect-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 https://aiplatform.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {

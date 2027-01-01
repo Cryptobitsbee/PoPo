@@ -25,6 +25,9 @@ pub mod paste;
 #[cfg(target_os = "windows")]
 pub mod app_icon;
 
+#[cfg(target_os = "windows")]
+pub mod selection;
+
 // focus/app_enum — enumerate top-level running apps for the picker UI.
 // Powers `cmd_list_running_apps` which Settings (paste overrides) and
 // Modes (per-mode app bindings) both consume.
@@ -37,7 +40,8 @@ pub mod app_enum;
 #[cfg(target_os = "windows")]
 #[allow(unused_imports)]
 pub use self::windows::{
-    get_clipboard_text, get_foreground_hwnd, set_clipboard_text, set_foreground_hwnd,
+    clear_clipboard, get_clipboard_text, get_foreground_hwnd, set_clipboard_text,
+    set_foreground_hwnd,
 };
 
 // Non-Windows stubs so the crate still compiles on the dev tooling

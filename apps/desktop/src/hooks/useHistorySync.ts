@@ -1,68 +1,48 @@
 import { useEffect } from "react";
-import { subscribeToSessions } from "../lib/firestore";
-import { loadLocalAudioPaths, loadLocalSessions, retryUploads } from "../lib/sessionUpload";
-import { dataOwner } from "../lib/pendingSync";
-import { historyClears, useHistoryStore } from "../store/historyStore";
-import { useAuthStore } from "../store/authStore";
-import { isFirebaseConfigured } from "../lib/firebase";
+import { invoke } from "@tauri-apps/api/core";
+import { historyClears, useHistoryStore, type LocalSessionEntry } from "../store/historyStore";
 
 /**
- * useHistorySync — fill History.
- *
- *   - At startup, the sessions kept on this PC (commands/sessions.rs)
- *     and where their recordings are.
- *   - While signed in, the account's sessions from Firestore, live. Each
- *     snapshot also retries sessions still waiting for their upload.
- *   - On sign-out, lib/accountData removes the cloud sessions from the
- *     screen; the ones kept on this PC stay.
+ * useHistorySync — fill History at startup with the sessions kept on
+ * this PC (commands/sessions.rs) and where their recordings are.
  */
-/** This PC's sessions and recording paths are loaded (see below). */
-let localLoaded = false;
-
 export function useHistorySync() {
-  const uid = useAuthStore((s) => (s.status === "signed-in" ? (s.user?.uid ?? null) : null));
-  const status = useAuthStore((s) => s.status);
-  const remoteLimit = useHistoryStore((s) => s.remoteLimit);
-
   useEffect(() => {
     let cancelled = false;
-    const clearsBefore = historyClears();
-    // Both first: an upload needs the session's recording path, and a
-    // session saved before its recording was encoded finds it only in
-    // the scan. Retried uploads wait for both (`localLoaded`).
-    void Promise.all([loadLocalAudioPaths(), loadLocalSessions()]).then(
-      ([paths, entries]) => {
-        // "Delete all my data" ran while this read was out: its result
-        // is the deleted list and must not come back.
-        if (cancelled || historyClears() !== clearsBefore) return;
-        useHistoryStore.getState().setAudioPaths(paths);
-        useHistoryStore.getState().setLocal(entries);
-        localLoaded = true;
-        const { user, status: now } = useAuthStore.getState();
-        if (now === "signed-in" && user?.uid && dataOwner() === user.uid) retryUploads(user.uid);
-      },
-    );
+    void loadHistoryFromDisk(() => cancelled);
     return () => {
       cancelled = true;
     };
   }, []);
+}
 
-  useEffect(() => {
-    // Signed out or no Firebase: History shows only this PC's sessions.
-    if (status === "signed-out" || status === "unconfigured") {
-      if (!useHistoryStore.getState().hydrated) useHistoryStore.getState().setRemote([]);
-    }
-    if (!isFirebaseConfigured || !uid) return;
+/**
+ * Read the sessions and recording paths on disk into historyStore.
+ * Also used after "Delete all my data" fails, to show what is left.
+ */
+export async function loadHistoryFromDisk(cancelled: () => boolean = () => false): Promise<void> {
+  const clearsBefore = historyClears();
+  const [paths, entries] = await Promise.all([loadLocalAudioPaths(), loadLocalSessions()]);
+  // "Delete all my data" ran while this read was out: its result is the
+  // deleted list and must not come back.
+  if (cancelled() || historyClears() !== clearsBefore) return;
+  useHistoryStore.getState().setAudioPaths(paths);
+  useHistoryStore.getState().setLocal(entries);
+}
 
-    const unsubscribe = subscribeToSessions(
-      uid,
-      (sessions) => {
-        if (useAuthStore.getState().deleting || dataOwner() !== uid) return;
-        useHistoryStore.getState().setRemote(sessions);
-        if (localLoaded) retryUploads(uid);
-      },
-      remoteLimit,
-    );
-    return () => unsubscribe();
-  }, [uid, status, remoteLimit]);
+async function loadLocalSessions(): Promise<LocalSessionEntry[]> {
+  try {
+    return await invoke<LocalSessionEntry[]>("cmd_local_sessions_list");
+  } catch {
+    return []; // outside Tauri, or the folder cannot be read
+  }
+}
+
+/** Where each session's recording is on this PC, by session id. */
+async function loadLocalAudioPaths(): Promise<Record<string, string>> {
+  try {
+    return await invoke<Record<string, string>>("cmd_local_audio_paths");
+  } catch {
+    return {}; // outside Tauri, or no recordings saved
+  }
 }

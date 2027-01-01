@@ -1,10 +1,5 @@
 import { create } from "zustand";
 import type { DictionaryEntry } from "@popo/shared-types";
-import {
-  saveDictionaryEntry as firestoreSaveEntry,
-  deleteDictionaryEntry as firestoreDeleteEntry,
-} from "../lib/firestore";
-import { syncRemove, syncUpsert } from "../lib/syncWrites";
 
 /**
  * dictionaryStore - custom vocabulary for the transcription engine.
@@ -32,7 +27,6 @@ interface DictionaryState {
 
   upsert: (entry: DictionaryEntry) => void;
   remove: (id: string) => void;
-  setAll: (entries: DictionaryEntry[]) => void;
   reset: () => void;
 }
 
@@ -56,15 +50,6 @@ function persistToStorage(entries: DictionaryEntry[]) {
   }
 }
 
-// Every change is recorded until Firestore confirms it (lib/pendingSync).
-function syncSave(entry: DictionaryEntry) {
-  syncUpsert("dictionary", entry, firestoreSaveEntry);
-}
-
-function syncDelete(id: string) {
-  syncRemove("dictionary", id, firestoreDeleteEntry);
-}
-
 export const useDictionaryStore = create<DictionaryState>((set, get) => ({
   entries: loadFromStorage(),
   hydrated: true,
@@ -77,25 +62,12 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
         : [...get().entries, entry];
     set({ entries: next });
     persistToStorage(next);
-    syncSave(entry);
   },
 
   remove: (id) => {
     const next = get().entries.filter((e) => e.id !== id);
     set({ entries: next });
     persistToStorage(next);
-    syncDelete(id);
-  },
-
-  setAll: (entries) => {
-    const seen = new Set<string>();
-    const deduped = entries.filter((e) => {
-      if (seen.has(e.id)) return false;
-      seen.add(e.id);
-      return true;
-    });
-    set({ entries: deduped });
-    persistToStorage(deduped);
   },
 
   reset: () => {
