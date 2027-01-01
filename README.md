@@ -1,56 +1,76 @@
 <div align="center">
 
-<img src="docs/assets/readme/hero.svg" alt="PoPo, voice typing for Windows. Hold, talk, let go: 'Um, let's meet on Thursday, sorry, Friday at four' is typed as 'Let's meet on Friday at four.'" width="100%">
-
-<br><br>
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/readme/hero-narrow.svg">
+  <img src="docs/assets/readme/hero.svg" alt="PoPo, voice typing for Windows. Hold, talk, let go: 'Um, let's meet on Thursday, sorry, Friday at four' is typed as 'Let's meet on Friday at four.'" width="100%">
+</picture>
 
 <a href="https://apps.microsoft.com/detail/9MVFK1RFMD2X"><img src="docs/assets/readme/button-store.svg" alt="Get it from Microsoft Store" height="44"></a>&nbsp;
 <a href="https://github.com/Cryptobitsbee/PoPo/releases/latest"><img src="docs/assets/readme/button-download.svg" alt="Download for Windows 10" height="44"></a>
 
 Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, talk, and let go. Your words appear at the cursor, in any app.
 
-[User guide](docs/USER_GUIDE.md) · [Privacy](PRIVACY.md) · [Releases](https://github.com/Cryptobitsbee/PoPo/releases) · [Contributing](CONTRIBUTING.md)
+[Features](#features) · [Install](#install) · [Privacy](#privacy) · [How it works](#how-it-works) · [Contribute](#contributing) · [Docs](#documentation)
 
 </div>
 
-<br>
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/readme/edit-narrow.svg">
+  <img src="docs/assets/readme/edit.svg" alt="Edit by voice: select a sentence, hold the shortcut, say 'Make it a numbered list', and the selection becomes a list." width="100%">
+</picture>
 
-<img src="docs/assets/readme/edit.svg" alt="Edit by voice: select a sentence, hold the shortcut, say 'Make it a numbered list', and the selection becomes a list." width="100%">
+## Features
 
-<br>
-
-## What you get
-
-- **Clean text.** Filler words drop out and spoken corrections are applied, with Auto-format on.
-- **A tone for every app.** Casual, Professional, Email, Code or your own prompt, switched by app.
+- **Dictate anywhere.** Email, chat, documents and code editors, anywhere you can paste.
+- **Edit by voice.** Select text, hold the same shortcut and say what to change. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it.
+- **Clean text.** With Auto-format on, filler words drop out and spoken corrections are applied.
+- **A tone for every app.** Auto, Casual, Professional, Email, Code or your own prompt, switched by app or with <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd>.
 - **Your words, your way.** Snippets for text you repeat, a dictionary for names, and 86 language options.
-- **Made for long talks.** Up to two hours in one go, and History recovers an interrupted dictation.
-- **Stays out of the way.** A small pill at the bottom of the screen, frosted glass on Windows 11.
+- **Long dictations.** Up to two hours in one go, and History recovers an interrupted one.
+- **Out of the way.** A small pill at the bottom of the screen, frosted glass on Windows 11.
 
 ## Install
 
-- **Windows 11:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X). It's signed and updates itself.
-- **Windows 10:** download `x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest). It isn't code-signed yet, so choose **More info → Run anyway** if SmartScreen asks.
+| | Windows 11 | Windows 10 |
+|---|---|---|
+| **Get it** | [Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X) | `x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) |
+| **Updates** | Automatic | Run the newer installer |
+| **Signing** | Signed by Microsoft | Not yet signed. Choose **More info → Run anyway** |
 
-You need a microphone and a Google Cloud project with billing enabled. The setup assistant walks you through connecting it.
+You need a microphone and a Google Cloud project with billing enabled. The setup assistant walks you through connecting it, and the [user guide](docs/USER_GUIDE.md) covers everything else.
 
-## Private by design
+## Privacy
 
-No account, no sync, no analytics and no PoPo server. Your history and settings stay on your PC. Your voice goes to your own Google Cloud project, at about **$0.009 a minute**, and text goes to Google's AI only when you use formatting or editing. [Full privacy policy](PRIVACY.md).
+PoPo has no account, no sync, no analytics and no server of its own.
 
-<details>
-<summary><b>How it works</b></summary>
+| Data | Where it goes |
+|---|---|
+| Your voice, while you dictate | Your own Google Cloud project, about **$0.009 a minute** |
+| Text, when formatting or editing is used | Vertex AI or Google AI Studio, with your key |
+| History, recordings, modes, snippets, settings | Nowhere. They stay on your PC |
 
-<br>
+Full details are in the [privacy policy](PRIVACY.md).
 
-PoPo streams your voice to Gemini 3.5 Transcribe Live while you speak, so most of the work is done before you let go. Prompted modes and voice editing then use Gemini 3.5 Flash-Lite. Long dictations are carried across several connections, cut only at pauses ([details](docs/GEMINI_TRANSCRIBE_LIVE.md)). Rust handles audio and pasting through [Tauri 2](https://tauri.app/), and the interface is React.
+## How it works
 
-</details>
+1. **Hold the shortcut.** A Rust core records the microphone and streams it to Gemini 3.5 Transcribe Live on Vertex AI while you speak.
+2. **Let go.** The transcript is ready almost at once. A prompted mode, or an edit of selected text, takes one pass through Gemini 3.5 Flash-Lite.
+3. **Done.** The text is pasted into the window you started in.
 
-<details>
-<summary><b>Build from source</b></summary>
+Google's live model ends a turn after about 3 minutes 40 seconds, so longer dictations are carried across several connections, cut only at pauses. The measurements are in [`docs/GEMINI_TRANSCRIBE_LIVE.md`](docs/GEMINI_TRANSCRIBE_LIVE.md).
 
-<br>
+## Development
+
+Built with [Tauri 2](https://tauri.app/): Rust for audio, speech and pasting, React and TypeScript for the interface.
+
+```text
+apps/desktop/src/          interface: pages, the pill, settings
+apps/desktop/src-tauri/    Rust core: audio/, gcp/, hotkey/, focus/, commands/
+apps/setup/                PoPo Setup, the installer window
+packages/shared-types/     types shared across the app
+scripts/                   icons, notices, MSIX and marketing builds
+docs/                      guides and design notes
+```
 
 You need Node.js 20+, pnpm 9, Rust 1.90+ and Visual Studio Build Tools 2022 with the C++ workload.
 
@@ -58,13 +78,32 @@ You need Node.js 20+, pnpm 9, Rust 1.90+ and Visual Studio Build Tools 2022 with
 git clone https://github.com/Cryptobitsbee/PoPo.git
 cd PoPo
 pnpm install
-pnpm dev
+pnpm dev      # run with hot reload
+pnpm build    # build the installer
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md).
+## Contributing
 
-</details>
+Bug reports, fixes, documentation and ideas are welcome.
 
-<br>
+1. For a new feature, [open an issue](https://github.com/Cryptobitsbee/PoPo/issues) first so we can agree on the approach.
+2. Branch from `main` and keep the change focused.
+3. Run `pnpm --filter desktop typecheck` and `cargo test --lib`, then open a pull request.
 
-<sub><a href="LICENSE">Apache 2.0</a> · <a href="THIRD_PARTY_NOTICES.txt">Third-party notices</a> · The license does not cover the PoPo name or logo, so give a modified version a different name. Report security issues as described in <a href="SECURITY.md">SECURITY.md</a>.</sub>
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the conventions, and everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Report security issues privately, as described in [`SECURITY.md`](SECURITY.md).
+
+## Documentation
+
+| Read | For |
+|---|---|
+| [User guide](docs/USER_GUIDE.md) | Every setting, recovery and troubleshooting |
+| [Technical spec](docs/TECHNICAL_SPEC.md) | Architecture |
+| [Speech engine](docs/GEMINI_TRANSCRIBE_LIVE.md) | The Gemini connection and its limits |
+| [Paste mechanics](docs/PASTE_MECHANICS.md) | Getting text into other apps |
+| [Design system](docs/DESIGN_SYSTEM.md) | Colours, type and motion |
+| [Source builds](docs/OPEN_SOURCE_CONFIGURATION.md) | What a build from source needs |
+| [Roadmap](docs/ROADMAP.md) | Planned work |
+
+## License
+
+[Apache License 2.0](LICENSE). The installer includes open-source components listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt). The license does not cover the PoPo name or logo, so give a modified version a different name.
