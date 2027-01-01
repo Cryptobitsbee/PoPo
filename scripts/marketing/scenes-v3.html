@@ -203,7 +203,7 @@ function anywhere() {
 }
 
 function cleanup() {
-  return `<header><h1>Think <em>out loud.</em></h1><p>Auto-format drops the fillers and keeps your corrections.</p></header>
+  return `<header><h1>Think <em>out loud.</em></h1><p>Auto-format drops the fillers and applies your corrections.</p></header>
     <div class="comparison">
       <div class="reading"><small>${pill(147)} You say</small><div>Um, let’s meet on Thursday…<br>sorry, Friday at four.</div></div>
       <div class="reading output"><small><img src="mark-light.svg" alt="">PoPo types</small><div>Let’s meet on Friday at four.${caret}</div></div>
@@ -221,7 +221,7 @@ function modes() {
   return `<div class="center"><h1>Same thought. <em>Different tone.</em></h1><p>Set a writing mode for each app. PoPo switches automatically.</p></div>
     ${sample('chat','slack','Casual','Upload failed?<br>Try it again!')}
     ${sample('code','vscode','Code','// Retry if the<br>// upload fails.')}
-    ${sample('mail','outlook','Email','Hi Priya,<br><br>If the upload fails,<br>please try again.'+caret)}`;
+    ${sample('mail','outlook','Email','If the upload fails,<br>please try again.'+caret)}`;
 }
 function globe() {
   const words=[
