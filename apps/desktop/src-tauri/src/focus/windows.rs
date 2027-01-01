@@ -65,6 +65,12 @@ pub fn get_clipboard_text() -> Option<String> {
     Clipboard::new().ok()?.get_text().ok()
 }
 
+/// Empty the clipboard.
+pub fn clear_clipboard() -> Result<()> {
+    let mut clipboard = Clipboard::new().context("failed to open clipboard")?;
+    clipboard.clear().context("failed to clear the clipboard")
+}
+
 /// Replace the clipboard contents with the given text.
 pub fn set_clipboard_text(text: &str) -> Result<()> {
     let mut clipboard = Clipboard::new().context("failed to open clipboard")?;

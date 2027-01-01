@@ -457,7 +457,7 @@ html[data-window="main"]
 
 /* Large surfaces move less, or the press reads as a jump. */
 html[data-window="main"] button[data-popo-press="soft"]:not(:disabled):active {
-  scale: 0.99;
+  scale: 0.99 !important;
 }
 
 /* Buttons with their own inline transition still press, just without easing. */

@@ -79,7 +79,8 @@ Select text in any app, hold the usual shortcut and say what to do with it, for 
 - Turn it off in **Settings → Dictation → Edit by voice**.
 - Edits aren't saved to History or counted in Stats. <kbd>Ctrl</kbd> + <kbd>Z</kbd> in the app brings the old text back.
 - If the edit fails, or what you said wasn't about the text, your text is left as it was.
-- With nothing selected, the shortcut dictates as usual. It also dictates as usual in Windows Terminal, PowerShell and Command Prompt.
+- With nothing selected, the shortcut dictates as usual.
+- It also dictates as usual in terminals, in JetBrains IDEs (their terminal can't be told apart from the editor), and in apps run as administrator. In VS Code, Cursor and Zed, only text selected in an editor or input box is edited, never their terminal.
 - To find a selection, PoPo presses <kbd>Ctrl</kbd> + <kbd>Insert</kbd> (copy) in the app after you release the shortcut, then puts back the text that was on your clipboard. An image or file on the clipboard is not put back when something was selected.
 
 ## Modes

@@ -57,6 +57,10 @@ pub async fn cmd_clear_local_user_data(
     if window.label() != "main" {
         return Err("local user-data erasure is available only from the main window".into());
     }
+    // A dictation still recording would be saved again after the erase.
+    if let Err(e) = crate::hotkey::on_cancel(&app).await {
+        tracing::warn!("cmd_clear_local_user_data: could not cancel the recording: {e}");
+    }
     let mut deleted_audio: u64 = 0;
     // Private data that could not be removed; reported after everything
     // else is cleared, so the caller's retry finishes the job.

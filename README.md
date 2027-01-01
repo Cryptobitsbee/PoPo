@@ -24,12 +24,12 @@ Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, talk, and let go. Yo
 ## Features
 
 - **Dictate anywhere.** Email, chat, documents and code editors, anywhere you can paste.
-- **Edit by voice.** Select text, hold the same shortcut and say what to change. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it.
+- **Edit by voice.** Select text, hold the same shortcut and say what to change. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it. It stays off in terminals and JetBrains IDEs.
 - **Clean text.** With Auto-format on, filler words drop out and spoken corrections are applied.
 - **A tone for every app.** Auto, Casual, Professional, Email, Code or your own prompt, switched by app or with <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd>.
 - **Your words, your way.** Snippets for text you repeat, a dictionary for names, and 86 language options.
 - **Long dictations.** Up to two hours in one go, and History recovers an interrupted one.
-- **Out of the way.** A small pill at the bottom of the screen, frosted glass on Windows 11.
+- **Out of the way.** A small pill at the bottom of the screen, frosted glass on Windows 11 with transparency effects on.
 
 ## Install
 
@@ -48,7 +48,7 @@ PoPo has no account, no sync, no analytics and no server of its own.
 | Data | Where it goes |
 |---|---|
 | Your voice, while you dictate | Your own Google Cloud project, about **$0.009 a minute** |
-| Text, when formatting or editing is used | Vertex AI or Google AI Studio, with your key |
+| Text, when formatting or editing is used | Vertex AI (your service account) or Google AI Studio (your API key) |
 | History, recordings, modes, snippets, settings | Nowhere. They stay on your PC |
 
 Full details are in the [privacy policy](PRIVACY.md).
@@ -90,7 +90,7 @@ Bug reports, fixes, documentation and ideas are welcome.
 
 1. For a new feature, [open an issue](https://github.com/Cryptobitsbee/PoPo/issues) first so we can agree on the approach.
 2. Branch from `main` and keep the change focused.
-3. Run `pnpm --filter desktop typecheck` and `cargo test --lib`, then open a pull request.
+3. Run `pnpm --filter desktop typecheck`, and `cargo test --lib` in `apps/desktop/src-tauri`, then open a pull request.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the conventions, and everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Report security issues privately, as described in [`SECURITY.md`](SECURITY.md).
 

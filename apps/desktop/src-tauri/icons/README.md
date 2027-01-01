@@ -12,7 +12,7 @@ The app icon is the silver "patch" mark with no tile behind it (`apps/desktop/br
 
 | File | Used by |
 | --- | --- |
-| `icon.ico` (16 to 256 px) | `popo.exe`, the tray, the NSIS installer, `apps/setup` (PoPo Setup and PoPo Uninstall) |
+| `icon.ico` (16 to 256 px) | `popo.exe`, the NSIS installer, `apps/setup` (PoPo Setup and PoPo Uninstall) |
 | `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico` | `bundle.icon` in `tauri.conf.json` |
 | `msix/<size>.png` | `scripts/build-msix.ps1`: Store tiles, StoreLogo and the taskbar target sizes |
 

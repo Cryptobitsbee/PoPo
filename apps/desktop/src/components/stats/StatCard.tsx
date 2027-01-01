@@ -90,7 +90,8 @@ export default function StatCard({
       <div
         style={{
           fontFamily: "var(--font-pixel-square)",
-          fontSize: "var(--text-stat)",
+          // Shrinks in a narrow window so large totals stay inside the card.
+          fontSize: "clamp(24px, 3.2vw, var(--text-stat))",
           lineHeight: 1.1,
           color: "var(--text-primary)",
           fontVariantNumeric: "tabular-nums",

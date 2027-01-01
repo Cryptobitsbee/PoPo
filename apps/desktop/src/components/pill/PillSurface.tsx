@@ -255,10 +255,13 @@ function usePillGlass(
     follow();
     // The row around the pill also resizes when the app icon slides in or
     // out beside it, which moves the pill without changing its state.
+    // Moving to a screen with another scale resizes only the window.
+    window.addEventListener("resize", follow);
     const row = surface.current?.parentElement;
     const observer = row ? new ResizeObserver(follow) : null;
     if (row) observer?.observe(row);
     return () => {
+      window.removeEventListener("resize", follow);
       observer?.disconnect();
       cancelAnimationFrame(frame);
     };

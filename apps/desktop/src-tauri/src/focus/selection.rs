@@ -4,7 +4,8 @@
 // Ctrl+Insert is "copy" in Windows edit controls, browsers, VS Code, Zed and
 // terminals, and unlike Ctrl+C it never interrupts a running command. Editors
 // that copy the whole line when nothing is selected are recognised and
-// treated as no selection.
+// treated as no selection. A copy counts only when the clipboard is then owned
+// by the app being dictated into.
 
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RWIN, VK_SHIFT,
 };
 
-use super::windows::{get_clipboard_text, get_foreground_hwnd, set_clipboard_text};
+use super::app_icon::get_app_name;
+use super::windows::{
+    clear_clipboard, get_clipboard_text, get_foreground_hwnd, set_clipboard_text,
+};
 
 /// How long to wait for the user to let go of the shortcut. A held Shift or
 /// Alt would turn the copy keystroke into something else.
@@ -26,7 +30,14 @@ const COPY_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// The selected text in `target_hwnd`, or `None` when nothing is selected or
 /// it can't be read. `prev_clipboard` is put back if the copy replaced it.
-pub async fn read(target_hwnd: Option<isize>, prev_clipboard: Option<&str>) -> Option<String> {
+///
+/// With `editor_only`, the app also has a terminal, so the copy counts only
+/// when its text editor marked it: a terminal selection is never edited.
+pub async fn read(
+    target_hwnd: Option<isize>,
+    prev_clipboard: Option<&str>,
+    editor_only: bool,
+) -> Option<String> {
     let started = Instant::now();
     while modifier_held() {
         if started.elapsed() > KEY_UP_TIMEOUT {
@@ -53,14 +64,42 @@ pub async fn read(target_hwnd: Option<isize>, prev_clipboard: Option<&str>) -> O
     // Let the app finish writing every clipboard format.
     tokio::time::sleep(Duration::from_millis(20)).await;
 
-    let selected = get_clipboard_text()
-        .filter(|text| !text.trim().is_empty() && !is_line_copy(text, editor_says_whole_line()));
-    if let Some(prev) = prev_clipboard {
-        if let Err(e) = set_clipboard_text(prev) {
-            tracing::warn!("selection: clipboard restore failed: {e}");
-        }
+    // Something else wrote to the clipboard meanwhile: leave it alone, and
+    // never send it anywhere.
+    if !copied_by(target_hwnd) {
+        tracing::info!("selection: the clipboard was changed by another app");
+        return None;
+    }
+    let marker = editor_says_whole_line();
+    let selected = get_clipboard_text().filter(|text| {
+        !text.trim().is_empty() && !is_line_copy(text, marker) && (!editor_only || marker.is_some())
+    });
+    let restored = match prev_clipboard {
+        Some(prev) => set_clipboard_text(prev),
+        // It held nothing we could read, so don't leave the selection there.
+        None => clear_clipboard(),
+    };
+    if let Err(e) = restored {
+        tracing::warn!("selection: clipboard restore failed: {e}");
     }
     selected
+}
+
+/// Whether the app that owns the clipboard is the one dictated into. An app
+/// that writes without an owning window can't be told apart and is accepted,
+/// as are Store apps hosted in the Windows frame process.
+fn copied_by(target_hwnd: Option<isize>) -> bool {
+    let Some(owner) = clipboard_win::raw::get_owner() else {
+        return true;
+    };
+    let target = target_hwnd.and_then(get_app_name);
+    let owner = get_app_name(owner.as_ptr() as isize);
+    match (owner, target) {
+        (Some(owner), Some(target)) => {
+            owner == target || target.eq_ignore_ascii_case("ApplicationFrameHost")
+        }
+        _ => false,
+    }
 }
 
 /// Whether a copy was the editor grabbing the current line, with nothing

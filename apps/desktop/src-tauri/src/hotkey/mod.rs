@@ -892,12 +892,49 @@ async fn gemini_credentials(
 /// Selected text beyond this is refused rather than half-edited.
 const MAX_EDIT_CHARS: usize = 60_000;
 
-/// Apps where the selection is read-only output and a multi-line paste would
-/// run as commands.
-fn is_terminal(app_name: Option<&str>) -> bool {
+/// Apps where the selection may be a terminal's output, and a multi-line
+/// paste would run as commands: voice editing stays off. JetBrains IDEs are
+/// here because their terminal can't be told apart from the editor.
+fn is_terminal(app_name: &str) -> bool {
+    let name = app_name.to_ascii_lowercase();
     matches!(
-        app_name,
-        Some("Windows Terminal" | "PowerShell" | "Command Prompt")
+        name.trim_end_matches("64"),
+        "windows terminal"
+            | "powershell"
+            | "command prompt"
+            | "conhost"
+            | "openconsole"
+            | "mintty"
+            | "alacritty"
+            | "wezterm-gui"
+            | "conemu"
+            | "cmder"
+            | "putty"
+            | "hyper"
+            | "tabby"
+            | "warp"
+            | "wsl"
+            | "bash"
+            | "intellij idea"
+            | "webstorm"
+            | "pycharm"
+            | "rider"
+            | "goland"
+            | "clion"
+            | "phpstorm"
+            | "rubymine"
+            | "datagrip"
+            | "rustrover"
+            | "studio"
+    )
+}
+
+/// Editors with a built-in terminal that mark what their text editor copies.
+/// Only a marked copy is edited in them.
+fn has_built_in_terminal(app_name: &str) -> bool {
+    matches!(
+        app_name.to_ascii_lowercase().as_str(),
+        "zed" | "vs code" | "vs code insiders" | "vscodium" | "cursor" | "windsurf" | "trae"
     )
 }
 
@@ -960,6 +997,7 @@ async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
         .lock()
         .map(|g| g.clone())
         .unwrap_or_default();
+    let had_clipboard_text = edit.prev_clipboard.is_some();
     let outcome = focus::paste::execute(focus::paste::PasteContext {
         text: edited,
         target_hwnd: edit.target_hwnd,
@@ -973,6 +1011,12 @@ async fn finish_voice_edit(app: &AppHandle, edit: VoiceEdit) {
 
     match outcome {
         focus::paste::PasteOutcome::Ok { .. } => {
+            if !had_clipboard_text {
+                // Nothing to put back, so don't leave the new text there.
+                if let Err(e) = focus::clear_clipboard() {
+                    tracing::warn!("voice edit: could not clear the clipboard: {e}");
+                }
+            }
             let sound_on = app
                 .state::<PopoState>()
                 .inner()
@@ -2575,7 +2619,7 @@ pub(crate) fn unregister_cancel_hotkey(app: &AppHandle) {
 ///   - Restores the user's original clipboard (nothing new to paste).
 ///   - Shows a brief "Cancelled" hint above the pill, then sleeps.
 ///   - Aborts the in-flight turn so Google stops billing.
-async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
+pub(crate) async fn on_cancel(app: &AppHandle) -> anyhow::Result<()> {
     // Take the session. If there's nothing to cancel, just make sure
     // ESC is no longer registered and return.
     let session_opt = {
@@ -3347,11 +3391,15 @@ async fn release_session(
         .lock()
         .map(|g| *g)
         .unwrap_or(true);
-    let can_edit = voice_edit_on && relay.is_some() && !is_terminal(app_name.as_deref());
+    // An app that can't be identified (an elevated one, say) is treated as a
+    // terminal.
+    let editable_app = app_name.as_deref().filter(|name| !is_terminal(name));
+    let editor_only = editable_app.is_some_and(has_built_in_terminal);
+    let can_edit = voice_edit_on && relay.is_some() && editable_app.is_some();
     let selection_task = can_edit.then(|| {
         let prev = prev_clipboard.clone();
         tauri::async_runtime::spawn(async move {
-            focus::selection::read(foreground_hwnd, prev.as_deref()).await
+            focus::selection::read(foreground_hwnd, prev.as_deref(), editor_only).await
         })
     });
 
@@ -3815,6 +3863,30 @@ async fn release_session(
     }
 
     Ok(true)
+}
+
+#[cfg(test)]
+mod voice_edit_app_tests {
+    use super::{has_built_in_terminal, is_terminal};
+
+    #[test]
+    fn terminals_are_never_edited_and_editors_need_a_marked_copy() {
+        for name in [
+            "Windows Terminal",
+            "PowerShell",
+            "Mintty",
+            "Clion64",
+            "IntelliJ IDEA",
+        ] {
+            assert!(is_terminal(name), "{name}");
+        }
+        for name in ["Notepad", "Chrome", "Telegram", "Word"] {
+            assert!(!is_terminal(name) && !has_built_in_terminal(name), "{name}");
+        }
+        for name in ["Zed", "VS Code", "Cursor"] {
+            assert!(!is_terminal(name) && has_built_in_terminal(name), "{name}");
+        }
+    }
 }
 
 #[cfg(test)]

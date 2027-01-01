@@ -246,7 +246,7 @@ Output only the resulting text, as plain text, with no preamble, explanation or 
 }
 
 /// What the model returns when the speech was not an edit.
-const NO_EDIT: &str = "NO_EDIT";
+const NO_EDIT: &str = "POPO_NO_EDIT";
 
 /// The system prompt for editing selected text by voice.
 fn edit_system_prompt() -> String {
@@ -310,6 +310,13 @@ fn fit_to_selection(reply: &str, selected: &str) -> String {
         .trim_start_matches('\n')
         .trim_end()
         .to_string();
+    let indent: String = selected
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    if !text.is_empty() && !text.starts_with([' ', '\t']) {
+        text.insert_str(0, &indent);
+    }
     if selected.ends_with('\n') {
         text.push('\n');
     }
@@ -589,6 +596,10 @@ mod tests {
             "    a\r\nb\r\n"
         );
         assert_eq!(super::fit_to_selection("done\n", "todo"), "done");
+        assert_eq!(
+            super::fit_to_selection("let y;", "    let x;"),
+            "    let y;"
+        );
     }
 
     fn vertex(location: &str) -> GeminiBackend<'_> {
