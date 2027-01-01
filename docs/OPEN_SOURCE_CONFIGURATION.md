@@ -1,6 +1,6 @@
 # Open-source configuration
 
-PoPo is offline-only. It has no sign-in, no cloud sync and no server, so a source build needs no build-time configuration: no Firebase project, no OAuth client, no `VITE_*` values. Transcription (Vertex AI) and AI formatting (Vertex AI or Google AI Studio) use credentials each user selects at runtime in Settings.
+PoPo is offline-only. It has no sign-in, no cloud sync and no server, so a source build needs no build-time configuration: no Firebase project, no OAuth client, no required `VITE_*` values. Transcription (Vertex AI) and AI formatting (Vertex AI or Google AI Studio) use credentials each user selects at runtime in Settings.
 
 Versions up to 0.2.1 could sign in and sync through Firebase. That code, its rules and its configuration are removed; nothing in a current build reads them.
 

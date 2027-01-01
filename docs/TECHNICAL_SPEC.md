@@ -479,8 +479,9 @@ recording UI, contradicting the pill-is-ambient principle).
 - Local log: `%APPDATA%\popo\logs\popo.log`, rotated at 5MB, keep 3 files.
 - `tracing` + `tracing-subscriber` with `tracing-appender`.
 - No Sentry, no PostHog, no analytics service in v0.1. We do not collect
-  audio, transcripts, device identifiers, or any user data; it stays on
-  the user's PC.
+  audio, transcripts, device identifiers, or any user data. Speech audio, and
+  text when formatting or editing is used, go only to the user's own Google
+  Cloud project or AI Studio key.
 - Settings offers an "Export logs" button (v0.3+) that zips the log file
   for email bug reports.
 

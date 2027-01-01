@@ -82,7 +82,7 @@ PoPo uses TLS for every request to Google; Windows current-user DPAPI for the Ge
 
 ## International processing and legal rights
 
-Google may process data in multiple countries; the Vertex AI location is chosen in your settings and project. Depending on location, people may have rights to access, correct, export, delete, restrict, or object to processing, and to complain to a regulator. The data PoPo keeps is on your PC, where you can export or delete it yourself; for data held by Google, use your Google Cloud or AI Studio account.
+Google may process data in multiple countries. Transcription uses Vertex AI's global endpoint; the location you pick in Settings applies to AI formatting and editing. Depending on location, people may have rights to access, correct, export, delete, restrict, or object to processing, and to complain to a regulator. The data PoPo keeps is on your PC, where you can export or delete it yourself; for data held by Google, use your Google Cloud or AI Studio account.
 
 ## Children
 

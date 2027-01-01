@@ -130,6 +130,8 @@ PoPo is voice typing for Windows. In any app, hold Ctrl+Shift+Space, speak, and 
 
 PoPo understands 86 languages and detects the one you speak, even when you switch mid-sentence. Modes use generative AI (Google Gemini) to clean up or rewrite what you said for the situation: Casual, Professional, Email and Code are included, and you can add your own. A mode can switch on by itself in the apps you choose, and a small label above the pill shows which mode is in use. Check rewritten text before you send it, and report a problem with AI output from Settings in the app.
 
+Edit what you already wrote: select the text, hold the same shortcut and say what to change.
+
 The dictionary keeps names and terms spelled your way, and snippets turn a short phrase into longer text. History keeps every dictation searchable, and a dictation interrupted by a crash or a lost connection can be recovered.
 
 A short setup assistant connects your Google Cloud project and lets you try a dictation before you start. There is no account to create: your history, modes and settings stay on your PC.
@@ -145,6 +147,7 @@ Filler words removed and spoken corrections applied as you talk
 86 languages with automatic detection, even mid-sentence
 Modes that rewrite your words: Casual, Professional, Email, Code, or your own
 Modes that switch on by themselves in the apps you choose
+Edit selected text by voice
 A dictionary for names and terms, and snippets for text you use often
 Searchable history, and recovery of interrupted dictations
 No account: history, recordings and settings stay on your PC
@@ -155,17 +158,17 @@ Free and open source under the Apache License 2.0
 
 **Screenshots** (Desktop), in this order, with captions. Each image already carries its headline, so the captions add a sentence rather than repeat it. To replace the current set, remove the old screenshots first.
 
-| File (`docs/assets/marketing/v2/store/`) | Caption |
+| File (`docs/assets/marketing/v3/store/`) | Caption |
 | --- | --- |
 | `01-cover.png` | Hold a shortcut, talk, and let go. PoPo types your words at the cursor in any Windows app. |
-| `02-apps.png` | Speak into email, chat, documents and code editors, anywhere you can paste text. |
-| `03-cleanup.png` | Filler words drop out, corrections are applied, and lists come out as lists. |
-| `04-modes.png` | Casual for chat, Professional for documents, Code for your editor, each switching on in the apps you pick. |
-| `05-languages.png` | 86 languages, detected automatically, even when you switch mid-sentence. |
-| `06-snippets.png` | Say "my address" and PoPo types the full address. The dictionary keeps names and terms spelled right. |
-| `07-history.png` | Every dictation is saved with the app it went to. Search it, copy it, or play back saved recordings. |
-| `08-privacy.png` | Your history stays on this PC. Saving audio is up to you, and you can export or delete everything. |
-| `09-cost.png` | No subscription: PoPo is free, and speech runs in your own Google Cloud project at about $0.009 a minute. |
+| `02-anywhere.png` | Speak into email, chat, documents and code editors, anywhere you can paste text. |
+| `03-cleanup.png` | Filler words drop out and spoken corrections are applied. |
+| `04-edit.png` | Select text, hold the same shortcut and say what to change. |
+| `05-modes.png` | Casual for chat, Email for mail, Code for your editor, switching by app. |
+| `06-languages.png` | 86 language options, detected automatically, even when you switch mid-sentence. |
+| `07-snippets.png` | Say "my address" and PoPo types the full address. |
+| `08-history.png` | Search and copy past dictations. History stays on your PC. |
+| `09-yours.png` | No subscription: PoPo is free, and speech runs in your own Google Cloud project. |
 
 The images show other apps' names and logos only to name the apps PoPo types into. If certification objects to them, regenerate the set without logos.
 
@@ -192,29 +195,15 @@ Skip Short title, Sort title, Voice title, trailers, 2:3 poster art and 1:1 box 
 | Additional license terms | `PoPo is licensed under the Apache License 2.0.` |
 | Developed by | `Tiwari Naga Ganesh Prasad` |
 
-**What's new in this version** (1.2.1.0, app 0.2.1):
+**What's new in this version** (1.3.0.0, app 0.3.0):
 
 ```
-- A new setup assistant, one step at a time. Connecting Google Cloud is now one "Choose key file" button.
-- Each mode can have its own spoken language, and mode options are simpler.
-- New dictations made while signed out are uploaded the next time you sign in to the same account. "Keep sessions local" keeps them on this PC, as do ones made signed out with earlier versions.
-- Better keyboard and screen reader support across the app.
-- Forms show what is missing next to the field.
-- Deleting a dictation from an open History entry now asks first.
-- Fixes for switching accounts, deleting your account and uninstalling.
-```
-
-Earlier text, 1.2.0.0 (app 0.2.0):
-
-```
-- A label above the pill shows which mode each dictation uses.
-- The pill is slimmer, and its bars follow the pitch and volume of your voice.
-- Settings has five tabs: Dictation, AI formatting, Google Cloud, Privacy & account, and General.
-- Changes made offline or while signed out are saved and sync when you sign in.
-- Dictations are kept on this PC first, so History works without a connection.
-- AI formatting uses Vertex AI by default, with the same Google Cloud key as transcription.
-- If your microphone is unplugged, PoPo switches to the default one and tells you.
-- Fixes for language selection, mode shortcuts and account deletion.
+- Edit by voice: select text, hold your shortcut and say what to change.
+- Casual, Professional, Email and Code modes now rewrite in their own tone.
+- PoPo no longer has accounts or cloud sync. History, recordings and settings stay on your PC.
+- A new logo and a new look: a Windows 11 style sidebar and a glass pill.
+- The window now has just minimize and close.
+- Fixes the setup assistant blocking clicks after it closed.
 ```
 
 ### Submission options

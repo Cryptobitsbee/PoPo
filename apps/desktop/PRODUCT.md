@@ -30,7 +30,7 @@ From the repo. Free and open source (Apache-2.0), with no subscription and no Po
 From the repo.
 
 - A Windows 10 or 11 desktop app (Tauri: Rust engine, React UI in WebView2), installed from the Microsoft Store (ID 9MVFK1RFMD2X) or the GitHub installer. It runs from the system tray and starts with Windows if the user allows it.
-- Four surfaces: the floating pill (recording, processing, success and error states, with a mode label above it), the Quick Switcher (Ctrl+Shift+M), the first-run setup assistant, and the main window (History, Modes, Snippets, Dictionary, Test, Stats, Settings).
+- Four surfaces: the floating pill (recording, processing, success and error states, with a mode label above it), the Quick Switcher (Ctrl+Shift+M), the first-run setup assistant, and the main window (History, Modes, Snippets, Dictionary, Stats, Settings).
 - Default hotkey Ctrl+Shift+Space, push-to-talk or toggle. Escape cancels.
 - Requires the user's own Google Cloud project with billing and an internet connection. Transcription: Gemini 3.5 Transcribe Live (a Preview model). Mode rewriting: Gemini 3.5 Flash-Lite on Vertex AI or Google AI Studio.
 

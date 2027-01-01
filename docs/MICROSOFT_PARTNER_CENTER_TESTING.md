@@ -32,7 +32,7 @@ Replace every `COPY ...` value in the local file. These identity values are publ
 
 Do not substitute `ai.popo.desktop`: that is PoPo's Tauri identifier, not the identity reserved by Partner Center.
 
-### 2. No build configuration
+### 2. No `.env.local`
 
 PoPo is offline-only and needs no `.env.local`: there is no sign-in, OAuth client or Firebase configuration to set. Never commit `.env.local` if you create one for `VITE_PILL_DEMO`.
 
