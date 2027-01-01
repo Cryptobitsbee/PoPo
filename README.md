@@ -1,124 +1,72 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png">
-  <img src="docs/assets/logo-light.png" alt="PoPo" width="220">
-</picture>
+<img src="docs/assets/readme/hero.svg" alt="PoPo, voice typing for Windows. Hold, talk, let go: 'Um, let's meet on Thursday, sorry, Friday at four' is typed as 'Let's meet on Friday at four.'" width="100%">
 
-<h3>Voice typing for Windows</h3>
+<br><br>
 
-<p>Hold a hotkey, talk, and let go. Your words appear at the cursor, in any app.</p>
+<a href="https://apps.microsoft.com/detail/9MVFK1RFMD2X"><img src="docs/assets/readme/button-store.svg" alt="Get it from Microsoft Store" height="44"></a>&nbsp;
+<a href="https://github.com/Cryptobitsbee/PoPo/releases/latest"><img src="docs/assets/readme/button-download.svg" alt="Download for Windows 10" height="44"></a>
 
-[![Latest release](https://img.shields.io/github/v/release/Cryptobitsbee/PoPo?include_prereleases&label=release&color=0d0d0d)](https://github.com/Cryptobitsbee/PoPo/releases)
-[![CI](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cryptobitsbee/PoPo/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0d0d0d)](#installation)
-[![License](https://img.shields.io/badge/license-Apache%202.0-0d0d0d)](LICENSE)
+Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, talk, and let go. Your words appear at the cursor, in any app.
 
-<a href="https://apps.microsoft.com/detail/9MVFK1RFMD2X">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg">
-    <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" width="200">
-  </picture>
-</a>
-
-[Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X) · [Download for Windows 10](https://github.com/Cryptobitsbee/PoPo/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md)
+[User guide](docs/USER_GUIDE.md) · [Privacy](PRIVACY.md) · [Releases](https://github.com/Cryptobitsbee/PoPo/releases) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 <br>
 
-<p align="center">
-  <img src="docs/assets/marketing/v2/github/01-cover.png" alt="Hold. Talk. Let go. A spoken sentence with 'um so' and 'thursday, sorry' crossed out becomes the typed sentence 'Can we move the review to Friday?'" width="880">
-</p>
+<img src="docs/assets/readme/edit.svg" alt="Edit by voice: select a sentence, hold the shortcut, say 'Make it a numbered list', and the selection becomes a list." width="100%">
 
-## Highlights
+<br>
 
-- **Works in every app.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, speak, and let go. The text is pasted where your cursor is: an email, a chat, a document or a code editor.
-- **Clean text.** Filler words drop out, spoken corrections ("Thursday, sorry, Friday") are applied, and lists come out as lists.
-- **A mode for every app.** *Auto*, *Casual*, *Professional*, *Email*, *Code* or your own prompt. Tie a mode to an app, and a small label above the pill shows which mode is in use.
-- **86 languages**, detected automatically, including switching mid-sentence.
-- **Long dictations.** Up to two hours in one go, with the text ready about a second after you let go.
-- **Shortcuts you can say.** Snippets turn a short phrase into full text, and the dictionary keeps names and terms spelled your way.
-- **Nothing is lost.** A crash-safe copy of every dictation can be recovered from History, and changes made offline sync when you're back online.
-- **Private, with no subscription.** PoPo is free and open source. Audio goes from your PC to your own Google Cloud project, which Google bills at about **$0.009 per minute** of speech. No analytics, no PoPo servers.
+## What you get
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/02-apps.png" alt="Speak into any app: messages typed into Outlook, Slack and VS Code"></td>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/03-cleanup.png" alt="Clean text, every time: an Outlook email with a numbered list, written by voice"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/04-modes.png" alt="A mode for every app: one sentence formatted as Casual in Slack, Professional in Word and Code in VS Code"></td>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/05-languages.png" alt="85+ languages, with auto-detect"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/06-snippets.png" alt="Shortcuts you can say: 'my address' becomes the full office address"></td>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/07-history.png" alt="Find anything you said: the History page with dictations from Slack, Outlook and VS Code"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/08-privacy.png" alt="Your data stays yours: Keep sessions local, Store audio and Export history settings"></td>
-    <td width="50%"><img src="docs/assets/marketing/v2/github/09-cost.png" alt="No subscription: PoPo is free, and speech costs about $0.009 a minute in your own Google Cloud"></td>
-  </tr>
-</table>
+- **Clean text.** Filler words drop out and spoken corrections are applied, with Auto-format on.
+- **A tone for every app.** Casual, Professional, Email, Code or your own prompt, switched by app.
+- **Your words, your way.** Snippets for text you repeat, a dictionary for names, and 86 language options.
+- **Made for long talks.** Up to two hours in one go, and History recovers an interrupted dictation.
+- **Stays out of the way.** A small pill at the bottom of the screen, frosted glass on Windows 11.
 
-## Installation
+## Install
 
-**Windows 11: [get PoPo from the Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X).** Microsoft signs it, so Windows shows no warning, and the Store keeps PoPo up to date.
+| | |
+|---|---|
+| **Windows 11** | [Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X). Signed, and updates itself. |
+| **Windows 10** | `x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest). It isn't code-signed yet, so choose **More info → Run anyway** if SmartScreen asks. |
 
-**Windows 10, or without the Store:** download `PoPo_<version>_x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest) and run it. Setup installs PoPo for the current user, with no administrator rights needed, then starts it. Running a newer Setup updates PoPo in place and keeps your settings.
+You need a microphone and a Google Cloud project with billing enabled. The setup assistant walks you through connecting it.
 
-The installer isn't code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info → Run anyway**, after checking the file's SHA-256 against the one in the release notes.
+## Private by design
 
-Install one or the other. Both share PoPo's single-instance lock, so only one copy runs at a time.
+No account, no sync, no analytics and no PoPo server. Your history and settings stay on your PC. Your voice goes to your own Google Cloud project, at about **$0.009 a minute**, and text goes to Google's AI only when you use formatting or editing. [Full privacy policy](PRIVACY.md).
 
-**Requirements:** Windows 11 for the Store version, or Windows 10 21H2 or later for the installer; a microphone; and a Google Cloud project with billing enabled.
+<details>
+<summary><b>How it works</b></summary>
 
-## Getting started
+<br>
 
-When PoPo first opens, a short setup assistant walks you through it:
+PoPo streams your voice to Gemini 3.5 Transcribe Live while you speak, so most of the work is done before you let go. Prompted modes and voice editing then use Gemini 3.5 Flash-Lite. Long dictations are carried across several connections, cut only at pauses ([details](docs/GEMINI_TRANSCRIBE_LIVE.md)). Rust handles audio and pasting through [Tauri 2](https://tauri.app/), and the interface is React.
 
-1. **Connect Google Cloud.** Choose your service-account key file; PoPo fills in the project ID from it and checks the key with Google. The assistant links each console step if you don't have a key yet.
-2. **Try it.** Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, say a sentence, and let go. The text appears in a box on the page, the same way it does in any other app.
-3. **Finish.** Choose whether PoPo starts with Windows, and optionally sign in with Google to sync across machines.
+</details>
 
-Everything in the assistant is also in **Settings**, grouped into five tabs: Dictation, AI formatting, Google Cloud, Privacy & account, and General.
+<details>
+<summary><b>Build from source</b></summary>
 
-The [user guide](docs/USER_GUIDE.md) covers every setting, the Quick Switcher, recovery and troubleshooting.
+<br>
 
-## How it works
-
-PoPo streams your voice to [Gemini 3.5 Transcribe Live](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-transcribe) on Vertex AI while you speak, so most of the work is done before you release the hotkey. Prompted modes then pass the text through Gemini 3.5 Flash-Lite. The result is pasted through the clipboard into the window that had focus when you started. By default the text stays on the clipboard afterwards, so you can paste it again; a setting restores whatever was there before instead.
-
-Google's live model ends a single turn after about 3 minutes 40 seconds. For longer dictations, PoPo carries the audio across a chain of connections, cutting only at pauses in speech and keeping each segment's audio until its text is confirmed. The measurements behind this are in [`docs/GEMINI_TRANSCRIBE_LIVE.md`](docs/GEMINI_TRANSCRIBE_LIVE.md).
-
-PoPo is built with [Tauri 2](https://tauri.app/): a Rust core handles audio capture, the speech connection and pasting, and the interface is React and TypeScript.
-
-## Building from source
-
-You need [Node.js](https://nodejs.org/) 20+, [pnpm](https://pnpm.io/) 9, [Rust](https://rustup.rs/) 1.90+, and Visual Studio Build Tools 2022 with the C++ workload.
+You need Node.js 20+, pnpm 9, Rust 1.90+ and Visual Studio Build Tools 2022 with the C++ workload.
 
 ```sh
 git clone https://github.com/Cryptobitsbee/PoPo.git
 cd PoPo
 pnpm install
-pnpm dev      # run with hot reload
-pnpm build    # build the installer
+pnpm dev
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for tests and conventions, and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md) to use your own Firebase project for sync. The images above are generated from the app's real interface with demo data by [`scripts/marketing/build.mjs`](scripts/marketing/build.mjs).
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/OPEN_SOURCE_CONFIGURATION.md`](docs/OPEN_SOURCE_CONFIGURATION.md).
 
-## Privacy
+</details>
 
-PoPo has no analytics, advertising or crash-reporting SDKs, and no server of its own. Audio is sent only to your Google Cloud project, and only while you dictate. Sign-in and sync are optional, and recordings are kept only if you turn on **Store audio**. **Settings → Privacy & account → Delete all my data** removes everything. Details are in [`PRIVACY.md`](PRIVACY.md).
+<br>
 
-## Contributing
-
-Bug reports, fixes and ideas are welcome. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Report security issues privately, as described in [`SECURITY.md`](SECURITY.md).
-
-## License
-
-PoPo is licensed under the [Apache License 2.0](LICENSE). The installer also contains open-source components under their own licenses, listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
-
-The license does not grant use of the PoPo name or logo (section 6), so please give a modified version you distribute a different name.
-
-App names and logos shown in the images belong to their owners and are used only to name the apps PoPo types into.
+<sub><a href="LICENSE">Apache 2.0</a> · <a href="THIRD_PARTY_NOTICES.txt">Third-party notices</a> · The license does not cover the PoPo name or logo, so give a modified version a different name. Report security issues as described in <a href="SECURITY.md">SECURITY.md</a>.</sub>
