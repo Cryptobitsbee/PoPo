@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type { PillState } from "@popo/shared-types";
 import WaveformContent from "./WaveformContent";
 import ProcessingContent from "./ProcessingContent";
@@ -84,7 +85,9 @@ export default function PillSurface({
     : DEFAULT_TRANSITION;
 
   const background =
-    state === "sleep" ? "var(--pill-sleep-bg)" : "var(--pill-bg)";
+    state === "sleep"
+      ? "var(--pill-surface-sleep-bg)"
+      : "var(--pill-surface-bg)";
   const borderColor =
     state === "error"
       ? "var(--accent-error)"
@@ -111,19 +114,26 @@ export default function PillSurface({
       }
     : {};
 
+  const surface = useRef<HTMLDivElement>(null);
+  usePillGlass(surface, draggable, state, opacity);
+
   return (
     <motion.div
       {...realPill}
+      ref={surface}
       layout
       animate={{
         width: sizing.width,
         height: sizing.height,
         opacity,
-        background,
         borderColor,
       }}
       transition={transition}
       style={{
+        // Not animated by Motion: the colour behind these variables
+        // changes once the desktop blur reports in.
+        background,
+        transition: "background-color 150ms ease",
         borderRadius: "var(--radius-pill)",
         borderWidth: 1,
         borderStyle: "solid",
@@ -197,6 +207,62 @@ export default function PillSurface({
       </AnimatePresence>
     </motion.div>
   );
+}
+
+/**
+ * Keep the blurred desktop (src-tauri/src/glass.rs) under the real pill while
+ * it changes size or moves. The rectangle is sampled per frame while the
+ * springs run, and not at all when the pill is still. `data-glass` on <html> switches to the see-through tint
+ * only once Windows says the blur is showing.
+ */
+function usePillGlass(
+  surface: React.RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  state: PillState,
+  opacity: number,
+) {
+  useEffect(() => {
+    if (!enabled) return;
+    let until = 0;
+    let frame = 0;
+    let sent = "";
+    const sample = () => {
+      frame = 0;
+      const rect = surface.current?.getBoundingClientRect();
+      if (!rect) return;
+      // Physical pixels: the page's ratio includes Windows' text size.
+      const ratio = window.devicePixelRatio;
+      const area = {
+        x: rect.x * ratio,
+        y: rect.y * ratio,
+        width: rect.width * ratio,
+        height: rect.height * ratio,
+      };
+      const key = JSON.stringify(area);
+      if (key !== sent) {
+        sent = key;
+        invoke<boolean>("cmd_set_pill_glass", { ...area, opacity })
+          .then((on) => document.documentElement.toggleAttribute("data-glass", on === true))
+          // Outside Tauri (tests, screenshots) the pill stays solid.
+          .catch(() => {});
+      }
+      if (performance.now() < until) frame = requestAnimationFrame(sample);
+    };
+    const follow = () => {
+      until = performance.now() + 700;
+      if (!frame) frame = requestAnimationFrame(sample);
+    };
+    follow();
+    // The row around the pill also resizes when the app icon slides in or
+    // out beside it, which moves the pill without changing its state.
+    const row = surface.current?.parentElement;
+    const observer = row ? new ResizeObserver(follow) : null;
+    if (row) observer?.observe(row);
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [surface, enabled, state, opacity]);
 }
 
 const pillInnerStyle: CSSProperties = {

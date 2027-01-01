@@ -74,6 +74,15 @@ windows = { version = "0.58", features = [
     "Win32_Storage_Packaging_Appx",
     "ApplicationModel",
     "Foundation",
+    # The blur behind the pill (src/glass.rs).
+    "Foundation_Numerics",
+    "System",
+    "UI_Composition",
+    "UI_Composition_Desktop",
+    "UI_ViewManagement",
+    "Win32_Graphics_Dwm",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Composition",
 ] }
 
 # WAV reader. Since Session 66 new recordings are Ogg Opus; hound stays

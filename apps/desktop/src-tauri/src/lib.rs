@@ -23,6 +23,8 @@ mod audio;
 mod commands;
 mod focus;
 mod gcp;
+#[cfg(target_os = "windows")]
+mod glass;
 mod hotkey;
 mod startup;
 
@@ -97,8 +99,8 @@ async fn prewarm_gemini_for_state(state: &crate::hotkey::PopoState) {
 use crate::commands::system as system_cmds;
 
 /// Custom Tauri commands are otherwise globally invokable by every webview.
-/// Keep each auxiliary webview's surface explicit. The pill gets exactly one
-/// no-argument command that opens a compile-time Windows settings URI; unknown
+/// Keep each auxiliary webview's surface explicit. The pill can open a
+/// compile-time Windows settings URI and place the blur behind itself; unknown
 /// labels remain fully denied. Plugin/core capabilities are still governed by
 /// the capability JSON files.
 fn custom_command_allowed(window_label: &str, command: &str) -> bool {
@@ -116,7 +118,7 @@ fn custom_command_allowed(window_label: &str, command: &str) -> bool {
                 // to let that outrank a per-app binding.
                 | "cmd_set_pending_forced_mode"
         ),
-        "pill" => command == "cmd_open_mic_settings",
+        "pill" => matches!(command, "cmd_open_mic_settings" | "cmd_set_pill_glass"),
         _ => false,
     }
 }
@@ -205,6 +207,8 @@ pub fn run() {
                 settings_cmds::cmd_set_recording_mode,
                 settings_cmds::cmd_set_restore_clipboard,
                 settings_cmds::cmd_set_voice_edit,
+                #[cfg(target_os = "windows")]
+                glass::cmd_set_pill_glass,
                 settings_cmds::cmd_set_silence_detection,
                 settings_cmds::cmd_set_store_audio,
                 settings_cmds::cmd_set_sound_effects,
@@ -1072,6 +1076,7 @@ mod ipc_origin_tests {
 
     #[test]
     fn pill_has_only_the_fixed_microphone_settings_action() {
+        assert!(custom_command_allowed("pill", "cmd_set_pill_glass"));
         assert!(custom_command_allowed("pill", "cmd_open_mic_settings"));
         assert!(!custom_command_allowed("pill", "cmd_get_gcp_config"));
         assert!(!custom_command_allowed("pill", "cmd_open_updates"));

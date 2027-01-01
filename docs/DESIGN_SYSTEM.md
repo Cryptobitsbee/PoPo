@@ -65,6 +65,11 @@ Authoritative CSS (drop into `src/styles/globals.css`):
 }
 ```
 
+On Windows 11 with transparency on, the pill is glass: `src-tauri/src/glass.rs` draws the
+blurred desktop under the page, clipped to the pill, and `data-glass` swaps the two pill
+colours for see-through tints (`globals.css`). DWM acrylic is not used here: it fills the whole
+pill window and turns grey while unfocused. Otherwise the solid values above apply.
+
 ### Usage contract per surface
 
 | Surface                     | Background token | Border token    | Text token        |
