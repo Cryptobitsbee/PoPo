@@ -29,10 +29,8 @@ Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>, talk, and let go. Yo
 
 ## Install
 
-| | |
-|---|---|
-| **Windows 11** | [Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X). Signed, and updates itself. |
-| **Windows 10** | `x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest). It isn't code-signed yet, so choose **More info → Run anyway** if SmartScreen asks. |
+- **Windows 11:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9MVFK1RFMD2X). It's signed and updates itself.
+- **Windows 10:** download `x64-setup.exe` from the [latest release](https://github.com/Cryptobitsbee/PoPo/releases/latest). It isn't code-signed yet, so choose **More info → Run anyway** if SmartScreen asks.
 
 You need a microphone and a Google Cloud project with billing enabled. The setup assistant walks you through connecting it.
 
